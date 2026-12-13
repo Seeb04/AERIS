@@ -1,0 +1,475 @@
+import { AppError } from '../../shared/errors/app-error.js';
+import { escapeRegex } from '../../shared/utils/regex.js';
+import { Aircraft, Client } from '../clients-aircraft/model.js';
+import { Part } from '../inventory/model.js';
+import { Schedule } from '../scheduling/model.js';
+import { listAvailability } from '../resources/service.js';
+
+import {
+  TASK_TRANSITIONS,
+  WORK_ORDER_TRANSITIONS,
+  Task,
+  WorkOrder,
+  nextSequence,
+} from './model.js';
+
+function pad(value, width) {
+  return String(value).padStart(width, '0');
+}
+
+function hasCycle(graph) {
+  const visiting = new Set();
+  const visited = new Set();
+
+  function visit(node) {
+    if (visiting.has(node)) {
+      return true;
+    }
+    if (visited.has(node)) {
+      return false;
+    }
+    visiting.add(node);
+    for (const next of graph.get(node) ?? []) {
+      if (visit(next)) {
+        return true;
+      }
+    }
+    visiting.delete(node);
+    visited.add(node);
+    return false;
+  }
+
+  for (const node of graph.keys()) {
+    if (visit(node)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+async function assertPartsExist(parts = []) {
+  const ids = [...new Set(parts.map((part) => String(part.partId)))];
+  if (ids.length === 0) {
+    return;
+  }
+  const found = await Part.find({ _id: { $in: ids } }).select('_id');
+  if (found.length !== ids.length) {
+    throw new AppError('INVALID_REFERENCE', 'A referenced part does not exist', 400);
+  }
+}
+
+export async function createWorkOrder(input, actor, request) {
+  const aircraft = await Aircraft.findById(input.aircraftId);
+  if (!aircraft) {
+    throw new AppError('INVALID_REFERENCE', 'The referenced aircraft does not exist', 400);
+  }
+  const client = await Client.findById(input.clientId);
+  if (!client) {
+    throw new AppError('INVALID_REFERENCE', 'The referenced client does not exist', 400);
+  }
+  if (String(aircraft.clientId) !== String(client.id)) {
+    throw new AppError(
+      'CLIENT_AIRCRAFT_MISMATCH',
+      'The aircraft does not belong to the selected client',
+      400,
+    );
+  }
+
+  const sequence = await nextSequence('workOrder');
+  const workOrder = await WorkOrder.create({
+    ...input,
+    code: `WO-${pad(sequence, 4)}`,
+    status: 'draft',
+  });
+  return getWorkOrder(workOrder.id);
+}
+
+export async function listWorkOrders({ search, status, aircraftId, clientId } = {}) {
+  const filter = {};
+  if (status) {
+    filter.status = status;
+  }
+  if (aircraftId) {
+    filter.aircraftId = aircraftId;
+  }
+  if (clientId) {
+    filter.clientId = clientId;
+  }
+  if (search) {
+    const pattern = { $regex: escapeRegex(search), $options: 'i' };
+    filter.$or = [{ code: pattern }, { title: pattern }, { description: pattern }];
+  }
+
+  const orders = await WorkOrder.find(filter)
+    .populate('clientId', 'displayName type')
+    .populate('aircraftId', 'registration model manufacturer')
+    .sort({ createdAt: -1 })
+    .limit(200);
+
+  const counts = await Task.aggregate([
+    { $match: { workOrderId: { $in: orders.map((order) => order._id) } } },
+    {
+      $group: {
+        _id: '$workOrderId',
+        taskCount: { $sum: 1 },
+        completedTaskCount: {
+          $sum: { $cond: [{ $eq: ['$status', 'completed'] }, 1, 0] },
+        },
+      },
+    },
+  ]);
+  const byId = new Map(counts.map((entry) => [String(entry._id), entry]));
+
+  return orders.map((order) => {
+    const count = byId.get(String(order._id));
+    return {
+      ...order.toJSON(),
+      taskCount: count?.taskCount ?? 0,
+      completedTaskCount: count?.completedTaskCount ?? 0,
+    };
+  });
+}
+
+export async function getWorkOrder(id) {
+  const workOrder = await WorkOrder.findById(id)
+    .populate('clientId', 'displayName type email')
+    .populate('aircraftId', 'registration manufacturer model');
+  if (!workOrder) {
+    throw new AppError('WORK_ORDER_NOT_FOUND', 'The requested work order does not exist', 404);
+  }
+  return workOrder;
+}
+
+export async function updateWorkOrder(id, input) {
+  const workOrder = await getWorkOrder(id);
+  if (['completed', 'cancelled'].includes(workOrder.status)) {
+    throw new AppError(
+      'WORK_ORDER_CLOSED',
+      'A completed or cancelled work order cannot be edited',
+      400,
+    );
+  }
+  Object.assign(workOrder, input);
+  await workOrder.save();
+  return getWorkOrder(id);
+}
+
+export async function transitionWorkOrder(id, status) {
+  const workOrder = await getWorkOrder(id);
+  const allowed = WORK_ORDER_TRANSITIONS[workOrder.status] ?? [];
+  if (!allowed.includes(status)) {
+    throw new AppError(
+      'INVALID_TRANSITION',
+      `A work order cannot move from ${workOrder.status} to ${status}`,
+      400,
+    );
+  }
+
+  if (status === 'completed') {
+    const openTasks = await Task.countDocuments({
+      workOrderId: workOrder.id,
+      status: { $nin: ['completed', 'cancelled'] },
+    });
+    if (openTasks > 0) {
+      throw new AppError(
+        'WORK_ORDER_TASKS_OPEN',
+        'Every task must be completed or cancelled before the work order is completed',
+        400,
+      );
+    }
+    workOrder.completedAt = new Date();
+  }
+  if (status === 'cancelled') {
+    workOrder.cancelledAt = new Date();
+  }
+
+  workOrder.status = status;
+  await workOrder.save();
+  return getWorkOrder(id);
+}
+
+export async function listTasks(workOrderId) {
+  const exists = await WorkOrder.exists({ _id: workOrderId });
+  if (!exists) {
+    throw new AppError('WORK_ORDER_NOT_FOUND', 'The requested work order does not exist', 404);
+  }
+  return Task.find({ workOrderId })
+    .populate('prerequisites', 'code title status')
+    .populate('parts.partId', 'sku name unit')
+    .sort({ code: 1 });
+}
+
+export async function createTask(workOrderId, input) {
+  const workOrder = await getWorkOrder(workOrderId);
+  if (['completed', 'cancelled'].includes(workOrder.status)) {
+    throw new AppError(
+      'WORK_ORDER_CLOSED',
+      'A completed or cancelled work order cannot accept new tasks',
+      400,
+    );
+  }
+  await assertPartsExist(input.parts);
+
+  const sequence = await nextSequence(`task:${workOrderId}`);
+  const task = await Task.create({
+    ...input,
+    workOrderId,
+    code: `T-${pad(sequence, 2)}`,
+    status: 'pending',
+  });
+  return getTask(task.id);
+}
+
+export async function getTask(id) {
+  const task = await Task.findById(id)
+    .populate('workOrderId', 'code title status clientId aircraftId')
+    .populate('prerequisites', 'code title status')
+    .populate('parts.partId', 'sku name unit');
+  if (!task) {
+    throw new AppError('TASK_NOT_FOUND', 'The requested task does not exist', 404);
+  }
+  return task;
+}
+
+export async function updateTask(id, input) {
+  const task = await getTask(id);
+  if (['completed', 'cancelled'].includes(task.status)) {
+    throw new AppError('TASK_CLOSED', 'A completed or cancelled task cannot be edited', 400);
+  }
+  await assertPartsExist(input.parts);
+  Object.assign(task, input);
+  await task.save();
+  return getTask(id);
+}
+
+export async function transitionTask(id, status, progressPercent) {
+  const task = await getTask(id);
+  const allowed = TASK_TRANSITIONS[task.status] ?? [];
+  if (!allowed.includes(status)) {
+    throw new AppError(
+      'INVALID_TRANSITION',
+      `A task cannot move from ${task.status} to ${status}`,
+      400,
+    );
+  }
+
+  if (status === 'in_progress') {
+    task.startedAt = task.startedAt ?? new Date();
+    task.progressPercent = progressPercent ?? Math.max(task.progressPercent, 1);
+  } else if (status === 'completed') {
+    task.completedAt = new Date();
+    task.progressPercent = 100;
+  } else if (status === 'pending') {
+    task.progressPercent = 0;
+  }
+
+  task.status = status;
+  await task.save();
+  return getTask(id);
+}
+
+export async function setPrerequisites(id, prerequisiteIds) {
+  const task = await getTask(id);
+  if (['completed', 'cancelled'].includes(task.status)) {
+    throw new AppError('TASK_CLOSED', 'A completed or cancelled task cannot be edited', 400);
+  }
+
+  const unique = [...new Set(prerequisiteIds.map(String))];
+  if (unique.includes(String(task.id))) {
+    throw new AppError('PREREQUISITE_SELF', 'A task cannot depend on itself', 400);
+  }
+
+  const workOrderTasks = await Task.find({ workOrderId: task.workOrderId }).select(
+    '_id prerequisites',
+  );
+  const known = new Map(
+    workOrderTasks.map((item) => [
+      String(item._id),
+      item.prerequisites.map((prerequisite) => String(prerequisite)),
+    ]),
+  );
+
+  for (const prerequisite of unique) {
+    if (!known.has(prerequisite)) {
+      throw new AppError(
+        'INVALID_PREREQUISITE',
+        'A prerequisite must be a task in the same work order',
+        400,
+      );
+    }
+  }
+
+  known.set(String(task.id), unique);
+  if (hasCycle(known)) {
+    throw new AppError(
+      'PREREQUISITE_CYCLE',
+      'These prerequisites create a dependency cycle',
+      400,
+    );
+  }
+
+  task.prerequisites = unique;
+  await task.save();
+  return getTask(id);
+}
+
+export async function listAllTasks({ status } = {}) {
+  const filter = {};
+  if (status) {
+    filter.status = status;
+  }
+  return Task.find(filter)
+    .populate('workOrderId', 'code title status')
+    .populate('parts.partId', 'sku name')
+    .sort({ code: 1 })
+    .limit(200);
+}
+
+export async function listMyTasks(user) {
+  if (!user?.technicianId) {
+    return [];
+  }
+  const schedules = await Schedule.find({ status: 'approved' });
+  const assignments = new Map();
+  for (const schedule of schedules) {
+    for (const assignment of schedule.assignments) {
+      if (
+        (assignment.technicianIds ?? []).some(
+          (id) => String(id) === String(user.technicianId),
+        )
+      ) {
+        assignments.set(String(assignment.taskId), {
+          startAt: assignment.startAt,
+          endAt: assignment.endAt,
+        });
+      }
+    }
+  }
+  if (assignments.size === 0) {
+    return [];
+  }
+  const tasks = await Task.find({ _id: { $in: [...assignments.keys()] } })
+    .populate('workOrderId', 'code title status')
+    .populate('parts.partId', 'sku name');
+  return tasks.map((task) => ({
+    ...task.toJSON(),
+    assignment: assignments.get(String(task._id)) ?? null,
+  }));
+}
+
+export async function isTaskAssignedToTechnician(taskId, user) {
+  if (!user?.technicianId) {
+    return false;
+  }
+  const schedule = await Schedule.findOne({
+    status: 'approved',
+    assignments: {
+      $elemMatch: { taskId, technicianIds: user.technicianId },
+    },
+  });
+  return Boolean(schedule);
+}
+
+export async function workOrderAvailability(workOrderId) {
+  await getWorkOrder(workOrderId);
+  const tasks = await Task.find({ workOrderId });
+  const results = [];
+
+  for (const task of tasks) {
+    if (['completed', 'cancelled'].includes(task.status)) {
+      continue;
+    }
+    if (!task.windowStart || !task.windowEnd) {
+      results.push({
+        taskId: task.id,
+        status: 'unchecked',
+        reasons: ['No requested time window recorded'],
+      });
+      continue;
+    }
+
+    const reasons = [];
+    for (const requirement of task.qualificationRequirements ?? []) {
+      const candidates = await listAvailability({
+        startAt: task.windowStart,
+        endAt: task.windowEnd,
+        qualification: requirement.qualification,
+        type: 'technician',
+      });
+      const free = candidates.filter((candidate) => candidate.available).length;
+      if (free < requirement.count) {
+        const competing = [
+          ...new Set(
+            candidates
+              .flatMap((candidate) => candidate.bookedBy ?? [])
+              .map((booking) => booking.workOrderCode)
+              .filter(Boolean),
+          ),
+        ];
+        reasons.push(
+          `${requirement.qualification}: ${free} of ${requirement.count} available${
+            competing.length ? ` · booked by ${competing.join(', ')}` : ''
+          }`,
+        );
+      }
+    }
+
+    if (task.bayRequired) {
+      const bays = await listAvailability({
+        startAt: task.windowStart,
+        endAt: task.windowEnd,
+        type: 'bay',
+      });
+      if (!bays.some((bay) => bay.available)) {
+        const competing = [
+          ...new Set(
+            bays
+              .flatMap((bay) => bay.bookedBy ?? [])
+              .map((booking) => booking.workOrderCode)
+              .filter(Boolean),
+          ),
+        ];
+        reasons.push(
+          `No maintenance bay available${
+            competing.length ? ` · booked by ${competing.join(', ')}` : ''
+          }`,
+        );
+      }
+    }
+
+    results.push({
+      taskId: task.id,
+      status: reasons.length ? 'conflict' : 'available',
+      reasons,
+      window: { startAt: task.windowStart, endAt: task.windowEnd },
+    });
+  }
+
+  return { workOrderId, tasks: results };
+}
+
+export async function workOrdersAvailability(workOrderIds) {
+  const results = await Promise.all(
+    workOrderIds.map(async (workOrderId) => {
+      try {
+        const result = await workOrderAvailability(workOrderId);
+        const conflictCount = result.tasks.filter(
+          (task) => task.status === 'conflict',
+        ).length;
+        const uncheckedCount = result.tasks.filter(
+          (task) => task.status === 'unchecked',
+        ).length;
+        return { ...result, conflictCount, uncheckedCount };
+      } catch {
+        return {
+          workOrderId,
+          tasks: [],
+          conflictCount: 0,
+          uncheckedCount: 0,
+          missing: true,
+        };
+      }
+    }),
+  );
+  return results;
+}

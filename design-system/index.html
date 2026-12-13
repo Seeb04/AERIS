@@ -1,0 +1,1678 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>AERIS — Design System v0.2</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper-50:#FCFAF5;
+    --paper-100:#F7F2E7;
+    --paper-200:#F1EADC;
+    --paper-300:#E8DFCE;
+    --paper-400:#D9CEB8;
+    --paper-500:#C7B99F;
+    --ink-950:#101C2C;
+    --ink-900:#15263D;
+    --navy:#1B365D;
+    --navy-hi:#244772;
+    --navy-lo:#122844;
+    --brass:#A9834B;
+    --brass-hi:#C09A5E;
+    --brass-lo:#7E6032;
+    --ivory:#FFFDF8;
+    --on-navy:#FFFDF8;
+    --text:#1F2C3F;
+    --text-2:#5B687A;
+    --text-3:#5F6C7E;
+    --line:#DED4C2;
+    --line-soft:#EAE2D3;
+    --line-strong:#CDC0A9;
+    --jade:#3F7D67;
+    --sky:#5B6FA8;
+    --steel:#3F6E97;
+    --amber:#A86B24;
+    --rust:#A84F44;
+    --red:#B03A32;
+
+    --font-sans:"Inter Tight","Helvetica Neue",Helvetica,Arial,sans-serif;
+    --font-body:"Inter","Helvetica Neue",Helvetica,Arial,sans-serif;
+    --font-mono:"IBM Plex Mono","SFMono-Regular",Consolas,monospace;
+
+    --r-tag:2px;
+    --r-control:4px;
+    --r-card:8px;
+    --r-shell:12px;
+
+    --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-5:20px;
+    --sp-6:24px; --sp-7:32px; --sp-8:40px; --sp-9:48px; --sp-10:64px; --sp-11:80px;
+
+    --ease:cubic-bezier(.2,.7,.2,1);
+    --dur-1:140ms;
+    --dur-2:200ms;
+    --shadow-card:0 1px 2px rgba(21,38,61,.04),0 12px 26px -24px rgba(21,38,61,.30);
+    --shadow-float:0 40px 100px -46px rgba(16,28,44,.45);
+  }
+
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;
+    background:
+      radial-gradient(1100px 620px at 18% -8%,rgba(27,54,93,.07),transparent 62%),
+      radial-gradient(900px 520px at 92% 4%,rgba(169,131,75,.07),transparent 58%),
+      var(--paper-100);
+    color:var(--text);
+    font-family:var(--font-body);
+    font-size:14px;
+    line-height:1.6;
+    -webkit-font-smoothing:antialiased;
+    text-rendering:optimizeLegibility;
+  }
+  body:before{
+    content:"";
+    position:fixed;
+    inset:0;
+    pointer-events:none;
+    z-index:0;
+    background-image:
+      linear-gradient(rgba(27,54,93,.045) 1px,transparent 1px),
+      linear-gradient(90deg,rgba(27,54,93,.045) 1px,transparent 1px);
+    background-size:88px 88px;
+    mask-image:radial-gradient(1000px 700px at 50% 0,#000 18%,transparent 80%);
+    -webkit-mask-image:radial-gradient(1000px 700px at 50% 0,#000 18%,transparent 80%);
+  }
+  ::selection{background:rgba(169,131,75,.24);color:var(--navy)}
+  a{color:inherit;text-decoration:none}
+  button{font:inherit}
+  h1,h2,h3,h4,h5{font-family:var(--font-sans);font-weight:500;margin:0;color:var(--navy)}
+  p{margin:0}
+  ul{margin:0;padding:0;list-style:none}
+  .mono{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+  .wrap{max-width:1320px;margin:0 auto;padding:0 40px;position:relative;z-index:1}
+  .icon{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+  /* ---------- doc nav ---------- */
+  .doc-nav{
+    position:sticky;top:0;z-index:60;
+    background:rgba(247,242,231,.86);
+    border-bottom:1px solid var(--line-soft);
+    backdrop-filter:blur(18px);
+    -webkit-backdrop-filter:blur(18px);
+  }
+  .nav-inner{
+    max-width:1320px;margin:0 auto;padding:0 40px;height:64px;
+    display:flex;align-items:center;justify-content:space-between;gap:24px;
+  }
+  .brand{display:flex;align-items:center;gap:12px;min-width:0}
+  .brand-mark{
+    width:32px;height:32px;border:1px solid rgba(169,131,75,.5);border-radius:3px;
+    display:grid;place-items:center;color:var(--brass-lo);flex:none;
+    background:linear-gradient(160deg,rgba(169,131,75,.09),rgba(169,131,75,0));
+  }
+  .brand-mark svg{width:19px;height:19px}
+  .brand-name{font-family:var(--font-sans);font-weight:600;font-size:15px;letter-spacing:.2em;color:var(--navy)}
+  .brand-sub{font-family:var(--font-mono);font-size:8.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--text-3);margin-top:1px}
+  .nav-links{display:flex;align-items:center;gap:26px}
+  .nav-links a{font-size:11.5px;color:var(--text-2);transition:color var(--dur-1) var(--ease)}
+  .nav-links a:hover{color:var(--navy)}
+  .nav-meta{display:flex;align-items:center;gap:10px;font-family:var(--font-mono);font-size:9.5px;letter-spacing:.1em;color:var(--text-3);text-transform:uppercase}
+  .nav-dot{width:5px;height:5px;border-radius:50%;background:var(--jade);box-shadow:0 0 0 3px rgba(63,125,103,.12)}
+
+  /* ---------- hero ---------- */
+  .hero{padding:86px 0 64px;position:relative}
+  .hero-grid{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(360px,.88fr);gap:64px;align-items:end}
+  .kicker{
+    display:flex;align-items:center;gap:10px;
+    font-family:var(--font-mono);font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--brass-lo);
+  }
+  .kicker:before{content:"";width:28px;height:1px;background:var(--brass);opacity:.8}
+  .hero-title{
+    font-size:clamp(46px,5.1vw,76px);
+    line-height:.98;
+    letter-spacing:-.045em;
+    font-weight:500;
+    margin:26px 0 26px;
+    color:var(--navy);
+    max-width:760px;
+  }
+  .hero-title em{font-style:normal;color:var(--brass)}
+  .hero-lede{max-width:568px;font-size:15.5px;line-height:1.72;color:var(--text-2)}
+  .hero-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:32px}
+  .hero-facts{display:flex;gap:28px;margin-top:52px;padding-top:18px;border-top:1px solid var(--line);flex-wrap:wrap}
+  .hero-fact{display:flex;flex-direction:column;gap:3px}
+  .hero-fact .k{font-family:var(--font-mono);font-size:8.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--text-3)}
+  .hero-fact .v{font-size:12px;color:var(--navy)}
+
+  /* specimen: navy as a block, not the canvas */
+  .specimen{
+    position:relative;
+    background:linear-gradient(158deg,#1E3D64 0%,#132B49 68%);
+    border:1px solid #2B4B73;
+    border-radius:10px;
+    padding:26px 26px 22px;
+    box-shadow:0 42px 90px -48px rgba(18,40,68,.55),inset 0 1px 0 rgba(255,255,255,.09);
+    overflow:hidden;
+    color:var(--on-navy);
+  }
+  .specimen:before,.specimen:after{
+    content:"";position:absolute;width:9px;height:9px;pointer-events:none;opacity:.7;
+  }
+  .specimen:before{top:10px;left:10px;border-top:1px solid var(--brass);border-left:1px solid var(--brass)}
+  .specimen:after{bottom:10px;right:10px;border-bottom:1px solid var(--brass);border-right:1px solid var(--brass)}
+  .specimen-top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+  .specimen-wordmark{font-family:var(--font-sans);font-size:27px;font-weight:600;letter-spacing:.23em;color:var(--on-navy);line-height:1}
+  .specimen-wordmark span{color:var(--brass-hi)}
+  .specimen-tag{font-family:var(--font-mono);font-size:8.5px;letter-spacing:.14em;text-transform:uppercase;color:rgba(255,253,248,.52);text-align:right;line-height:1.7}
+  .brass-rule{height:1px;background:linear-gradient(90deg,var(--brass-hi),rgba(192,154,94,.18) 62%,transparent);margin:20px 0 24px}
+  .specimen-aa{font-family:var(--font-sans);font-size:96px;font-weight:500;line-height:.82;letter-spacing:-.055em;color:var(--on-navy)}
+  .specimen-aa small{font-size:22px;letter-spacing:-.02em;color:rgba(255,253,248,.5);font-weight:400;margin-left:10px}
+  .swatch-strip{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:26px}
+  .swatch-strip i{display:block;height:34px;border-radius:2px;border:1px solid rgba(255,255,255,.14)}
+  .specimen-foot{display:flex;justify-content:space-between;align-items:center;margin-top:18px;padding-top:14px;border-top:1px solid rgba(255,253,248,.16)}
+  .specimen-foot .mono{font-size:8.5px;letter-spacing:.1em;color:rgba(255,253,248,.52);text-transform:uppercase}
+
+  /* ---------- buttons ---------- */
+  .btn{
+    display:inline-flex;align-items:center;justify-content:center;gap:8px;
+    height:40px;padding:0 17px;border-radius:var(--r-control);
+    border:1px solid transparent;
+    font-family:var(--font-sans);font-size:12.5px;font-weight:500;letter-spacing:-.01em;
+    cursor:pointer;white-space:nowrap;
+    transition:background var(--dur-1) var(--ease),border-color var(--dur-1) var(--ease),color var(--dur-1) var(--ease),transform var(--dur-1) var(--ease);
+  }
+  .btn:active{transform:translateY(1px)}
+  .btn:focus-visible{outline:2px solid var(--navy);outline-offset:2px}
+  .btn-primary{
+    background:linear-gradient(180deg,#23456F,#18345A);
+    border-color:#2B4F7C;color:var(--on-navy);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.15),0 8px 18px -14px rgba(24,52,90,.65);
+  }
+  .btn-primary:hover{background:linear-gradient(180deg,#2A507E,#1D3D68);border-color:#35608F}
+  .btn-secondary{background:var(--ivory);border-color:var(--line-strong);color:var(--navy)}
+  .btn-secondary:hover{background:var(--paper-200);border-color:var(--paper-500);color:var(--navy)}
+  .btn-ghost{background:transparent;color:var(--text-2);border-color:transparent}
+  .btn-ghost:hover{background:var(--paper-200);color:var(--navy)}
+  .btn-danger{background:#FBEFEC;border-color:#E4C1BA;color:#95443A}
+  .btn-danger:hover{background:#F8E6E2;border-color:#D9ABA2}
+  .btn-sm{height:32px;padding:0 12px;font-size:11.5px}
+  .btn-icon{width:34px;height:34px;padding:0}
+  .btn[disabled]{opacity:.42;cursor:not-allowed;transform:none}
+
+  /* ---------- sections ---------- */
+  .section{padding-bottom:92px}
+  .sec-head{
+    display:grid;grid-template-columns:72px minmax(0,1fr) 360px;gap:32px;
+    padding:64px 0 40px;border-top:1px solid var(--line);
+  }
+  .sec-no{font-family:var(--font-mono);font-size:10px;letter-spacing:.16em;color:var(--brass-lo);padding-top:8px}
+  .sec-title{font-size:38px;line-height:1.08;letter-spacing:-.035em;color:var(--navy)}
+  .sec-desc{font-size:13.5px;line-height:1.72;color:var(--text-2);padding-top:5px}
+  .subhead{display:flex;align-items:baseline;justify-content:space-between;gap:20px;border-bottom:1px solid var(--line);padding-bottom:13px;margin:42px 0 22px}
+  .subhead:first-of-type{margin-top:0}
+  .subhead h3{font-size:17px;letter-spacing:-.02em;color:var(--navy)}
+  .subhead .mono{font-size:8.5px;letter-spacing:.14em;color:var(--brass-lo);text-transform:uppercase}
+
+  /* ---------- palette ---------- */
+  .palette{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
+  .swatch{background:var(--ivory);border:1px solid var(--line);border-radius:var(--r-card);overflow:hidden;box-shadow:var(--shadow-card)}
+  .swatch-color{height:146px;position:relative}
+  .swatch-color:after{content:"";position:absolute;inset:11px;border:1px solid rgba(27,54,93,.10)}
+  .swatch-meta{padding:13px 14px 15px}
+  .swatch-meta strong{display:block;font-size:12.5px;font-weight:500;color:var(--navy);letter-spacing:-.01em}
+  .swatch-meta span{display:block;font-family:var(--font-mono);font-size:9px;letter-spacing:.07em;color:var(--text-3);margin-top:3px}
+  .swatch-meta em{display:block;font-style:normal;font-size:10.5px;color:var(--text-2);margin-top:8px;line-height:1.5}
+  .support{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-top:12px}
+  .support-item{border:1px solid var(--line);border-radius:var(--r-card);background:var(--ivory);padding:14px;box-shadow:var(--shadow-card)}
+  .support-chip{height:30px;border-radius:2px;margin-bottom:11px;border:1px solid rgba(27,54,93,.12)}
+  .support-item strong{display:block;font-size:11.5px;font-weight:500;color:var(--navy)}
+  .support-item span{display:block;font-family:var(--font-mono);font-size:8.5px;color:var(--text-3);margin-top:2px;letter-spacing:.06em}
+  .contrast-row{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:12px}
+  .contrast{border:1px solid var(--line);border-radius:var(--r-card);background:var(--ivory);padding:14px 15px;display:flex;justify-content:space-between;align-items:center;gap:10px;box-shadow:var(--shadow-card)}
+  .contrast span{font-size:11px;color:var(--text-2)}
+  .contrast b{font-family:var(--font-mono);font-size:10.5px;font-weight:500;color:var(--brass-lo);letter-spacing:.04em}
+
+  /* ---------- type ---------- */
+  .type-list{border-top:1px solid var(--line)}
+  .type-row{display:grid;grid-template-columns:150px minmax(0,1fr);gap:24px;align-items:baseline;padding:22px 0;border-bottom:1px solid var(--line)}
+  .type-label{font-family:var(--font-mono);font-size:8.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--text-3);line-height:1.7}
+  .type-label b{display:block;color:var(--text-2);font-weight:500;letter-spacing:.06em}
+  .display-sample{font-family:var(--font-sans);font-size:clamp(40px,4.4vw,56px);line-height:1.02;letter-spacing:-.045em;color:var(--navy)}
+  .h1-sample{font-family:var(--font-sans);font-size:30px;line-height:1.1;letter-spacing:-.035em;color:var(--navy)}
+  .h2-sample{font-family:var(--font-sans);font-size:22px;line-height:1.2;letter-spacing:-.025em;color:var(--navy)}
+  .h3-sample{font-family:var(--font-sans);font-size:16px;line-height:1.35;letter-spacing:-.015em;color:var(--navy)}
+  .body-sample{font-size:14px;line-height:1.7;color:var(--text-2);max-width:660px}
+  .body-sample b{color:var(--navy);font-weight:500}
+  .micro-sample{font-family:var(--font-mono);font-size:10px;letter-spacing:.15em;text-transform:uppercase;color:var(--brass-lo)}
+  .data-sample{font-family:var(--font-mono);font-size:13px;letter-spacing:.02em;color:var(--text)}
+  .data-sample b{color:var(--brass-lo);font-weight:500}
+  .type-note{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:22px}
+  .note{border-left:1px solid var(--line-strong);padding:2px 0 2px 14px}
+  .note strong{display:block;font-size:11px;color:var(--navy);font-weight:500;margin-bottom:2px}
+  .note span{font-size:11px;color:var(--text-2);line-height:1.55}
+
+  /* ---------- spacing / grid / surfaces ---------- */
+  .found-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .found-grid > *,.comp-grid > *,.plates > *,.rules-grid > *,.token-grid > *{min-width:0}
+  .panel{background:var(--ivory);border:1px solid var(--line);border-radius:var(--r-card);padding:22px;box-shadow:var(--shadow-card)}
+  .panel-label{font-family:var(--font-mono);font-size:8.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--text-3);margin-bottom:18px}
+  .spacing-row{display:flex;align-items:center;gap:14px;margin-bottom:10px}
+  .spacing-bar{height:7px;background:linear-gradient(90deg,var(--navy-hi),var(--navy));border:1px solid #35577E;border-radius:1px}
+  .spacing-lab{width:44px;font-family:var(--font-mono);font-size:9px;color:var(--text-3);letter-spacing:.05em;text-align:right}
+  .radius-row{display:flex;gap:10px;flex-wrap:wrap}
+  .radius-tile{width:72px;height:58px;border:1px solid var(--line-strong);background:var(--paper-200);display:flex;align-items:center;justify-content:center;font-family:var(--font-mono);font-size:9px;color:var(--text-2)}
+  .grid-demo{display:grid;grid-template-columns:repeat(12,1fr);gap:5px;height:74px;align-items:stretch}
+  .grid-demo i{background:rgba(27,54,93,.10);border:1px solid rgba(27,54,93,.16);border-radius:1px}
+  .grid-demo i:nth-child(1),.grid-demo i:nth-child(2),.grid-demo i:nth-child(11),.grid-demo i:nth-child(12){background:rgba(169,131,75,.13);border-color:rgba(169,131,75,.28)}
+  .surface-stack{display:flex;flex-direction:column;gap:8px}
+  .surface{display:flex;justify-content:space-between;align-items:center;border:1px solid var(--line);border-radius:6px;padding:13px 15px;font-size:11px;color:var(--text-2)}
+  .surface .mono{font-size:9px;color:var(--text-3)}
+  .motion-row{display:flex;gap:10px;flex-wrap:wrap}
+  .motion-pill{border:1px solid var(--line);border-radius:var(--r-control);padding:9px 12px;font-size:10.5px;color:var(--text-2);background:var(--paper-50)}
+  .motion-pill b{font-family:var(--font-mono);font-size:9.5px;color:var(--brass-lo);font-weight:500;margin-left:6px}
+
+  /* ---------- components ---------- */
+  .comp-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .comp-panel{background:var(--ivory);border:1px solid var(--line);border-radius:var(--r-card);padding:22px;box-shadow:var(--shadow-card)}
+  .comp-panel.span-2{grid-column:span 2}
+  .comp-title{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:18px;gap:12px}
+  .comp-title h4{font-size:13px;font-weight:500;letter-spacing:-.01em;color:var(--navy)}
+  .comp-title .mono{font-size:8px;letter-spacing:.13em;color:var(--brass-lo);text-transform:uppercase}
+  .btn-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .field-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .field{display:flex;flex-direction:column;gap:6px}
+  .field label{font-size:10.5px;color:var(--text-2)}
+  .field .input{
+    height:38px;border:1px solid var(--line-strong);border-radius:var(--r-control);
+    background:var(--ivory);color:var(--navy);padding:0 12px;font-size:12px;
+    font-family:var(--font-body);width:100%;
+  }
+  .field .input::placeholder{color:var(--text-3)}
+  .field .input:focus{outline:none;border-color:var(--navy);box-shadow:0 0 0 3px rgba(27,54,93,.10)}
+  .field .hint{font-size:10px;color:var(--text-3)}
+  .field .error{font-size:10px;color:var(--rust)}
+  .field .input.invalid{border-color:#C98C84}
+  .search-field{position:relative}
+  .search-field .icon{position:absolute;left:11px;top:10px;width:15px;height:15px;color:var(--text-3)}
+  .search-field .input{padding-left:34px}
+  .select-mock{height:38px;border:1px solid var(--line-strong);border-radius:var(--r-control);background:var(--ivory);display:flex;align-items:center;justify-content:space-between;padding:0 12px;font-size:12px;color:var(--navy)}
+  .select-mock .icon{width:14px;height:14px;color:var(--text-3)}
+
+  .tag{
+    display:inline-flex;align-items:center;gap:6px;height:21px;padding:0 7px;
+    border-radius:var(--r-tag);border:1px solid transparent;
+    font-family:var(--font-mono);font-size:8.5px;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap;
+  }
+  .tag:before{content:"";width:4px;height:4px;border-radius:50%;background:currentColor;flex:none}
+  .t-approved{color:#2F6B55;background:#EEF6F1;border-color:#BFD9CC}
+  .t-proposed{color:#465C94;background:#F1F3FA;border-color:#C3CCE6;border-style:dashed}
+  .t-requested{color:#5B687A;background:#F5F1E7;border-color:#D9CEB8}
+  .t-conflict{color:#8B5A1E;background:#FBF3E7;border-color:#E3C9A4}
+  .t-progress{color:#35617F;background:#EFF5F9;border-color:#C2D7E4}
+  .t-paid{color:#2F6B55;background:#EEF6F1;border-color:#BFD9CC}
+  .t-unpaid{color:#5B687A;background:#F5F1E7;border-color:#D9CEB8}
+  .t-partial{color:#465C94;background:#F1F3FA;border-color:#C3CCE6}
+  .t-overdue{color:#95443A;background:#FBEFEC;border-color:#E4C1BA}
+  .t-draft{color:#6E7A8B;background:transparent;border-color:var(--line-strong);border-style:dashed}
+  .t-low{color:#8B5A1E;background:#FBF3E7;border-color:#E3C9A4}
+  .tag-row{display:flex;flex-wrap:wrap;gap:7px}
+
+  .kpi-demo{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .kpi{background:linear-gradient(180deg,var(--ivory),var(--paper-50));border:1px solid var(--line);border-radius:var(--r-card);padding:16px 16px 14px;position:relative;box-shadow:var(--shadow-card)}
+  .kpi-label{font-size:10.5px;color:var(--text-2);letter-spacing:.01em}
+  .kpi-value{font-family:var(--font-sans);font-size:34px;line-height:1;letter-spacing:-.04em;color:var(--navy);margin:13px 0 15px;font-variant-numeric:tabular-nums}
+  .kpi-foot{display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--line-soft);padding-top:10px}
+  .kpi-foot .meta{font-family:var(--font-mono);font-size:8.5px;letter-spacing:.07em;color:var(--text-3);text-transform:uppercase}
+  .kpi-link{display:inline-flex;align-items:center;gap:5px;font-size:10px;color:var(--brass-lo);background:none;border:0;padding:0;cursor:pointer}
+  .kpi-link .icon{width:12px;height:12px}
+  .kpi-link:hover{color:var(--navy)}
+
+  .list-demo{border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--ivory)}
+  .list-row{display:grid;grid-template-columns:1fr auto;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line-soft);background:var(--ivory);align-items:center}
+  .list-row:last-child{border-bottom:0}
+  .list-row:hover{background:var(--paper-100)}
+  .list-main{min-width:0}
+  .list-title{font-size:11.5px;color:var(--navy);display:flex;align-items:center;gap:8px}
+  .list-sub{font-family:var(--font-mono);font-size:8.5px;color:var(--text-3);margin-top:3px;letter-spacing:.03em}
+  .list-sub b{color:var(--text-2);font-weight:400}
+  .chev-sm{width:14px;height:14px;color:var(--text-3)}
+
+  .tabs-demo{display:flex;gap:24px;border-bottom:1px solid var(--line);}
+  .tab-demo{position:relative;padding:0 0 11px;background:none;border:0;font-family:var(--font-sans);font-size:12px;color:var(--text-2);cursor:pointer}
+  .tab-demo.active{color:var(--navy)}
+  .tab-demo.active:after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px;background:var(--navy)}
+  .seg{display:inline-flex;border:1px solid var(--line-strong);border-radius:3px;overflow:hidden;background:var(--ivory)}
+  .seg button{height:28px;padding:0 11px;background:transparent;border:0;border-right:1px solid var(--line);font-family:var(--font-mono);font-size:8.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-2);cursor:pointer}
+  .seg button:last-child{border-right:0}
+  .seg button.on{background:var(--paper-200);color:var(--navy)}
+
+  .cap-demo{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .cap{border:1px solid var(--line);border-left:2px solid var(--line-strong);border-radius:3px;background:var(--ivory);padding:9px 10px}
+  .cap.approved{border-left-color:var(--jade)}
+  .cap.proposed{border-left-color:var(--sky);border-style:dashed;border-left-style:solid}
+  .cap.conflict{border-left-color:var(--amber)}
+  .cap .id{font-family:var(--font-mono);font-size:7.5px;letter-spacing:.06em;color:var(--text-3)}
+  .cap .name{font-size:10px;color:var(--navy);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .cap .time{font-family:var(--font-mono);font-size:7.5px;color:var(--text-3);margin-top:3px}
+  .cap .warn{font-size:8px;color:#8B5A1E;margin-top:5px;display:flex;gap:4px;align-items:flex-start;line-height:1.35}
+  .cap .warn .icon{width:9px;height:9px;margin-top:1px}
+
+  .alert-demo{display:flex;flex-direction:column;gap:8px}
+  .inline-alert{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid #E3C9A4;background:#FBF3E7;border-radius:4px}
+  .inline-alert .icon{width:14px;height:14px;color:var(--amber);margin-top:1px}
+  .inline-alert.info{border-color:#C2D7E4;background:#EFF5F9}
+  .inline-alert.info .icon{color:var(--steel)}
+  .inline-alert strong{display:block;font-size:10.5px;font-weight:500;color:var(--navy)}
+  .inline-alert span{display:block;font-size:10px;color:var(--text-2);margin-top:1px}
+
+  /* ---------- app shell ---------- */
+  .app-frame{
+    border:1px solid var(--line-strong);border-top:2px solid var(--navy);border-radius:var(--r-shell);overflow:hidden;
+    background:var(--ivory);display:grid;grid-template-columns:252px minmax(0,1fr);
+    box-shadow:var(--shadow-float);
+    min-height:790px;
+  }
+  .app-side{
+    background:linear-gradient(180deg,#F3EDE1 0%,#F8F3E8 100%);
+    border-right:1px solid var(--line);
+    display:flex;flex-direction:column;padding:20px 13px 14px;position:relative;
+  }
+  .app-logo{display:flex;align-items:center;gap:11px;padding:0 8px 19px;border-bottom:1px solid var(--line);margin-bottom:14px}
+  .app-logo-mark{width:30px;height:30px;border:1px solid var(--navy);border-radius:3px;display:grid;place-items:center;color:var(--on-navy);flex:none;background:var(--navy)}
+  .app-logo-mark svg{width:18px;height:18px}
+  .app-logo-name{font-family:var(--font-sans);font-size:14px;font-weight:600;letter-spacing:.21em;color:var(--navy);line-height:1}
+  .app-logo-sub{font-family:var(--font-mono);font-size:7.5px;letter-spacing:.17em;color:var(--brass-lo);margin-top:5px;text-transform:uppercase}
+  .app-nav{display:flex;flex-direction:column;gap:1px}
+  .nav-item{
+    display:flex;align-items:center;gap:10px;height:35px;padding:0 10px;border-radius:4px;
+    font-family:var(--font-sans);font-size:12px;color:var(--text-2);position:relative;
+    transition:background var(--dur-1) var(--ease),color var(--dur-1) var(--ease);
+  }
+  .nav-item:hover{background:rgba(27,54,93,.06);color:var(--navy)}
+  .nav-item.active{background:linear-gradient(90deg,rgba(27,54,93,.10),rgba(27,54,93,.025));color:var(--navy)}
+  .nav-item.active:before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:2px;background:var(--navy)}
+  .nav-item .icon{width:15px;height:15px;opacity:.68}
+  .nav-item.active .icon{opacity:1;color:var(--navy)}
+  .nav-count{margin-left:auto;font-family:var(--font-mono);font-size:8px;color:var(--text-3)}
+  .nav-group-wrap{margin-top:13px}
+  .nav-group-wrap summary{
+    list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;
+    padding:0 10px 7px;font-family:var(--font-mono);font-size:7.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--brass-lo);
+  }
+  .nav-group-wrap summary::-webkit-details-marker{display:none}
+  .nav-group-wrap summary:hover{color:var(--navy)}
+  .chev{width:11px;height:11px;transition:transform var(--dur-2) var(--ease);color:var(--text-3)}
+  details[open] > summary .chev{transform:rotate(90deg)}
+  .nav-sub{display:flex;flex-direction:column;gap:1px}
+  .side-rule{height:1px;background:var(--line);margin:14px 8px}
+  .app-user{margin-top:auto;display:flex;align-items:center;gap:10px;padding:12px 8px 4px;border-top:1px solid var(--line)}
+  .avatar{width:28px;height:28px;border-radius:50%;background:var(--navy);border:1px solid var(--navy-hi);display:grid;place-items:center;font-family:var(--font-mono);font-size:9px;color:var(--on-navy);letter-spacing:.03em;flex:none}
+  .user-name{font-size:10.5px;color:var(--navy);line-height:1.3}
+  .user-role{font-family:var(--font-mono);font-size:7.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--text-3);margin-top:2px}
+  .user-gear{margin-left:auto;color:var(--text-3)}
+  .app-main-wrap{display:flex;flex-direction:column;min-width:0}
+  .app-top{
+    border-bottom:1px solid var(--line);
+    padding:18px 26px 17px;
+    display:flex;justify-content:space-between;align-items:flex-end;gap:20px;
+    background:rgba(255,253,248,.7);
+  }
+  .breadcrumb{display:flex;align-items:center;gap:6px;font-family:var(--font-mono);font-size:8px;letter-spacing:.11em;text-transform:uppercase;color:var(--text-3)}
+  .breadcrumb b{color:var(--text-2);font-weight:400}
+  .app-title{font-size:26px;letter-spacing:-.032em;margin-top:6px;line-height:1.1;color:var(--navy)}
+  .app-sub{font-size:11.5px;color:var(--text-3);margin-top:3px}
+  .app-actions{display:flex;align-items:center;gap:7px;flex:none}
+  .app-icon-btn{width:33px;height:33px;border:1px solid var(--line);border-radius:4px;background:var(--ivory);display:grid;place-items:center;color:var(--text-2);position:relative;cursor:pointer}
+  .app-icon-btn:hover{background:var(--paper-200);color:var(--navy)}
+  .app-icon-btn .icon{width:15px;height:15px}
+  .notif-dot{position:absolute;top:7px;right:7px;width:4px;height:4px;border-radius:50%;background:var(--amber);box-shadow:0 0 0 2px var(--ivory)}
+  .app-date{font-family:var(--font-mono);font-size:8.5px;letter-spacing:.08em;color:var(--text-3);text-transform:uppercase;padding-right:4px}
+  .app-main{
+    padding:22px 26px 28px;flex:1;
+    background:radial-gradient(700px 320px at 34% -10%,rgba(27,54,93,.055),transparent 70%);
+  }
+  .app-section-label{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+  .app-section-label h5{font-family:var(--font-mono);font-size:8px;letter-spacing:.15em;text-transform:uppercase;color:var(--text-3);font-weight:400}
+  .app-section-label span{font-family:var(--font-mono);font-size:8px;letter-spacing:.06em;color:var(--text-3)}
+  .app-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  .app-kpi{background:linear-gradient(180deg,var(--ivory),var(--paper-50));border:1px solid var(--line);border-radius:7px;padding:14px 14px 12px;position:relative;overflow:hidden;box-shadow:var(--shadow-card)}
+  .app-kpi:before{content:"";position:absolute;top:0;left:0;right:0;height:1px;background:linear-gradient(90deg,rgba(27,54,93,.42),transparent 70%);opacity:.7}
+  .app-kpi .lab{font-size:9.5px;color:var(--text-2)}
+  .app-kpi .val{font-family:var(--font-sans);font-size:31px;line-height:1;letter-spacing:-.04em;color:var(--navy);margin:12px 0 13px;font-variant-numeric:tabular-nums}
+  .app-kpi .foot{display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--line-soft);padding-top:8px}
+  .app-kpi .foot .mono{font-size:7.5px;letter-spacing:.07em;color:var(--text-3);text-transform:uppercase}
+  .app-kpi .chart-link{background:none;border:0;padding:0;display:inline-flex;align-items:center;gap:4px;font-size:9px;color:var(--brass-lo);cursor:pointer}
+  .app-kpi .chart-link .icon{width:11px;height:11px}
+  .app-kpi .chart-link:hover{color:var(--navy)}
+  .app-grid{display:grid;grid-template-columns:1.42fr 1fr;gap:10px;margin-top:10px}
+  .app-panel{background:var(--ivory);border:1px solid var(--line);border-radius:7px;overflow:hidden;box-shadow:var(--shadow-card)}
+  .app-panel-head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:13px 15px;border-bottom:1px solid var(--line-soft)}
+  .app-panel-head h6{font-family:var(--font-sans);font-size:11.5px;font-weight:500;color:var(--navy)}
+  .panel-link{display:inline-flex;align-items:center;gap:4px;font-size:9.5px;color:var(--brass-lo)}
+  .panel-link:hover{color:var(--navy)}
+  .panel-link .icon{width:12px;height:12px}
+  .task-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:center;padding:11px 15px;border-bottom:1px solid var(--line-soft)}
+  .task-row:last-child{border-bottom:0}
+  .task-row:hover{background:var(--paper-100)}
+  .task-name{font-size:11px;color:var(--navy);display:flex;align-items:center;gap:6px}
+  .task-meta{font-family:var(--font-mono);font-size:8px;color:var(--text-3);margin-top:3px;letter-spacing:.03em}
+  .task-meta .wo{color:var(--text-2)}
+  .task-warn{display:flex;align-items:center;gap:4px;font-size:8.5px;color:#8B5A1E;margin-top:4px}
+  .task-warn .icon{width:10px;height:10px}
+  .task-right{display:flex;align-items:center;gap:10px}
+  .task-time{font-family:var(--font-mono);font-size:8px;color:var(--text-3);text-align:right;line-height:1.5}
+  .task-time b{display:block;font-weight:400;color:var(--text-2)}
+  .attention-row{display:flex;gap:11px;align-items:flex-start;padding:13px 15px;border-bottom:1px solid var(--line-soft)}
+  .attention-row:last-child{border-bottom:0}
+  .attention-icon{width:27px;height:27px;border:1px solid #E3C9A4;border-radius:4px;display:grid;place-items:center;color:var(--amber);flex:none;background:#FBF3E7}
+  .attention-icon .icon{width:13px;height:13px}
+  .attention-icon.blue{color:var(--steel);border-color:#C2D7E4;background:#EFF5F9}
+  .attention-icon.rust{color:#95443A;border-color:#E4C1BA;background:#FBEFEC}
+  .attention-body{min-width:0;flex:1}
+  .attention-body strong{display:block;font-size:10px;font-weight:500;color:var(--navy)}
+  .attention-body span{display:block;font-size:9.5px;color:var(--text-2);margin-top:2px;line-height:1.45}
+  .attention-body .mono{font-size:7.5px;letter-spacing:.05em;color:var(--text-3);margin-top:4px;display:block}
+  .attention-arrow{margin-left:auto;color:var(--text-3);flex:none;align-self:center}
+  .attention-arrow .icon{width:13px;height:13px}
+  .app-note{display:flex;justify-content:space-between;align-items:center;padding:9px 15px;border-top:1px solid var(--line-soft);background:var(--paper-50)}
+  .app-note span{font-family:var(--font-mono);font-size:7.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-3)}
+  .app-note b{color:var(--jade);font-weight:400}
+
+  /* dialog */
+  dialog{
+    background:linear-gradient(165deg,var(--ivory),var(--paper-100) 75%);
+    border:1px solid var(--line-strong);border-radius:10px;color:var(--text);
+    padding:0;width:min(580px,92vw);box-shadow:0 50px 120px -40px rgba(16,28,44,.45);
+  }
+  dialog::backdrop{background:rgba(16,28,44,.45);backdrop-filter:blur(7px)}
+  .dialog-head{display:flex;justify-content:space-between;align-items:flex-start;padding:20px 22px 16px;border-bottom:1px solid var(--line)}
+  .dialog-head h3{font-size:17px;letter-spacing:-.025em;color:var(--navy)}
+  .dialog-head p{font-family:var(--font-mono);font-size:8.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--brass-lo);margin-top:4px}
+  .dialog-close{width:28px;height:28px;border:1px solid var(--line);border-radius:4px;background:transparent;color:var(--text-2);display:grid;place-items:center;cursor:pointer}
+  .dialog-close:hover{color:var(--navy);background:var(--paper-200)}
+  .dialog-body{padding:22px}
+  .dialog-metric{display:flex;align-items:baseline;gap:12px;margin-bottom:18px}
+  .dialog-metric strong{font-family:var(--font-sans);font-size:40px;line-height:1;letter-spacing:-.04em;color:var(--navy);font-weight:500}
+  .dialog-metric span{font-size:11px;color:var(--text-3)}
+  .chart-wrap{border:1px solid var(--line);border-radius:5px;background:var(--paper-100);padding:14px 14px 8px}
+  .chart-axis{display:flex;justify-content:space-between;margin-top:6px;font-family:var(--font-mono);font-size:7px;color:var(--text-3);letter-spacing:.05em}
+  .dialog-foot{display:flex;justify-content:space-between;align-items:center;padding:14px 22px;border-top:1px solid var(--line)}
+  .dialog-foot span{font-family:var(--font-mono);font-size:7.5px;color:var(--text-3);letter-spacing:.06em;text-transform:uppercase}
+
+  /* ---------- blueprints ---------- */
+  .plates{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  .plate{background:var(--ivory);border:1px solid var(--line);border-radius:var(--r-card);overflow:hidden;display:flex;flex-direction:column;transition:border-color var(--dur-2) var(--ease),transform var(--dur-2) var(--ease),box-shadow var(--dur-2) var(--ease);box-shadow:var(--shadow-card)}
+  .plate:hover{border-color:var(--line-strong);transform:translateY(-1px);box-shadow:0 2px 4px rgba(21,38,61,.05),0 20px 40px -30px rgba(21,38,61,.35)}
+  .plate-head{padding:14px 16px 13px;border-bottom:1px solid var(--line-soft);display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+  .plate-no{font-family:var(--font-mono);font-size:8px;letter-spacing:.14em;color:var(--brass-lo)}
+  .plate h4{font-size:15px;letter-spacing:-.022em;margin-top:4px;color:var(--navy)}
+  .plate-route{font-family:var(--font-mono);font-size:7px;letter-spacing:.04em;color:var(--text-3);text-align:right;line-height:1.5;padding-top:2px}
+  .schematic{height:176px;background:var(--paper-100);border-bottom:1px solid var(--line-soft);padding:10px;display:flex;gap:7px;overflow:hidden;position:relative}
+  .mini-side{width:30px;border-right:1px solid var(--line-soft);padding-right:6px;display:flex;flex-direction:column;gap:5px;flex:none}
+  .mini-logo{height:9px;border:1px solid var(--navy);background:var(--navy);margin-bottom:4px}
+  .mini-nav{height:4px;background:var(--paper-400);border-radius:1px}
+  .mini-nav.on{background:var(--navy)}
+  .mini-main{flex:1;display:flex;flex-direction:column;gap:5px;min-width:0}
+  .mini-top{display:flex;justify-content:space-between;align-items:center;gap:6px}
+  .mini-title{height:5px;width:44px;background:var(--paper-500);border-radius:1px}
+  .mini-action{height:9px;width:34px;border:1px solid var(--navy);border-radius:1px;background:rgba(27,54,93,.06)}
+  .mini-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+  .mini-kpi{height:24px;border:1px solid var(--line);background:var(--ivory);border-radius:2px;padding:3px}
+  .mini-kpi i{display:block;height:2px;width:14px;background:var(--paper-500);margin-bottom:3px}
+  .mini-kpi b{display:block;height:5px;width:10px;background:var(--navy);border-radius:1px}
+  .mini-panels{display:grid;grid-template-columns:1.4fr 1fr;gap:4px;flex:1}
+  .mini-panel{border:1px solid var(--line);background:var(--ivory);border-radius:2px;padding:3px;display:flex;flex-direction:column;gap:3px;overflow:hidden}
+  .mini-line{height:3px;background:var(--paper-400);border-radius:1px}
+  .mini-line.w60{width:60%}
+  .mini-line.w80{width:80%}
+  .mini-line.brass{background:var(--brass)}
+  .mini-line.jade{background:var(--jade)}
+  .mini-line.amber{background:var(--amber)}
+  .mini-cols{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;flex:1}
+  .mini-col{border-left:1px solid var(--line-soft);padding:2px;display:flex;flex-direction:column;gap:3px}
+  .mini-cap{height:12px;border-left:1.5px solid var(--jade);background:#EEF6F1;border-radius:1px}
+  .mini-cap.prop{border-left-color:var(--sky);border:1px dashed var(--sky);border-left:1.5px solid var(--sky);background:#F1F3FA}
+  .mini-cap.conf{border-left-color:var(--amber);background:#FBF3E7}
+  .mini-tabs{display:flex;gap:6px;border-bottom:1px solid var(--line);padding-bottom:3px}
+  .mini-tab{height:3px;width:22px;background:var(--paper-400);border-radius:1px}
+  .mini-tab.on{background:var(--navy)}
+  .mini-filter{height:9px;border:1px solid var(--line-strong);border-radius:1px;display:flex;align-items:center;padding:1px;background:var(--ivory)}
+  .mini-filter i{height:2px;width:20px;background:var(--paper-400);display:block}
+  .mini-rows{display:flex;flex-direction:column;gap:3px;flex:1}
+  .mini-row{display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--line-soft);padding:2px 0}
+  .mini-dot{width:4px;height:4px;border-radius:50%;background:var(--jade);flex:none}
+  .mini-dot.amber{background:var(--amber)}
+  .mini-dot.sky{background:var(--sky)}
+  .mini-dot.rust{background:var(--rust)}
+  .mini-row .mini-line{flex:1}
+  .mini-counter{display:grid;grid-template-columns:repeat(4,1fr);gap:3px}
+  .mini-counter div{height:17px;border:1px solid var(--line);background:var(--ivory);border-radius:1px;display:flex;align-items:center;justify-content:center}
+  .mini-counter i{width:8px;height:2px;background:var(--paper-500);display:block}
+  .mini-big{height:22px;border:1px solid var(--line);background:var(--ivory);border-radius:2px;display:flex;align-items:center;padding:4px 5px;gap:4px}
+  .mini-big b{width:22px;height:7px;background:var(--navy);border-radius:1px;display:block}
+  .mini-big i{width:30px;height:2px;background:var(--paper-400);display:block}
+  .mini-chart{display:flex;align-items:flex-end;gap:3px;height:38px;border-bottom:1px solid var(--line);padding:0 2px 0}
+  .mini-chart i{flex:1;background:var(--navy);border:1px solid var(--navy-hi);border-bottom:0}
+  .mini-chart i.hi{background:var(--brass);border-color:var(--brass)}
+  .mini-chart i.lo{height:12%!important}
+  .mini-chart i.m1{height:35%}.mini-chart i.m2{height:52%}.mini-chart i.m3{height:44%}.mini-chart i.m4{height:68%}.mini-chart i.m5{height:58%}.mini-chart i.m6{height:82%}.mini-chart i.m7{height:74%}.mini-chart i.m8{height:96%}
+  .mini-badge{font-family:var(--font-mono);font-size:5px;color:var(--text-2);letter-spacing:.03em}
+  .plate-body{padding:14px 16px 16px;display:flex;flex-direction:column;gap:10px;flex:1}
+  .plate-purpose{font-size:11px;line-height:1.6;color:var(--text-2)}
+  .plate-list{display:flex;flex-direction:column;gap:4px}
+  .plate-list li{font-size:10px;color:var(--text-2);padding-left:10px;position:relative;line-height:1.45}
+  .plate-list li:before{content:"";position:absolute;left:0;top:5px;width:3px;height:3px;background:var(--brass);opacity:.8}
+  .chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:auto;padding-top:2px}
+  .chip{font-family:var(--font-mono);font-size:7px;letter-spacing:.05em;color:var(--text-2);border:1px solid var(--line);padding:2px 4px;border-radius:2px;text-transform:uppercase;white-space:nowrap;background:var(--paper-50)}
+
+  /* ---------- rules ---------- */
+  .rules-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+  .rule{border:1px solid var(--line);border-radius:var(--r-card);background:var(--ivory);padding:20px 20px 18px;position:relative;box-shadow:var(--shadow-card)}
+  .rule-no{font-family:var(--font-mono);font-size:8.5px;letter-spacing:.14em;color:var(--brass-lo);margin-bottom:9px}
+  .rule h4{font-size:15px;letter-spacing:-.02em;margin-bottom:7px;color:var(--navy)}
+  .rule p{font-size:11.5px;line-height:1.65;color:var(--text-2)}
+  .do-dont{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:16px}
+  .dd{border:1px solid var(--line);border-radius:var(--r-card);background:var(--ivory);overflow:hidden;box-shadow:var(--shadow-card)}
+  .dd-head{padding:11px 16px;border-bottom:1px solid var(--line-soft);display:flex;align-items:center;gap:8px;font-family:var(--font-mono);font-size:8.5px;letter-spacing:.14em;text-transform:uppercase}
+  .dd-head .icon{width:13px;height:13px}
+  .dd.do .dd-head{color:#2F6B55;background:#EEF6F1}
+  .dd.dont .dd-head{color:#95443A;background:#FBEFEC}
+  .dd ul{padding:8px 16px 12px}
+  .dd li{font-size:11px;line-height:1.6;color:var(--text-2);padding:6px 0;border-bottom:1px solid var(--line-soft);display:flex;gap:8px}
+  .dd li:last-child{border-bottom:0}
+  .dd li:before{content:"";width:4px;height:4px;border-radius:50%;background:var(--paper-500);margin-top:6px;flex:none}
+
+  /* tokens */
+  .code{
+    background:var(--navy-lo);border:1px solid var(--navy-hi);border-radius:var(--r-card);
+    padding:22px 24px;overflow:auto;max-width:100%;font-family:var(--font-mono);font-size:10.5px;line-height:1.9;color:#C9D5E3;
+    white-space:pre-wrap;overflow-wrap:anywhere;
+    box-shadow:var(--shadow-card);
+  }
+  .code .c{color:#8FA4BC}
+  .code .k{color:var(--brass-hi)}
+  .code .v{color:#A9C4DC}
+  .token-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .token-block h4{font-size:13px;margin-bottom:8px;color:var(--navy)}
+  .token-block p{font-size:11px;color:var(--text-2);margin-bottom:12px;line-height:1.6}
+
+  /* footer */
+  .footer{border-top:1px solid var(--line);padding:28px 0 40px;display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap}
+  .footer .mono{font-size:8.5px;letter-spacing:.09em;color:var(--text-3);text-transform:uppercase}
+  .footer-mark{display:flex;align-items:center;gap:8px;color:var(--brass-lo);font-family:var(--font-mono);font-size:9px;letter-spacing:.12em}
+
+  @media (max-width:1100px){
+    .hero-grid{grid-template-columns:1fr;gap:40px}
+    .sec-head{grid-template-columns:56px 1fr;gap:24px}
+    .sec-desc{grid-column:2;padding-top:0}
+    .plates{grid-template-columns:repeat(2,1fr)}
+    .palette{grid-template-columns:repeat(3,1fr)}
+    .support{grid-template-columns:repeat(3,1fr)}
+    .contrast-row{grid-template-columns:repeat(2,1fr)}
+    .app-frame{grid-template-columns:220px minmax(0,1fr)}
+    .app-grid{grid-template-columns:1fr}
+    .app-kpis{grid-template-columns:repeat(2,1fr)}
+    .nav-links{display:none}
+  }
+  @media (max-width:820px){
+    .wrap{padding:0 22px}
+    .nav-inner{padding:0 22px}
+    .hero{padding:60px 0 44px}
+    .sec-head{grid-template-columns:1fr}
+    .sec-no{padding-top:0}
+    .sec-desc{grid-column:1}
+    .palette,.support,.found-grid,.comp-grid,.rules-grid,.do-dont,.token-grid,.type-note{grid-template-columns:1fr}
+    .comp-panel.span-2{grid-column:span 1}
+    .plates{grid-template-columns:1fr}
+    .hero-facts{gap:20px}
+    .app-frame{grid-template-columns:1fr;min-height:0}
+    .app-side{display:none}
+    .app-top{flex-direction:column;align-items:flex-start}
+    .app-actions{align-self:flex-end}
+    .app-kpis{grid-template-columns:1fr 1fr}
+    .type-row{grid-template-columns:1fr;gap:8px}
+    .specimen-aa{font-size:70px}
+    .footer{flex-direction:column;align-items:flex-start}
+  }
+
+</style>
+</head>
+<body>
+
+<svg style="display:none" aria-hidden="true">
+  <symbol id="i-mark" viewBox="0 0 32 32">
+    <path d="M16 3.5 29 28.5h-5.8L16 13.8 8.8 28.5H3L16 3.5Z" fill="none" stroke="currentColor" stroke-width="1.2"/>
+    <path d="M10.5 21.5h11" stroke="#C09A5E" stroke-width="1.2"/>
+  </symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></symbol>
+  <symbol id="i-clipboard" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="1"/><path d="M9 4V3h6v1M8 9h8M8 13h8M8 17h5"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="1"/><path d="M8 3v4M16 3v4M3 10h18"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 5.2a3 3 0 010 5.6M17.5 14.4c2.1.7 3.5 2.6 3.5 5.6"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5v8l9 5 9-5V8Z"/><path d="M3 8l9 5 9-5M12 13v8"/></symbol>
+  <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6M9 12h6M9 16h3"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.34 1.87l.06.06a2 2 0 11-2.83 2.83l-.06-.06A1.7 1.7 0 0015 19.4a1.7 1.7 0 00-1 1.55V21a2 2 0 11-4 0v-.1A1.7 1.7 0 009 19.4a1.7 1.7 0 00-1.87.34l-.06.06a2 2 0 11-2.83-2.83l.06-.06A1.7 1.7 0 004.6 15a1.7 1.7 0 00-1.55-1H3a2 2 0 110-4h.1A1.7 1.7 0 004.6 9a1.7 1.7 0 00-.34-1.87l-.06-.06a2 2 0 112.83-2.83l.06.06A1.7 1.7 0 009 4.6a1.7 1.7 0 001-1.55V3a2 2 0 114 0v.1A1.7 1.7 0 0015 4.6a1.7 1.7 0 001.87-.34l.06-.06a2 2 0 112.83 2.83l-.06.06A1.7 1.7 0 0019.4 9a1.7 1.7 0 001.55 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.55 1Z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 10-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21a2 2 0 004 0"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 22 21H2L12 3Z"/><path d="M12 9v5M12 17.5v.5"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4 2v-8L3 5Z"/></symbol>
+  <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 00-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 005.4-5.4l-2.3 2.3-2-2 2.3-2.3Z"/></symbol>
+</svg>
+
+<header class="doc-nav">
+  <div class="nav-inner">
+    <div class="brand">
+      <div class="brand-mark"><svg><use href="#i-mark"/></svg></div>
+      <div>
+        <div class="brand-name">AERIS</div>
+        <div class="brand-sub">Design System / v0.2</div>
+      </div>
+    </div>
+    <nav class="nav-links" aria-label="Design system sections">
+      <a href="#foundations">Foundations</a>
+      <a href="#components">Components</a>
+      <a href="#shell">Application</a>
+      <a href="#pages">Pages</a>
+      <a href="#rules">Rules</a>
+      <a href="#tokens">Tokens</a>
+    </nav>
+    <div class="nav-meta"><span class="nav-dot"></span>Baseline / 12 Dec 2026</div>
+  </div>
+</header>
+
+<main>
+  <div class="wrap">
+
+    <!-- HERO -->
+    <section class="hero">
+      <div class="hero-grid">
+        <div>
+          <div class="kicker">Aircraft MRO administration / visual language</div>
+          <h1 class="hero-title">A quiet, exact surface for <em>MRO operations.</em></h1>
+          <p class="hero-lede">AERIS runs on warm paper, deep navy ink, and one antique-brass accent. The system is built for long shifts and dense schedules: strong hierarchy, restrained color, and nothing that competes with the work.</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="#foundations">Explore foundations <svg class="icon" style="width:13px;height:13px"><use href="#i-chevron"/></svg></a>
+            <a class="btn btn-secondary" href="#pages">Page blueprints</a>
+          </div>
+          <div class="hero-facts">
+            <div class="hero-fact"><span class="k">Type</span><span class="v">Helvetica-adjacent grotesque</span></div>
+            <div class="hero-fact"><span class="k">Mode</span><span class="v">Light-first, warm paper</span></div>
+            <div class="hero-fact"><span class="k">Accent</span><span class="v">Antique brass, used sparingly</span></div>
+          </div>
+        </div>
+
+        <aside class="specimen" aria-label="Visual specimen">
+          <div class="specimen-top">
+            <div class="specimen-wordmark">AERIS<span>.</span></div>
+            <div class="specimen-tag">MRO / ADMIN<br>Specimen 01</div>
+          </div>
+          <div class="brass-rule"></div>
+          <div class="specimen-aa">Aa<small>Inter Tight</small></div>
+          <div class="swatch-strip">
+            <i style="background:#F7F2E7"></i>
+            <i style="background:#1B365D"></i>
+            <i style="background:#A9834B"></i>
+            <i style="background:#FFFDF8"></i>
+            <i style="background:#5F6C7E"></i>
+          </div>
+          <div class="specimen-foot">
+            <span class="mono">Paper / Navy / Brass</span>
+            <span class="mono">Ivory / Slate</span>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- FOUNDATIONS -->
+    <section class="section" id="foundations">
+      <div class="sec-head">
+        <div class="sec-no">01</div>
+        <h2 class="sec-title">Foundations</h2>
+        <p class="sec-desc">The fixed rules: a warm paper canvas, navy for ink and action, brass for orientation, and a grotesque type system with enough weight contrast to carry dense operational screens.</p>
+      </div>
+
+      <div class="subhead"><h3>Color</h3><span class="mono">Paper-first / navy-led / brass-sparing</span></div>
+      <div class="palette">
+        <div class="swatch">
+          <div class="swatch-color" style="background:#F7F2E7"></div>
+          <div class="swatch-meta"><strong>Paper</strong><span>#F7F2E7 · 100</span><em>Page canvas. Warm and low-glare, with enough colour to feel like a working document rather than a blank screen.</em></div>
+        </div>
+        <div class="swatch">
+          <div class="swatch-color" style="background:#1B365D"></div>
+          <div class="swatch-meta"><strong>Navy</strong><span>#1B365D · 700</span><em>Primary ink, headings, filled actions, selected states, and chart bars. Carries the brand weight.</em></div>
+        </div>
+        <div class="swatch">
+          <div class="swatch-color" style="background:#A9834B"></div>
+          <div class="swatch-meta"><strong>Antique Brass</strong><span>#A9834B · 500</span><em>Hairlines, section numbers, small links, and one chart series. A pointer, never a fill.</em></div>
+        </div>
+        <div class="swatch">
+          <div class="swatch-color" style="background:#FFFDF8"></div>
+          <div class="swatch-meta"><strong>Ivory</strong><span>#FFFDF8 · 50</span><em>Cards and raised surfaces. One step brighter than the page, never pure white.</em></div>
+        </div>
+        <div class="swatch">
+          <div class="swatch-color" style="background:#5F6C7E"></div>
+          <div class="swatch-meta"><strong>Slate</strong><span>#5F6C7E · 500</span><em>Secondary metadata, IDs, timestamps, and quiet labels.</em></div>
+        </div>
+      </div>
+
+      <div class="support">
+        <div class="support-item"><div class="support-chip" style="background:#3F7D67"></div><strong>Jade</strong><span>#3F7D67</span><em style="display:block;font-style:normal;font-size:10px;color:var(--text-3);margin-top:6px">Approved, paid, healthy</em></div>
+        <div class="support-item"><div class="support-chip" style="background:#5B6FA8"></div><strong>Slate Blue</strong><span>#5B6FA8</span><em style="display:block;font-style:normal;font-size:10px;color:var(--text-3);margin-top:6px">Proposed, partial</em></div>
+        <div class="support-item"><div class="support-chip" style="background:#A86B24"></div><strong>Amber</strong><span>#A86B24</span><em style="display:block;font-style:normal;font-size:10px;color:var(--text-3);margin-top:6px">Conflict, low stock</em></div>
+        <div class="support-item"><div class="support-chip" style="background:#A84F44"></div><strong>Rust</strong><span>#A84F44</span><em style="display:block;font-style:normal;font-size:10px;color:var(--text-3);margin-top:6px">Overdue, destructive</em></div>
+        <div class="support-item"><div class="support-chip" style="background:#3F6E97"></div><strong>Steel</strong><span>#3F6E97</span><em style="display:block;font-style:normal;font-size:10px;color:var(--text-3);margin-top:6px">In progress, information</em></div>
+      </div>
+
+      <div class="contrast-row">
+        <div class="contrast"><span>Navy on Paper</span><b>10.9 : 1</b></div>
+        <div class="contrast"><span>Slate on Paper</span><b>4.8 : 1</b></div>
+        <div class="contrast"><span>Brass Ink on Paper</span><b>5.2 : 1</b></div>
+        <div class="contrast"><span>Ivory on Navy</span><b>11.9 : 1</b></div>
+      </div>
+
+      <div class="subhead"><h3>Typography</h3><span class="mono">Inter Tight / Inter / IBM Plex Mono</span></div>
+      <div class="type-list">
+        <div class="type-row">
+          <div class="type-label"><b>Display</b>56 / 1.02<br>−0.045em / 500</div>
+          <div class="display-sample">Maintenance, clearly commanded.</div>
+        </div>
+        <div class="type-row">
+          <div class="type-label"><b>Page title</b>30 / 1.10<br>−0.035em / 500</div>
+          <div class="h1-sample">Work Orders</div>
+        </div>
+        <div class="type-row">
+          <div class="type-label"><b>Section</b>22 / 1.20<br>−0.025em / 500</div>
+          <div class="h2-sample">Upcoming maintenance</div>
+        </div>
+        <div class="type-row">
+          <div class="type-label"><b>Panel</b>16 / 1.35<br>−0.015em / 500</div>
+          <div class="h3-sample">Electrical inspection</div>
+        </div>
+        <div class="type-row">
+          <div class="type-label"><b>Body</b>14 / 1.7<br>0em / 400</div>
+          <div class="body-sample">The task detail replaces the list inside the same workspace. <b>Conflicts name the resource and the competing work order</b> before the manager clicks anything else.</div>
+        </div>
+        <div class="type-row">
+          <div class="type-label"><b>Micro label</b>10 / 0.15em<br>uppercase / mono</div>
+          <div class="micro-sample">Scheduling / resource conflict</div>
+        </div>
+        <div class="type-row">
+          <div class="type-label"><b>Operational data</b>13 / 1.6<br>tabular / mono</div>
+          <div class="data-sample">WO-1042 · PK-ABC · 09:00–11:00 · <b>2 conflicts</b></div>
+        </div>
+      </div>
+      <div class="type-note">
+        <div class="note"><strong>Helvetica-like, not Helvetica-only.</strong><span>Inter Tight carries the closed grotesque proportions and tight display tracking. Helvetica Neue and Arial are the fallback stack.</span></div>
+        <div class="note"><strong>Mono is a tool, not a voice.</strong><span>IBM Plex Mono is reserved for IDs, times, quantities, token values, and micro labels. Never body copy.</span></div>
+        <div class="note"><strong>Numbers line up.</strong><span>Use tabular figures for metrics, quantities, money, and table columns so scanning stays vertical.</span></div>
+      </div>
+
+      <div class="subhead"><h3>Space, grid, shape</h3><span class="mono">4px base / 12 columns / tight radii</span></div>
+      <div class="found-grid">
+        <div class="panel">
+          <div class="panel-label">Spacing scale</div>
+          <div class="spacing-row"><div class="spacing-lab">4</div><div class="spacing-bar" style="width:4px"></div></div>
+          <div class="spacing-row"><div class="spacing-lab">8</div><div class="spacing-bar" style="width:8px"></div></div>
+          <div class="spacing-row"><div class="spacing-lab">12</div><div class="spacing-bar" style="width:12px"></div></div>
+          <div class="spacing-row"><div class="spacing-lab">16</div><div class="spacing-bar" style="width:16px"></div></div>
+          <div class="spacing-row"><div class="spacing-lab">24</div><div class="spacing-bar" style="width:24px"></div></div>
+          <div class="spacing-row"><div class="spacing-lab">32</div><div class="spacing-bar" style="width:32px"></div></div>
+          <div class="spacing-row"><div class="spacing-lab">48</div><div class="spacing-bar" style="width:48px"></div></div>
+          <div class="spacing-row" style="margin-bottom:0"><div class="spacing-lab">64</div><div class="spacing-bar" style="width:64px"></div></div>
+        </div>
+        <div class="panel">
+          <div class="panel-label">Radii</div>
+          <div class="radius-row">
+            <div class="radius-tile" style="border-radius:2px">2 tag</div>
+            <div class="radius-tile" style="border-radius:4px">4 control</div>
+            <div class="radius-tile" style="border-radius:8px">8 card</div>
+            <div class="radius-tile" style="border-radius:12px">12 shell</div>
+          </div>
+          <div class="panel-label" style="margin-top:26px">12-column content grid</div>
+          <div class="grid-demo"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <p style="font-size:10px;color:var(--text-3);margin-top:9px">24px gutter · 1,280px content width · 252px sidebar · desktop-first</p>
+        </div>
+      </div>
+
+      <div class="found-grid" style="margin-top:16px">
+        <div class="panel">
+          <div class="panel-label">Surfaces &amp; elevation</div>
+          <div class="surface-stack">
+            <div class="surface" style="background:#F7F2E7"><span>Paper 100 · page</span><span class="mono">#F7F2E7</span></div>
+            <div class="surface" style="background:#FCFAF5"><span>Paper 50 · panel</span><span class="mono">#FCFAF5</span></div>
+            <div class="surface" style="background:#FFFDF8"><span>Ivory · raised</span><span class="mono">#FFFDF8</span></div>
+            <div class="surface" style="background:#F1EADC"><span>Paper 200 · hover</span><span class="mono">#F1EADC</span></div>
+          </div>
+          <p style="font-size:10px;color:var(--text-3);margin-top:10px">Depth comes from a one-pixel hairline, a small lift in value, and one soft shadow on cards. Keep the heaviest shadow for dialogs and the shell.</p>
+        </div>
+        <div class="panel">
+          <div class="panel-label">Motion &amp; focus</div>
+          <div class="motion-row">
+            <div class="motion-pill">Hover<b>140ms</b></div>
+            <div class="motion-pill">Reveal<b>200ms</b></div>
+            <div class="motion-pill">Ease<b>cubic-bezier(.2,.7,.2,1)</b></div>
+          </div>
+          <p style="font-size:10.5px;color:var(--text-2);margin-top:14px;line-height:1.65">No bounce, parallax, or decorative loops. State changes are short and directional. Always honour <span class="mono" style="font-size:9.5px;color:var(--brass-lo)">prefers-reduced-motion</span>.</p>
+          <div style="display:flex;gap:8px;align-items:center;margin-top:14px">
+            <button class="btn btn-secondary btn-sm">Focus target</button>
+            <span style="font-size:10px;color:var(--text-3)">Navy 2px ring, 2px offset</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- COMPONENTS -->
+    <section class="section" id="components">
+      <div class="sec-head">
+        <div class="sec-no">02</div>
+        <h2 class="sec-title">Components</h2>
+        <p class="sec-desc">A small kit, repeated with discipline. Controls are quiet until touched; state is always carried by text and shape as well as color.</p>
+      </div>
+
+      <div class="comp-grid">
+        <div class="comp-panel">
+          <div class="comp-title"><h4>Actions</h4><span class="mono">Navy is the only filled control</span></div>
+          <div class="btn-row">
+            <button class="btn btn-primary">New work order</button>
+            <button class="btn btn-secondary">Secondary</button>
+            <button class="btn btn-ghost">Ghost</button>
+            <button class="btn btn-danger">Destructive</button>
+            <button class="btn btn-primary" disabled>Disabled</button>
+            <button class="btn btn-secondary btn-icon" aria-label="Search"><svg class="icon" style="width:15px;height:15px"><use href="#i-search"/></svg></button>
+          </div>
+          <p style="font-size:10px;color:var(--text-3);margin-top:14px">Primary is navy with an inset highlight. Brass never fills a button; it appears in small links and hairline details.</p>
+        </div>
+
+        <div class="comp-panel">
+          <div class="comp-title"><h4>Status system</h4><span class="mono">Text + dot + shape</span></div>
+          <div class="tag-row">
+            <span class="tag t-approved">Approved</span>
+            <span class="tag t-proposed">Proposed</span>
+            <span class="tag t-requested">Requested</span>
+            <span class="tag t-conflict">Conflict</span>
+            <span class="tag t-progress">In progress</span>
+          </div>
+          <div class="tag-row" style="margin-top:9px">
+            <span class="tag t-paid">Paid</span>
+            <span class="tag t-unpaid">Unpaid</span>
+            <span class="tag t-partial">Partially paid</span>
+            <span class="tag t-overdue">Overdue</span>
+            <span class="tag t-draft">Draft</span>
+            <span class="tag t-low">Low stock</span>
+          </div>
+          <p style="font-size:10px;color:var(--text-3);margin-top:14px">Proposed uses a dashed border. Draft does too. Approved and paid are solid. A proposal can never look like a committed booking.</p>
+        </div>
+
+        <div class="comp-panel">
+          <div class="comp-title"><h4>Fields</h4><span class="mono">4px radius / navy focus</span></div>
+          <div class="field-grid">
+            <div class="field">
+              <label for="d1">Client or aircraft</label>
+              <input class="input" id="d1" placeholder="Search registration, model, client">
+            </div>
+            <div class="field">
+              <label>Qualification</label>
+              <div class="select-mock"><span>All eligible qualifications</span><svg class="icon"><use href="#i-chevron-down"/></svg></div>
+            </div>
+            <div class="field">
+              <label for="d2">Task window</label>
+              <input class="input" id="d2" value="18 Nov · 09:00–11:00">
+              <span class="hint">Availability is evaluated against this window.</span>
+            </div>
+            <div class="field">
+              <label for="d3">Invoice number</label>
+              <input class="input invalid" id="d3" value="INV-10">
+              <span class="error">Use the full invoice reference, e.g. INV-1001.</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="comp-panel">
+          <div class="comp-title"><h4>Metric card</h4><span class="mono">Value first / chart on demand</span></div>
+          <div class="kpi-demo">
+            <div class="kpi">
+              <div class="kpi-label">Open work orders</div>
+              <div class="kpi-value">12</div>
+              <div class="kpi-foot">
+                <span class="meta">4 due this week</span>
+                <button class="kpi-link" data-chart="Open Work Orders">View chart <svg class="icon"><use href="#i-arrow"/></svg></button>
+              </div>
+            </div>
+            <div class="kpi">
+              <div class="kpi-label">Low stock items</div>
+              <div class="kpi-value">3</div>
+              <div class="kpi-foot">
+                <span class="meta">1 shortage</span>
+                <button class="kpi-link" data-chart="Low Stock Items">View chart <svg class="icon"><use href="#i-arrow"/></svg></button>
+              </div>
+            </div>
+          </div>
+          <p style="font-size:10px;color:var(--text-3);margin-top:12px">No permanent chart. The card holds one number, one piece of context, and one optional chart action.</p>
+        </div>
+
+        <div class="comp-panel">
+          <div class="comp-title"><h4>Sections &amp; ranges</h4><span class="mono">Underline tabs / compact segment</span></div>
+          <div class="tabs-demo">
+            <button class="tab-demo active">Calendar</button>
+            <button class="tab-demo">Proposals</button>
+            <button class="tab-demo">Conflicts</button>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:18px;gap:12px;flex-wrap:wrap">
+            <div class="seg"><button class="on">3 days</button><button>7 days</button><button>30 days</button></div>
+            <span style="font-family:var(--font-mono);font-size:8.5px;color:var(--text-3);letter-spacing:.05em">18–24 Nov 2026</span>
+          </div>
+          <p style="font-size:10px;color:var(--text-3);margin-top:14px">Underline tabs stay thin. The active indicator is a single navy hairline, not a filled block.</p>
+        </div>
+
+        <div class="comp-panel">
+          <div class="comp-title"><h4>List row</h4><span class="mono">Scan, then open</span></div>
+          <div class="list-demo">
+            <div class="list-row">
+              <div class="list-main">
+                <div class="list-title">Cabin inspection <span class="tag t-approved">Approved</span></div>
+                <div class="list-sub"><b>WO-1042</b> · PK-ABC · Cessna 172</div>
+              </div>
+              <svg class="icon chev-sm"><use href="#i-chevron"/></svg>
+            </div>
+            <div class="list-row">
+              <div class="list-main">
+                <div class="list-title">Electrical inspection <span class="tag t-conflict">Conflict</span></div>
+                <div class="list-sub"><b>WO-1042 / T-02</b> · Electrical tech booked on WO-1038</div>
+              </div>
+              <svg class="icon chev-sm"><use href="#i-chevron"/></svg>
+            </div>
+            <div class="list-row">
+              <div class="list-main">
+                <div class="list-title">Final review <span class="tag t-requested">Pending</span></div>
+                <div class="list-sub"><b>WO-1042 / T-03</b> · Prerequisite T-02 pending</div>
+              </div>
+              <svg class="icon chev-sm"><use href="#i-chevron"/></svg>
+            </div>
+          </div>
+        </div>
+
+        <div class="comp-panel">
+          <div class="comp-title"><h4>Calendar capsule</h4><span class="mono">State at a glance</span></div>
+          <div class="cap-demo">
+            <div class="cap approved"><div class="id">WO-1042</div><div class="name">Cabin inspection</div><div class="time">09:00–11:00 · Approved</div></div>
+            <div class="cap conflict"><div class="id">WO-1042 / T-02</div><div class="name">Electrical inspection</div><div class="time">11:00–13:00 · Requested</div><div class="warn"><svg class="icon"><use href="#i-alert"/></svg>Electrical tech · WO-1038</div></div>
+            <div class="cap proposed"><div class="id">WO-1047</div><div class="name">Fuel system check</div><div class="time">08:30–10:00 · Proposed</div></div>
+            <div class="cap"><div class="id">WO-1049</div><div class="name">Avionics calibration</div><div class="time">10:00–12:00 · Requested</div></div>
+          </div>
+          <p style="font-size:10px;color:var(--text-3);margin-top:12px">Approved is solid jade. Proposed is dashed slate blue. Requested is neutral. Conflict adds an amber inline note with the competing WO.</p>
+        </div>
+
+        <div class="comp-panel">
+          <div class="comp-title"><h4>Inline alerts</h4><span class="mono">Local, specific, actionable</span></div>
+          <div class="alert-demo">
+            <div class="inline-alert"><svg class="icon"><use href="#i-alert"/></svg><div><strong>Bay 2 is occupied by WO-1041</strong><span>The requested window overlaps a committed booking.</span></div></div>
+            <div class="inline-alert info"><svg class="icon"><use href="#i-clock"/></svg><div><strong>Availability checked 4 minutes ago</strong><span>Backend revalidation runs again on approval.</span></div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- APPLICATION SHELL -->
+    <section class="section" id="shell">
+      <div class="sec-head">
+        <div class="sec-no">03</div>
+        <h2 class="sec-title">Application shell</h2>
+        <p class="sec-desc">One persistent frame for every module. Grouped navigation on the left, a quiet top bar, and an operations-first Dashboard that shows the week before it shows a chart.</p>
+      </div>
+
+      <div class="app-frame">
+        <aside class="app-side">
+          <div class="app-logo">
+            <div class="app-logo-mark"><svg><use href="#i-mark"/></svg></div>
+            <div>
+              <div class="app-logo-name">AERIS</div>
+              <div class="app-logo-sub">MRO Management</div>
+            </div>
+          </div>
+
+          <nav class="app-nav" aria-label="Main">
+            <a class="nav-item active" href="#"><svg class="icon"><use href="#i-grid"/></svg>Dashboard</a>
+
+            <details class="nav-group-wrap" open>
+              <summary>Maintenance <svg class="icon chev"><use href="#i-chevron"/></svg></summary>
+              <div class="nav-sub">
+                <a class="nav-item" href="#"><svg class="icon"><use href="#i-clipboard"/></svg>Work Orders<span class="nav-count">12</span></a>
+                <a class="nav-item" href="#"><svg class="icon"><use href="#i-calendar"/></svg>Scheduling<span class="nav-count">2</span></a>
+              </div>
+            </details>
+
+            <details class="nav-group-wrap">
+              <summary>Management <svg class="icon chev"><use href="#i-chevron"/></svg></summary>
+              <div class="nav-sub">
+                <a class="nav-item" href="#"><svg class="icon"><use href="#i-users"/></svg>Clients &amp; Aircraft</a>
+                <a class="nav-item" href="#"><svg class="icon"><use href="#i-wrench"/></svg>Resources</a>
+                <a class="nav-item" href="#"><svg class="icon"><use href="#i-box"/></svg>Inventory<span class="nav-count">3</span></a>
+              </div>
+            </details>
+
+            <details class="nav-group-wrap">
+              <summary>Finance &amp; Insights <svg class="icon chev"><use href="#i-chevron"/></svg></summary>
+              <div class="nav-sub">
+                <a class="nav-item" href="#"><svg class="icon"><use href="#i-receipt"/></svg>Finance</a>
+                <a class="nav-item" href="#"><svg class="icon"><use href="#i-chart"/></svg>Reports</a>
+              </div>
+            </details>
+
+            <div class="side-rule"></div>
+            <a class="nav-item" href="#"><svg class="icon"><use href="#i-settings"/></svg>Administration</a>
+          </nav>
+
+          <div class="app-user">
+            <div class="avatar">AR</div>
+            <div>
+              <div class="user-name">A. Rahman</div>
+              <div class="user-role">MRO Manager</div>
+            </div>
+            <svg class="icon user-gear" style="width:14px;height:14px"><use href="#i-settings"/></svg>
+          </div>
+        </aside>
+
+        <div class="app-main-wrap">
+          <div class="app-top">
+            <div>
+              <div class="breadcrumb">Operations <svg class="icon" style="width:9px;height:9px"><use href="#i-chevron"/></svg> <b>Dashboard</b></div>
+              <div class="app-title">Dashboard</div>
+              <div class="app-sub">Facility operations at a glance</div>
+            </div>
+            <div class="app-actions">
+              <span class="app-date">Fri · 12 Dec</span>
+              <button class="app-icon-btn" aria-label="Search"><svg class="icon"><use href="#i-search"/></svg></button>
+              <button class="app-icon-btn" aria-label="Notifications"><svg class="icon"><use href="#i-bell"/></svg><span class="notif-dot"></span></button>
+              <div class="avatar" style="width:33px;height:33px">AR</div>
+            </div>
+          </div>
+
+          <div class="app-main">
+            <div class="app-section-label">
+              <h5>Operational summary</h5>
+              <span>Last 30 days</span>
+            </div>
+            <div class="app-kpis">
+              <div class="app-kpi">
+                <div class="lab">Open work orders</div>
+                <div class="val">12</div>
+                <div class="foot"><span class="mono">4 due this week</span><button class="chart-link" data-chart="Open Work Orders">View chart <svg class="icon"><use href="#i-arrow"/></svg></button></div>
+              </div>
+              <div class="app-kpi">
+                <div class="lab">Awaiting scheduling</div>
+                <div class="val">5</div>
+                <div class="foot"><span class="mono">2 conflicts</span><button class="chart-link" data-chart="Awaiting Scheduling">View chart <svg class="icon"><use href="#i-arrow"/></svg></button></div>
+              </div>
+              <div class="app-kpi">
+                <div class="lab">Scheduled tasks</div>
+                <div class="val">28</div>
+                <div class="foot"><span class="mono">7 days</span><button class="chart-link" data-chart="Scheduled Tasks">View chart <svg class="icon"><use href="#i-arrow"/></svg></button></div>
+              </div>
+              <div class="app-kpi">
+                <div class="lab">Low stock items</div>
+                <div class="val">3</div>
+                <div class="foot"><span class="mono">1 shortage</span><button class="chart-link" data-chart="Low Stock Items">View chart <svg class="icon"><use href="#i-arrow"/></svg></button></div>
+              </div>
+            </div>
+
+            <div class="app-grid">
+              <div class="app-panel">
+                <div class="app-panel-head">
+                  <h6>Upcoming maintenance</h6>
+                  <a class="panel-link" href="#">View schedule <svg class="icon"><use href="#i-chevron"/></svg></a>
+                </div>
+                <div class="task-row">
+                  <div>
+                    <div class="task-name">Cabin inspection</div>
+                    <div class="task-meta"><span class="wo">WO-1042</span> · PK-ABC · Cessna 172</div>
+                  </div>
+                  <div class="task-right"><div class="task-time"><b>Today</b>09:00–11:00</div><span class="tag t-approved">Approved</span></div>
+                </div>
+                <div class="task-row">
+                  <div>
+                    <div class="task-name">Electrical inspection</div>
+                    <div class="task-meta"><span class="wo">WO-1042 / T-02</span> · PK-ABC</div>
+                    <div class="task-warn"><svg class="icon"><use href="#i-alert"/></svg>Electrical tech · booked on WO-1038</div>
+                  </div>
+                  <div class="task-right"><div class="task-time"><b>Today</b>11:00–13:00</div><span class="tag t-conflict">Conflict</span></div>
+                </div>
+                <div class="task-row">
+                  <div>
+                    <div class="task-name">Final review</div>
+                    <div class="task-meta"><span class="wo">WO-1042 / T-03</span> · PK-ABC</div>
+                    <div class="task-warn" style="color:var(--text-3)"><svg class="icon" style="color:var(--text-3)"><use href="#i-clock"/></svg>Prerequisite T-02 pending</div>
+                  </div>
+                  <div class="task-right"><div class="task-time"><b>Today</b>14:00–15:00</div><span class="tag t-requested">Pending</span></div>
+                </div>
+                <div class="task-row">
+                  <div>
+                    <div class="task-name">Fuel system check</div>
+                    <div class="task-meta"><span class="wo">WO-1047</span> · PK-DEF · Piper PA-28</div>
+                  </div>
+                  <div class="task-right"><div class="task-time"><b>Tomorrow</b>08:30–10:00</div><span class="tag t-proposed">Proposed</span></div>
+                </div>
+                <div class="task-row">
+                  <div>
+                    <div class="task-name">Avionics calibration</div>
+                    <div class="task-meta"><span class="wo">WO-1049</span> · PK-JKL · Cessna 182</div>
+                  </div>
+                  <div class="task-right"><div class="task-time"><b>Tomorrow</b>10:00–12:00</div><span class="tag t-requested">Requested</span></div>
+                </div>
+                <div class="app-note"><span>Preview · fictional seed data</span><b>System nominal</b></div>
+              </div>
+
+              <div class="app-panel">
+                <div class="app-panel-head"><h6>Needs attention</h6><span class="mono" style="font-size:7px;color:var(--text-3);letter-spacing:.1em">3 OPEN</span></div>
+                <div class="attention-row">
+                  <div class="attention-icon"><svg class="icon"><use href="#i-alert"/></svg></div>
+                  <div class="attention-body"><strong>Scheduling conflicts</strong><span>Electrical tech double-booked</span><span class="mono">WO-1038 · 2 items</span></div>
+                  <svg class="icon attention-arrow"><use href="#i-chevron"/></svg>
+                </div>
+                <div class="attention-row">
+                  <div class="attention-icon blue"><svg class="icon"><use href="#i-box"/></svg></div>
+                  <div class="attention-body"><strong>Inventory alert</strong><span>Seal Kit B is short for T-02</span><span class="mono">P-205 · 1 item</span></div>
+                  <svg class="icon attention-arrow"><use href="#i-chevron"/></svg>
+                </div>
+                <div class="attention-row">
+                  <div class="attention-icon rust"><svg class="icon"><use href="#i-receipt"/></svg></div>
+                  <div class="attention-body"><strong>Outstanding payment</strong><span>INV-0994 is past due</span><span class="mono">Rs 30,000 · 1 invoice</span></div>
+                  <svg class="icon attention-arrow"><use href="#i-chevron"/></svg>
+                </div>
+                <div class="app-note"><span>Routes to the owning module</span><b>No dead ends</b></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p style="font-size:10.5px;color:var(--text-3);margin-top:14px;line-height:1.6">The shell is intentionally unchanged between modules. Only the page title, breadcrumb, primary action, and workspace content move.</p>
+    </section>
+
+    <!-- PAGE BLUEPRINTS -->
+    <section class="section" id="pages">
+      <div class="sec-head">
+        <div class="sec-no">04</div>
+        <h2 class="sec-title">Page blueprints</h2>
+        <p class="sec-desc">Nine destinations, one grammar. Each page reads top to bottom in the same order: title and context, primary action, summary or filters, the working surface, then local warnings.</p>
+      </div>
+
+      <div class="plates">
+
+        <article class="plate">
+          <div class="plate-head">
+            <div><div class="plate-no">01</div><h4>Dashboard</h4></div>
+            <div class="plate-route">/dashboard<br>read-only</div>
+          </div>
+          <div class="schematic">
+            <div class="mini-side"><div class="mini-logo"></div><div class="mini-nav on"></div><div class="mini-nav"></div><div class="mini-nav"></div><div class="mini-nav"></div><div class="mini-nav"></div><div class="mini-nav"></div></div>
+            <div class="mini-main">
+              <div class="mini-top"><div class="mini-title"></div><div class="mini-action"></div></div>
+              <div class="mini-kpis"><div class="mini-kpi"><i></i><b></b></div><div class="mini-kpi"><i></i><b></b></div><div class="mini-kpi"><i></i><b></b></div><div class="mini-kpi"><i></i><b></b></div></div>
+              <div class="mini-panels">
+                <div class="mini-panel"><div class="mini-line w60 brass"></div><div class="mini-line"></div><div class="mini-line w80"></div><div class="mini-line w80"></div><div class="mini-line w60"></div><div class="mini-line w80"></div></div>
+                <div class="mini-panel"><div class="mini-line w60 brass"></div><div class="mini-line amber"></div><div class="mini-line"></div><div class="mini-line amber"></div><div class="mini-line"></div></div>
+              </div>
+            </div>
+          </div>
+          <div class="plate-body">
+            <p class="plate-purpose">The manager's first read of the facility: workload, next work, and what needs a decision.</p>
+            <ul class="plate-list"><li>Four KPI cards with optional View Chart</li><li>Upcoming maintenance list with work-order context</li><li>Needs attention routed to the owning module</li></ul>
+            <div class="chips"><span class="chip">metric card</span><span class="chip">data row</span><span class="chip">alert</span></div>
+          </div>
+        </article>
+
+        <article class="plate">
+          <div class="plate-head">
+            <div><div class="plate-no">02</div><h4>Work Orders</h4></div>
+            <div class="plate-route">/work-orders<br>list → detail → task</div>
+          </div>
+          <div class="schematic">
+            <div class="mini-side"><div class="mini-logo"></div><div class="mini-nav"></div><div class="mini-nav on"></div><div class="mini-nav"></div><div class="mini-nav"></div></div>
+            <div class="mini-main">
+              <div class="mini-top"><div class="mini-title"></div><div class="mini-action"></div></div>
+              <div class="mini-filter"><i></i></div>
+              <div class="mini-rows">
+                <div class="mini-row"><span class="mini-dot"></span><div class="mini-line w80"></div><div class="mini-line" style="width:10px"></div></div>
+                <div class="mini-row"><span class="mini-dot amber"></span><div class="mini-line w60"></div><div class="mini-line" style="width:10px"></div></div>
+                <div class="mini-row"><span class="mini-dot"></span><div class="mini-line w80"></div><div class="mini-line" style="width:10px"></div></div>
+                <div class="mini-row"><span class="mini-dot sky"></span><div class="mini-line w60"></div><div class="mini-line" style="width:10px"></div></div>
+              </div>
+              <div class="mini-tabs"><div class="mini-tab on"></div><div class="mini-tab"></div><div class="mini-tab"></div></div>
+            </div>
+          </div>
+          <div class="plate-body">
+            <p class="plate-purpose">Find a job, open it, and move from task list to task detail without losing the workspace.</p>
+            <ul class="plate-list"><li>Searchable list with inline resource alerts</li><li>Summary strip and Tasks / Parts / Activity tabs</li><li>Task detail replaces the list; breadcrumb returns</li></ul>
+            <div class="chips"><span class="chip">search</span><span class="chip">tabs</span><span class="chip">conflict</span></div>
+          </div>
+        </article>
+
+        <article class="plate">
+          <div class="plate-head">
+            <div><div class="plate-no">03</div><h4>Scheduling</h4></div>
+            <div class="plate-route">/scheduling<br>calendar-first</div>
+          </div>
+          <div class="schematic">
+            <div class="mini-side"><div class="mini-logo"></div><div class="mini-nav"></div><div class="mini-nav on"></div><div class="mini-nav"></div><div class="mini-nav"></div></div>
+            <div class="mini-main">
+              <div class="mini-kpis" style="grid-template-columns:1fr 1fr"><div class="mini-kpi"><i></i><b></b></div><div class="mini-kpi"><i></i><b></b></div></div>
+              <div class="mini-tabs"><div class="mini-tab on"></div><div class="mini-tab"></div><div class="mini-tab"></div><div style="margin-left:auto;width:34px;height:5px;border:1px solid rgba(198,166,100,.4)"></div></div>
+              <div class="mini-cols">
+                <div class="mini-col"><div class="mini-cap"></div><div class="mini-cap prop"></div></div>
+                <div class="mini-col"><div class="mini-cap"></div><div class="mini-cap conf"></div></div>
+                <div class="mini-col"><div class="mini-cap prop"></div></div>
+                <div class="mini-col"><div class="mini-cap"></div><div class="mini-cap"></div><div class="mini-cap conf"></div></div>
+                <div class="mini-col"><div class="mini-cap"></div></div>
+                <div class="mini-col"><div class="mini-cap prop"></div></div>
+                <div class="mini-col"><div class="mini-cap"></div><div class="mini-cap"></div></div>
+              </div>
+            </div>
+          </div>
+          <div class="plate-body">
+            <p class="plate-purpose">Read the week, separate approved from proposed, and see the conflict on the capsule.</p>
+            <ul class="plate-list"><li>2×2 summary cards and Preview Proposal action</li><li>Calendar / Proposals / Conflicts tabs</li><li>3, 7, 30-day ranges; conflict names competing WO</li></ul>
+            <div class="chips"><span class="chip">segment</span><span class="chip">capsule</span><span class="chip">legend</span></div>
+          </div>
+        </article>
+
+        <article class="plate">
+          <div class="plate-head">
+            <div><div class="plate-no">04</div><h4>Clients &amp; Aircraft</h4></div>
+            <div class="plate-route">/clients-aircraft<br>two directories</div>
+          </div>
+          <div class="schematic">
+            <div class="mini-side"><div class="mini-logo"></div><div class="mini-nav"></div><div class="mini-nav"></div><div class="mini-nav on"></div><div class="mini-nav"></div></div>
+            <div class="mini-main">
+              <div class="mini-top"><div class="mini-title"></div><div class="mini-action"></div></div>
+              <div class="mini-tabs"><div class="mini-tab on"></div><div class="mini-tab"></div></div>
+              <div class="mini-filter"><i></i></div>
+              <div class="mini-rows">
+                <div class="mini-row"><span class="mini-dot"></span><div class="mini-line w80"></div><div class="mini-line" style="width:10px"></div></div>
+                <div class="mini-row"><span class="mini-dot amber"></span><div class="mini-line w60"></div><div class="mini-line" style="width:10px"></div></div>
+                <div class="mini-row"><span class="mini-dot"></span><div class="mini-line w80"></div><div class="mini-line" style="width:10px"></div></div>
+              </div>
+            </div>
+          </div>
+          <div class="plate-body">
+            <p class="plate-purpose">Find the client or tail, see whether work is live, and jump to the canonical work order.</p>
+            <ul class="plate-list"><li>Clients / Aircraft internal tabs and search</li><li>Ongoing work indicator on every row</li><li>Detail links to Work Order; never duplicates tasks</li></ul>
+            <div class="chips"><span class="chip">directory</span><span class="chip">indicator</span><span class="chip">deep link</span></div>
+          </div>
+        </article>
+
+        <article class="plate">
+          <div class="plate-head">
+            <div><div class="plate-no">05</div><h4>Resources</h4></div>
+            <div class="plate-route">/resources<br>technicians / bays</div>
+          </div>
+          <div class="schematic">
+            <div class="mini-side"><div class="mini-logo"></div><div class="mini-nav"></div><div class="mini-nav"></div><div class="mini-nav on"></div><div class="mini-nav"></div></div>
+            <div class="mini-main">
+              <div class="mini-tabs"><div class="mini-tab on"></div><div class="mini-tab"></div></div>
+              <div style="display:flex;gap:3px"><div class="mini-filter" style="flex:1"><i></i></div><div class="mini-filter" style="flex:1"><i></i></div><div class="mini-filter" style="flex:1"><i></i></div></div>
+              <div class="mini-rows">
+                <div class="mini-row"><span class="mini-dot"></span><div class="mini-line w80"></div><div class="mini-badge">FREE</div></div>
+                <div class="mini-row"><span class="mini-dot"></span><div class="mini-line w60"></div><div class="mini-badge">FREE</div></div>
+                <div class="mini-row"><span class="mini-dot amber"></span><div class="mini-line w80"></div><div class="mini-badge">WO-1041</div></div>
+                <div class="mini-row"><span class="mini-dot rust"></span><div class="mini-line w60"></div><div class="mini-badge">OFF</div></div>
+              </div>
+            </div>
+          </div>
+          <div class="plate-body">
+            <p class="plate-purpose">Find a qualified person or bay that is actually free during the task window.</p>
+            <ul class="plate-list"><li>Qualification, availability, time and text filters</li><li>Available-first order with booked WO shown</li><li>Preview assignment; nothing commits silently</li></ul>
+            <div class="chips"><span class="chip">filter</span><span class="chip">candidate</span><span class="chip">preview</span></div>
+          </div>
+        </article>
+
+        <article class="plate">
+          <div class="plate-head">
+            <div><div class="plate-no">06</div><h4>Inventory</h4></div>
+            <div class="plate-route">/inventory<br>catalog → demand</div>
+          </div>
+          <div class="schematic">
+            <div class="mini-side"><div class="mini-logo"></div><div class="mini-nav"></div><div class="mini-nav"></div><div class="mini-nav on"></div><div class="mini-nav"></div></div>
+            <div class="mini-main">
+              <div class="mini-kpis" style="grid-template-columns:1fr 1fr 1fr"><div class="mini-kpi"><i></i><b></b></div><div class="mini-kpi"><i></i><b></b></div><div class="mini-kpi"><i></i><b></b></div></div>
+              <div class="mini-tabs"><div class="mini-tab on"></div><div class="mini-tab"></div><div class="mini-tab"></div></div>
+              <div class="mini-rows">
+                <div class="mini-row"><div class="mini-line w80"></div><div class="mini-badge">4 / 3 / 1</div><div class="mini-dot amber"></div></div>
+                <div class="mini-row"><div class="mini-line w60"></div><div class="mini-badge">12 / 2 / 10</div><div class="mini-dot"></div></div>
+                <div class="mini-row"><div class="mini-line w80"></div><div class="mini-badge">0 / 0 / 0</div><div class="mini-dot rust"></div></div>
+                <div class="mini-row"><div class="mini-line w60"></div><div class="mini-badge">8 / 1 / 7</div><div class="mini-dot"></div></div>
+              </div>
+            </div>
+          </div>
+          <div class="plate-body">
+            <p class="plate-purpose">Know what is on the shelf, what is promised, and where the next shortage is.</p>
+            <ul class="plate-list"><li>Parts Catalog / Demand &amp; Reservations / Movements</li><li>On hand, reserved, potentially available</li><li>Purchase cost and default billing price kept apart</li></ul>
+            <div class="chips"><span class="chip">quantity trio</span><span class="chip">shortage</span><span class="chip">receipt</span></div>
+          </div>
+        </article>
+
+        <article class="plate">
+          <div class="plate-head">
+            <div><div class="plate-no">07</div><h4>Finance</h4></div>
+            <div class="plate-route">/finance<br>register → invoice</div>
+          </div>
+          <div class="schematic">
+            <div class="mini-side"><div class="mini-logo"></div><div class="mini-nav"></div><div class="mini-nav"></div><div class="mini-nav"></div><div class="mini-nav on"></div></div>
+            <div class="mini-main">
+              <div class="mini-big"><i></i><b></b></div>
+              <div class="mini-counter"><div><i></i></div><div><i></i></div><div><i></i></div><div><i></i></div></div>
+              <div class="mini-rows">
+                <div class="mini-row"><div class="mini-line w80"></div><div class="mini-badge">PAID</div></div>
+                <div class="mini-row"><div class="mini-line w60"></div><div class="mini-badge">PART</div></div>
+                <div class="mini-row"><div class="mini-line w80"></div><div class="mini-badge">DUE</div></div>
+                <div class="mini-row"><div class="mini-line w60"></div><div class="mini-badge">DRAFT</div></div>
+              </div>
+            </div>
+          </div>
+          <div class="plate-body">
+            <p class="plate-purpose">See what is owed, open an invoice, and record a payment without leaving the page.</p>
+            <ul class="plate-list"><li>Outstanding balance and four clickable counters</li><li>Itemized Labor / Parts / Additional charges</li><li>Draft separate; PDF only for issued invoices</li></ul>
+            <div class="chips"><span class="chip">counter</span><span class="chip">invoice</span><span class="chip">payment</span></div>
+          </div>
+        </article>
+
+        <article class="plate">
+          <div class="plate-head">
+            <div><div class="plate-no">08</div><h4>Reports</h4></div>
+            <div class="plate-route">/reports<br>read-only analysis</div>
+          </div>
+          <div class="schematic">
+            <div class="mini-side"><div class="mini-logo"></div><div class="mini-nav"></div><div class="mini-nav"></div><div class="mini-nav"></div><div class="mini-nav on"></div></div>
+            <div class="mini-main">
+              <div class="mini-tabs"><div class="mini-tab on"></div><div class="mini-tab"></div><div class="mini-tab"></div><div class="mini-tab"></div></div>
+              <div style="display:flex;gap:3px"><div class="mini-filter" style="flex:1"><i></i></div><div class="mini-filter" style="width:40px"><i></i></div></div>
+              <div class="mini-kpis" style="grid-template-columns:1fr 1fr 1fr"><div class="mini-kpi"><i></i><b></b></div><div class="mini-kpi"><i></i><b></b></div><div class="mini-kpi"><i></i><b></b></div></div>
+              <div class="mini-panel" style="padding:4px"><div class="mini-chart"><i class="m1"></i><i class="m2"></i><i class="m3"></i><i class="m4 hi"></i><i class="m5"></i><i class="m6 hi"></i><i class="m7"></i><i class="m8"></i></div></div>
+            </div>
+          </div>
+          <div class="plate-body">
+            <p class="plate-purpose">Answer a specific historical question and get back to the record that explains it.</p>
+            <ul class="plate-list"><li>Maintenance / Inventory / Finance / Workload</li><li>Date range, KPI cards, one focused chart</li><li>Source rows link home; CSV and invoice PDF</li></ul>
+            <div class="chips"><span class="chip">category</span><span class="chip">chart</span><span class="chip">source row</span></div>
+          </div>
+        </article>
+
+        <article class="plate">
+          <div class="plate-head">
+            <div><div class="plate-no">09</div><h4>Administration</h4></div>
+            <div class="plate-route">/administration<br>low-frequency</div>
+          </div>
+          <div class="schematic">
+            <div class="mini-side"><div class="mini-logo"></div><div class="mini-nav"></div><div class="mini-nav"></div><div class="mini-nav"></div><div class="mini-nav on" style="margin-top:auto"></div></div>
+            <div class="mini-main">
+              <div class="mini-top"><div class="mini-title"></div><div class="mini-action"></div></div>
+              <div class="mini-tabs"><div class="mini-tab on"></div><div class="mini-tab"></div><div class="mini-tab"></div></div>
+              <div class="mini-filter"><i></i></div>
+              <div class="mini-rows">
+                <div class="mini-row"><div class="mini-line w80"></div><div class="mini-badge">ADMIN</div><div class="mini-dot"></div></div>
+                <div class="mini-row"><div class="mini-line w60"></div><div class="mini-badge">MGR</div><div class="mini-dot"></div></div>
+                <div class="mini-row"><div class="mini-line w80"></div><div class="mini-badge">TECH</div><div class="mini-dot amber"></div></div>
+              </div>
+            </div>
+          </div>
+          <div class="plate-body">
+            <p class="plate-purpose">Manage access and the small reference catalog without becoming a settings maze.</p>
+            <ul class="plate-list"><li>Staff Accounts / Reference Data / Activity History</li><li>Role and status filter; account detail</li><li>App role stays separate from technician qualification</li></ul>
+            <div class="chips"><span class="chip">role</span><span class="chip">audit</span><span class="chip">reference</span></div>
+          </div>
+        </article>
+
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:16px" class="found-grid">
+        <div class="panel">
+          <div class="panel-label">Shared page order</div>
+          <div style="display:flex;flex-direction:column;gap:7px">
+            <div style="display:flex;gap:12px;align-items:baseline"><span class="mono" style="font-size:9px;color:var(--brass);width:18px">01</span><span style="font-size:11.5px;color:var(--text-2)">Page title, one-line context, breadcrumb</span></div>
+            <div style="display:flex;gap:12px;align-items:baseline"><span class="mono" style="font-size:9px;color:var(--brass);width:18px">02</span><span style="font-size:11.5px;color:var(--text-2)">Primary action, if the page has one</span></div>
+            <div style="display:flex;gap:12px;align-items:baseline"><span class="mono" style="font-size:9px;color:var(--brass);width:18px">03</span><span style="font-size:11.5px;color:var(--text-2)">Summary metrics or search and filter row</span></div>
+            <div style="display:flex;gap:12px;align-items:baseline"><span class="mono" style="font-size:9px;color:var(--brass);width:18px">04</span><span style="font-size:11.5px;color:var(--text-2)">The working surface: list, calendar, or record</span></div>
+            <div style="display:flex;gap:12px;align-items:baseline"><span class="mono" style="font-size:9px;color:var(--brass);width:18px">05</span><span style="font-size:11.5px;color:var(--text-2)">Local alerts and the next useful action</span></div>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-label">Drill-down contract</div>
+          <p style="font-size:11.5px;color:var(--text-2);line-height:1.7">Selecting a row opens its record in the same workspace; it does not expand a long panel underneath. Breadcrumbs and a back control preserve context. Cross-module references go to the canonical record, never a second copy of that screen.</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
+            <span class="tag t-requested">List</span><span class="tag t-progress">Record</span><span class="tag t-approved">Canonical link</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- RULES -->
+    <section class="section" id="rules">
+      <div class="sec-head">
+        <div class="sec-no">05</div>
+        <h2 class="sec-title">Rules that keep it classy</h2>
+        <p class="sec-desc">The system only feels rich if it stays restrained. These are the constraints that matter more than any single color or component.</p>
+      </div>
+
+      <div class="rules-grid">
+        <div class="rule"><div class="rule-no">R / 01</div><h4>Brass is a pointer, not a paint.</h4><p>Keep it to small directional marks: section numbers, links, hairlines, and one key figure or chart series. Never fill a button, card, or large area with brass.</p></div>
+        <div class="rule"><div class="rule-no">R / 02</div><h4>Hierarchy before color.</h4><p>Size, spacing, and hairlines do the first pass. Status color is the last layer, never the only one. Text and shape must still explain the state in grayscale.</p></div>
+        <div class="rule"><div class="rule-no">R / 03</div><h4>One workspace, one record.</h4><p>Lists, records, and details replace content in the main workspace. The sidebar stays put. Breadcrumbs and a back control return the user without losing the module.</p></div>
+        <div class="rule"><div class="rule-no">R / 04</div><h4>Warnings live where the work is.</h4><p>A conflict belongs on the task row or calendar capsule, naming the resource and competing work order. Do not make the manager visit Scheduling to discover why a slot is blocked.</p></div>
+        <div class="rule"><div class="rule-no">R / 05</div><h4>A proposal is not a booking.</h4><p>Proposed assignments use a dashed outline and a clear label. They never share the visual weight of an approved booking, and a preview never implies backend approval.</p></div>
+        <div class="rule"><div class="rule-no">R / 06</div><h4>Charts answer a question.</h4><p>The Dashboard stays operational. Charts live behind View Chart or inside a focused Report. No permanent chart wallpaper, no decorative sparklines in every card.</p></div>
+        <div class="rule"><div class="rule-no">R / 07</div><h4>Never invent a zero.</h4><p>Loading, empty, unknown, and unavailable are distinct states. A missing report is not “0”. An unchecked resource is not “available”. Show the real condition.</p></div>
+        <div class="rule"><div class="rule-no">R / 08</div><h4>Density with air.</h4><p>Tables can be compact, but rows keep 44–56px of height and clear column rhythm. The interface should feel calm under load, not compressed into a spreadsheet.</p></div>
+      </div>
+
+      <div class="do-dont">
+        <div class="dd do">
+          <div class="dd-head"><svg class="icon"><use href="#i-check"/></svg>Do</div>
+          <ul>
+            <li>Use warm paper surfaces with navy text and one hairline boundary.</li>
+            <li>Use mono for IDs, times, quantities, and token values.</li>
+            <li>Keep primary buttons navy and secondary actions quiet.</li>
+            <li>Use a 2px navy ring for keyboard focus.</li>
+            <li>Show status as a dot, a word, and a border treatment.</li>
+            <li>Keep the active tab indicator to a single navy hairline.</li>
+          </ul>
+        </div>
+        <div class="dd dont">
+          <div class="dd-head"><svg class="icon"><use href="#i-alert"/></svg>Don't</div>
+          <ul>
+            <li>Use pure black, neon blue, purple gradients, or glass panels.</li>
+            <li>Fill buttons or large areas with brass.</li>
+            <li>Round every chip into a pill or every panel into a bubble.</li>
+            <li>Stack heavy shadows; one soft card shadow is enough.</li>
+            <li>Encode approved, proposed, and conflict through color alone.</li>
+            <li>Add a chart to the Dashboard because the space feels empty.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-top:16px;padding:24px 26px">
+        <div class="panel-label">Voice &amp; microcopy</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:28px" class="found-grid">
+          <div>
+            <p style="font-size:12px;color:var(--text-2);line-height:1.7">Labels are short and literal. Use the same noun the rest of the app uses: work order, task, proposal, booking, invoice, part. Say what happened and what to do next. Avoid cheerleading and exclamation marks.</p>
+          </div>
+          <div>
+            <div style="display:flex;flex-direction:column;gap:8px">
+              <div style="display:flex;gap:10px;font-size:11px"><span class="mono" style="color:var(--jade);width:64px">USE</span><span style="color:var(--text-2)">Bay 2 is occupied by WO-1041 at the requested time.</span></div>
+              <div style="display:flex;gap:10px;font-size:11px"><span class="mono" style="color:#95443A;width:64px">AVOID</span><span style="color:var(--text-3)">Oops! Something went wrong with your booking.</span></div>
+              <div style="display:flex;gap:10px;font-size:11px"><span class="mono" style="color:var(--jade);width:64px">USE</span><span style="color:var(--text-2)">No recorded booking in the selected window.</span></div>
+              <div style="display:flex;gap:10px;font-size:11px"><span class="mono" style="color:#95443A;width:64px">AVOID</span><span style="color:var(--text-3)">This technician is fully available!</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TOKENS -->
+    <section class="section" id="tokens">
+      <div class="sec-head">
+        <div class="sec-no">06</div>
+        <h2 class="sec-title">Implementation tokens</h2>
+        <p class="sec-desc">Drop these into the React app as a global stylesheet. The values are intentionally plain CSS so they can move to Tailwind, CSS Modules, or a component library without translation.</p>
+      </div>
+
+      <div class="token-grid">
+        <div class="token-block">
+          <h4>Color and surface</h4>
+          <p>Start with the paper ramp, then add navy and brass. Keep status colors out of the brand layer.</p>
+          <pre class="code"><span class="c">:root {</span>
+  <span class="k">--paper-50</span>: <span class="v">#FCFAF5</span>;
+  <span class="k">--paper-100</span>: <span class="v">#F7F2E7</span>;
+  <span class="k">--paper-200</span>: <span class="v">#F1EADC</span>;
+  <span class="k">--paper-300</span>: <span class="v">#E8DFCE</span>;
+  <span class="k">--paper-400</span>: <span class="v">#D9CEB8</span>;
+  <span class="k">--line</span>: <span class="v">#DED4C2</span>;
+  <span class="k">--line-soft</span>: <span class="v">#EAE2D3</span>;
+  <span class="k">--navy</span>: <span class="v">#1B365D</span>;
+  <span class="k">--brass</span>: <span class="v">#A9834B</span>;
+  <span class="k">--ivory</span>: <span class="v">#FFFDF8</span>;
+  <span class="k">--text</span>: <span class="v">#1F2C3F</span>;
+  <span class="k">--text-2</span>: <span class="v">#5B687A</span>;
+  <span class="k">--text-3</span>: <span class="v">#5F6C7E</span>;
+  <span class="k">--jade</span>: <span class="v">#3F7D67</span>;
+  <span class="k">--sky</span>: <span class="v">#5B6FA8</span>;
+  <span class="k">--amber</span>: <span class="v">#A86B24</span>;
+  <span class="k">--rust</span>: <span class="v">#A84F44</span>;
+<span class="c">}</span></pre>
+        </div>
+
+        <div class="token-block">
+          <h4>Type, shape, motion</h4>
+          <p>One family for voice, one for body, one for data. Radii stay tight; motion stays short.</p>
+          <pre class="code"><span class="c">@import url('https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600&amp;family=Inter:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap');</span>
+
+<span class="c">:root {</span>
+  <span class="k">--font-sans</span>: <span class="v">"Inter Tight", "Helvetica Neue", Helvetica, Arial, sans-serif</span>;
+  <span class="k">--font-body</span>: <span class="v">"Inter", "Helvetica Neue", Helvetica, Arial, sans-serif</span>;
+  <span class="k">--font-mono</span>: <span class="v">"IBM Plex Mono", Consolas, monospace</span>;
+
+  <span class="k">--text-display</span>: <span class="v">56px</span>;
+  <span class="k">--text-page</span>: <span class="v">30px</span>;
+  <span class="k">--text-section</span>: <span class="v">22px</span>;
+  <span class="k">--text-panel</span>: <span class="v">16px</span>;
+  <span class="k">--text-body</span>: <span class="v">14px</span>;
+  <span class="k">--text-sm</span>: <span class="v">12px</span>;
+  <span class="k">--text-micro</span>: <span class="v">10px</span>;
+
+  <span class="k">--r-tag</span>: <span class="v">2px</span>;
+  <span class="k">--r-control</span>: <span class="v">4px</span>;
+  <span class="k">--r-card</span>: <span class="v">8px</span>;
+  <span class="k">--r-shell</span>: <span class="v">12px</span>;
+
+  <span class="k">--ease</span>: <span class="v">cubic-bezier(.2,.7,.2,1)</span>;
+  <span class="k">--dur-1</span>: <span class="v">140ms</span>;
+  <span class="k">--dur-2</span>: <span class="v">200ms</span>;
+<span class="c">}</span>
+
+<span class="c">/* focus is always visible and always navy */</span>
+:focus-visible {
+  outline: 2px solid var(--navy);
+  outline-offset: 2px;
+}</pre>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-top:14px;padding:24px 26px;display:flex;justify-content:space-between;align-items:center;gap:24px;flex-wrap:wrap">
+        <div>
+          <div class="panel-label" style="margin-bottom:6px">Handoff note</div>
+          <p style="font-size:12px;color:var(--text-2);max-width:760px;line-height:1.7">Pair this with the page wireframes in <span class="mono" style="font-size:10px;color:var(--brass-lo)">Planning Documentation/docs/aeris-ui-ux</span>. The design system sets the visual grammar; the wireframe files remain the source of truth for layout, states, and terminology.</p>
+        </div>
+        <a class="btn btn-secondary" href="#pages">Review page blueprints <svg class="icon" style="width:13px;height:13px"><use href="#i-arrow"/></svg></a>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <div class="footer-mark"><svg style="width:14px;height:14px"><use href="#i-mark"/></svg>AERIS / DESIGN SYSTEM v0.2</div>
+      <div class="mono">Fictional MRO administration prototype · Prepared 12 Dec 2026</div>
+    </footer>
+
+  </div>
+</main>
+
+<dialog id="chartDialog" aria-labelledby="chartTitle">
+  <div class="dialog-head">
+    <div>
+      <h3 id="chartTitle">Open Work Orders</h3>
+      <p>Last 12 weeks · operational summary</p>
+    </div>
+    <button class="dialog-close" id="chartClose" aria-label="Close chart"><svg class="icon" style="width:14px;height:14px"><use href="#i-plus" transform="rotate(45 12 12)"/></svg></button>
+  </div>
+  <div class="dialog-body">
+    <div class="dialog-metric"><strong>12</strong><span>open now · 4 due this week</span></div>
+    <div class="chart-wrap">
+      <svg viewBox="0 0 520 150" width="100%" height="150" role="img" aria-label="Open work orders trend">
+        <line x1="0" y1="130" x2="520" y2="130" stroke="#DED4C2" stroke-width="1"/>
+        <line x1="0" y1="90" x2="520" y2="90" stroke="#EAE2D3" stroke-width="1"/>
+        <line x1="0" y1="50" x2="520" y2="50" stroke="#EAE2D3" stroke-width="1"/>
+        <g fill="#1B365D" stroke="#244772" stroke-width="1">
+          <rect x="14" y="96" width="26" height="34"/>
+          <rect x="54" y="86" width="26" height="44"/>
+          <rect x="94" y="100" width="26" height="30"/>
+          <rect x="134" y="72" width="26" height="58"/>
+          <rect x="174" y="80" width="26" height="50"/>
+          <rect x="214" y="62" width="26" height="68"/>
+          <rect x="254" y="74" width="26" height="56"/>
+          <rect x="294" y="54" width="26" height="76"/>
+          <rect x="334" y="66" width="26" height="64"/>
+          <rect x="374" y="48" width="26" height="82"/>
+          <rect x="414" y="58" width="26" height="72"/>
+          <rect x="454" y="40" width="26" height="90" fill="#244772"/>
+        </g>
+        <path d="M27 92 L67 82 L107 96 L147 68 L187 76 L227 58 L267 70 L307 50 L347 62 L387 44 L427 54 L467 36" fill="none" stroke="#A9834B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="467" cy="36" r="2.6" fill="#A9834B"/>
+      </svg>
+      <div class="chart-axis"><span>Sep 22</span><span>Oct 13</span><span>Nov 03</span><span>Nov 24</span><span>Dec 12</span></div>
+    </div>
+  </div>
+  <div class="dialog-foot">
+    <span>Backend reporting aggregation · read-only</span>
+    <a class="panel-link" href="#pages">View full report <svg class="icon"><use href="#i-arrow"/></svg></a>
+  </div>
+</dialog>
+
+<script>
+  (function () {
+    var groups = document.querySelectorAll('.nav-group-wrap');
+    for (var i = 0; i < groups.length; i++) {
+      groups[i].addEventListener('toggle', function () {
+        if (!this.open) return;
+        for (var j = 0; j < groups.length; j++) {
+          if (groups[j] !== this) groups[j].open = false;
+        }
+      });
+    }
+
+    var dialog = document.getElementById('chartDialog');
+    var title = document.getElementById('chartTitle');
+    var triggers = document.querySelectorAll('[data-chart]');
+    for (var k = 0; k < triggers.length; k++) {
+      triggers[k].addEventListener('click', function () {
+        title.textContent = this.getAttribute('data-chart');
+        if (dialog.showModal) dialog.showModal();
+        else dialog.setAttribute('open', '');
+      });
+    }
+    document.getElementById('chartClose').addEventListener('click', function () {
+      dialog.close();
+    });
+    dialog.addEventListener('click', function (event) {
+      if (event.target === dialog) dialog.close();
+    });
+  })();
+</script>
+
+</body>
+</html>

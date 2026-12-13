@@ -1,0 +1,233 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap');
+
+/* ============================================================
+   AERIS Design System v0.2
+   Warm paper, navy ink, a single antique-brass accent.
+   Tokens first. Components and page layouts live in the app.
+   ============================================================ */
+
+:root {
+  color-scheme: light;
+
+  /* Paper surfaces */
+  --paper-50: #fcfaf5;
+  --paper-100: #f7f2e7;
+  --paper-200: #f1eadc;
+  --paper-300: #e8dfce;
+  --paper-400: #d9ceb8;
+  --paper-500: #c7b99f;
+
+  /* Ink and lines */
+  --ink-950: #101c2c;
+  --ink-900: #15263d;
+  --line: #ded4c2;
+  --line-soft: #eae2d3;
+  --line-strong: #cdc0a9;
+
+  /* Brand */
+  --navy: #1b365d;
+  --navy-hi: #244772;
+  --navy-lo: #122844;
+  --brass: #a9834b;
+  --brass-hi: #c09a5e;
+  --brass-lo: #7e6032;
+  --ivory: #fffdf8;
+  --on-navy: #fffdf8;
+
+  /* Text */
+  --text: #1f2c3f;
+  --text-2: #5b687a;
+  --text-3: #5f6c7e;
+
+  /* Status */
+  --jade: #3f7d67;
+  --sky: #5b6fa8;
+  --steel: #3f6e97;
+  --amber: #a86b24;
+  --rust: #a84f44;
+  --red: #b03a32;
+
+  --status-approved: var(--jade);
+  --status-proposed: var(--sky);
+  --status-requested: var(--text-2);
+  --status-conflict: var(--amber);
+  --status-progress: var(--steel);
+  --status-paid: var(--jade);
+  --status-unpaid: var(--text-2);
+  --status-partial: var(--sky);
+  --status-overdue: var(--rust);
+  --status-draft: var(--text-3);
+
+  /* Type */
+  --font-sans: "Inter Tight", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-body: "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+
+  --text-display: 56px;
+  --text-page: 30px;
+  --text-section: 22px;
+  --text-panel: 16px;
+  --text-body: 14px;
+  --text-sm: 12px;
+  --text-micro: 10px;
+
+  --leading-display: 1.02;
+  --leading-page: 1.1;
+  --leading-section: 1.2;
+  --leading-panel: 1.35;
+  --leading-body: 1.7;
+  --leading-sm: 1.55;
+
+  --tracking-display: -0.045em;
+  --tracking-page: -0.035em;
+  --tracking-section: -0.025em;
+  --tracking-panel: -0.015em;
+  --tracking-micro: 0.14em;
+
+  /* Space */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-7: 32px;
+  --sp-8: 40px;
+  --sp-9: 48px;
+  --sp-10: 64px;
+  --sp-11: 80px;
+
+  /* Shape */
+  --r-tag: 2px;
+  --r-control: 4px;
+  --r-card: 8px;
+  --r-shell: 12px;
+
+  /* Depth */
+  --shadow-card: 0 1px 2px rgb(21 38 61 / 4%), 0 12px 26px -24px rgb(21 38 61 / 30%);
+  --shadow-float: 0 40px 100px -46px rgb(16 28 44 / 45%);
+
+  /* Motion */
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --dur-1: 140ms;
+  --dur-2: 200ms;
+
+  /* Layout */
+  --sidebar-w: 252px;
+  --content-max: 1280px;
+  --gutter: 24px;
+}
+
+/* ---------- base ---------- */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  color-scheme: light;
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background:
+    radial-gradient(1100px 620px at 18% -8%, rgb(27 54 93 / 7%), transparent 62%),
+    radial-gradient(900px 520px at 92% 4%, rgb(169 131 75 / 7%), transparent 58%),
+    var(--paper-100);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5 {
+  margin: 0;
+  color: var(--navy);
+  font-family: var(--font-sans);
+  font-weight: 500;
+}
+
+h1 {
+  font-size: var(--text-page);
+  line-height: var(--leading-page);
+  letter-spacing: var(--tracking-page);
+}
+
+h2 {
+  font-size: var(--text-section);
+  line-height: var(--leading-section);
+  letter-spacing: var(--tracking-section);
+}
+
+h3,
+h4,
+h5 {
+  font-size: var(--text-panel);
+  line-height: var(--leading-panel);
+  letter-spacing: var(--tracking-panel);
+}
+
+p {
+  margin: 0;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+::selection {
+  background: rgb(169 131 75 / 24%);
+  color: var(--navy);
+}
+
+:focus-visible {
+  outline: 2px solid var(--navy);
+  outline-offset: 2px;
+}
+
+/* ---------- utilities ---------- */
+
+.u-mono {
+  font-family: var(--font-mono);
+}
+
+.u-tabular {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+.u-micro {
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  font-weight: 500;
+  letter-spacing: var(--tracking-micro);
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+/* ---------- motion preference ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

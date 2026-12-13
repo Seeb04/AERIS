@@ -1,0 +1,453 @@
+import { withTransaction } from '../../shared/db/transaction.js';
+import { AppError } from '../../shared/errors/app-error.js';
+import { resourceAvailable } from '../../shared/time/availability.js';
+import { recordAudit } from '../administration/audit.js';
+import { ActivityCategory } from '../administration/model.js';
+import {
+  releaseWithinSession,
+  reserveWithinSession,
+} from '../inventory/transactions.js';
+import { Task, WorkOrder } from '../maintenance/model.js';
+import { Resource } from '../resources/model.js';
+
+import { Schedule } from './model.js';
+import { revalidateSchedule } from './revalidation.js';
+import { buildInitialSnapshot, buildRepairSnapshot } from './snapshot.js';
+import { runSolver } from './solverClient.js';
+
+function solverAssignments(assignments) {
+  return (assignments ?? []).map((assignment) => ({
+    taskId: assignment.taskId,
+    startAt: new Date(assignment.startAt),
+    endAt: new Date(assignment.endAt),
+    technicianIds: assignment.technicianIds ?? [],
+    bayId: assignment.bayId ?? null,
+    status: 'proposed',
+  }));
+}
+
+function solverUnscheduled(items) {
+  return (items ?? []).map((item) => ({
+    taskId: item.taskId,
+    reason: item.reason,
+    conflicts: item.conflicts ?? [],
+  }));
+}
+
+export async function getSchedule(id) {
+  const schedule = await Schedule.findById(id)
+    .populate('assignments.taskId', 'code title status workOrderId windowStart windowEnd')
+    .populate('assignments.taskId.workOrderId', 'code')
+    .populate('assignments.technicianIds', 'name code')
+    .populate('assignments.bayId', 'name code')
+    .populate('unscheduled.taskId', 'code title workOrderId windowStart windowEnd')
+    .populate('unscheduled.taskId.workOrderId', 'code')
+    .populate('baseScheduleId', 'status kind')
+    .populate('proposedBy', 'name email')
+    .populate('approvedBy', 'name email');
+  if (!schedule) {
+    throw new AppError('SCHEDULE_NOT_FOUND', 'The requested schedule does not exist', 404);
+  }
+  return schedule;
+}
+
+export async function listSchedules({ status, kind, taskId } = {}) {
+  const filter = {};
+  if (status) {
+    filter.status = status;
+  }
+  if (kind) {
+    filter.kind = kind;
+  }
+  if (taskId) {
+    filter['assignments.taskId'] = taskId;
+  }
+  return Schedule.find(filter)
+    .populate('assignments.taskId', 'code title status workOrderId windowStart windowEnd')
+    .populate('assignments.taskId.workOrderId', 'code')
+    .populate('assignments.technicianIds', 'name code')
+    .populate('assignments.bayId', 'name code')
+    .populate('unscheduled.taskId', 'code title workOrderId windowStart windowEnd')
+    .populate('unscheduled.taskId.workOrderId', 'code')
+    .populate('baseScheduleId', 'status kind')
+    .sort({ createdAt: -1 })
+    .limit(100);
+}
+
+export async function createProposal(input, actor, request) {
+  const snapshot = await buildInitialSnapshot({
+    workOrderIds: input.workOrderIds,
+    horizon: input.horizon
+      ? { startAt: input.horizon.startAt, endAt: input.horizon.endAt }
+      : undefined,
+    slotMinutes: input.slotMinutes ?? 30,
+  });
+
+  const result = await runSolver({
+    requestId: `proposal-${Date.now()}`,
+    ...snapshot,
+    limits: input.limits ?? {},
+  });
+
+  const schedule = await Schedule.create({
+    kind: 'initial',
+    status: 'proposed',
+    assignments: solverAssignments(result.assignments),
+    unscheduled: solverUnscheduled(result.unscheduled),
+    metrics: result.metrics ?? {},
+    proposedBy: actor?.id ?? null,
+  });
+
+  await recordAudit({
+    actor,
+    action: 'schedule.propose',
+    entityType: 'schedule',
+    entityId: schedule.id,
+    metadata: {
+      kind: 'initial',
+      status: result.status,
+      assigned: schedule.assignments.length,
+    },
+    request,
+  });
+
+  return getSchedule(schedule.id);
+}
+
+export async function approveSchedule(id, { version } = {}, actor, request) {
+  await withTransaction(async (session) => {
+    const schedule = await Schedule.findById(id).session(session);
+    if (!schedule) {
+      throw new AppError('SCHEDULE_NOT_FOUND', 'The requested schedule does not exist', 404);
+    }
+    if (schedule.status !== 'proposed') {
+      throw new AppError(
+        'INVALID_SCHEDULE_STATE',
+        `A ${schedule.status} schedule cannot be approved`,
+        409,
+      );
+    }
+    if (version !== undefined && Number(version) !== schedule.version) {
+      throw new AppError(
+        'STALE_SCHEDULE',
+        'The proposal changed since it was loaded; reload and review it again',
+        409,
+      );
+    }
+
+    const conflicts = await revalidateSchedule(schedule, session);
+    if (conflicts.length > 0) {
+      throw new AppError(
+        'REVALIDATION_FAILED',
+        'The proposal no longer satisfies current constraints',
+        409,
+        conflicts,
+      );
+    }
+
+    const taskIds = [...new Set(schedule.assignments.map((assignment) => String(assignment.taskId)))];
+    const taskDocs = await Task.find({ _id: { $in: taskIds } }).session(session);
+
+    const previous = await Schedule.find({
+      status: 'approved',
+      _id: { $ne: schedule._id },
+      'assignments.taskId': { $in: taskIds },
+    }).session(session);
+
+    for (const old of previous) {
+      for (const assignment of old.assignments) {
+        if (!taskIds.includes(String(assignment.taskId))) {
+          continue;
+        }
+        const task = await Task.findById(assignment.taskId).session(session);
+        for (const requirement of task?.parts ?? []) {
+          if (requirement.reservedQty > 0) {
+            await releaseWithinSession(
+              {
+                taskId: task.id,
+                workOrderId: task.workOrderId,
+                partId: requirement.partId,
+                actor,
+                request,
+              },
+              session,
+            );
+          }
+        }
+      }
+      old.status = 'superseded';
+      old.assignments.forEach((assignment) => {
+        assignment.status = 'superseded';
+      });
+      await old.save({ session });
+    }
+
+    for (const assignment of schedule.assignments) {
+      const task = await Task.findById(assignment.taskId).session(session);
+      for (const requirement of task?.parts ?? []) {
+        const remaining =
+          requirement.requiredQty - requirement.reservedQty - requirement.issuedQty;
+        if (remaining > 0) {
+          await reserveWithinSession(
+            {
+              taskId: task.id,
+              workOrderId: task.workOrderId,
+              partId: requirement.partId,
+              quantity: remaining,
+              actor,
+              request,
+              note: 'Reserved on schedule approval',
+            },
+            session,
+          );
+        }
+      }
+    }
+
+    schedule.status = 'approved';
+    schedule.approvedBy = actor?.id ?? null;
+    schedule.approvedAt = new Date();
+    schedule.assignments.forEach((assignment) => {
+      assignment.status = 'approved';
+    });
+    await schedule.save({ session });
+
+    await Task.updateMany(
+      { _id: { $in: taskIds }, status: 'pending' },
+      { $set: { status: 'scheduled' } },
+      { session },
+    );
+
+    const workOrderIds = [
+      ...new Set(taskDocs.map((task) => String(task.workOrderId))),
+    ];
+    await WorkOrder.updateMany(
+      { _id: { $in: workOrderIds }, status: 'open' },
+      { $set: { status: 'scheduled' } },
+      { session },
+    );
+
+    await recordAudit({
+      actor,
+      action: 'schedule.approve',
+      entityType: 'schedule',
+      entityId: schedule.id,
+      metadata: { kind: schedule.kind, assigned: schedule.assignments.length },
+      request,
+      session,
+    });
+  });
+
+  return getSchedule(id);
+}
+
+export async function rejectSchedule(id, actor, request) {
+  const schedule = await getSchedule(id);
+  if (schedule.status !== 'proposed') {
+    throw new AppError(
+      'INVALID_SCHEDULE_STATE',
+      `A ${schedule.status} schedule cannot be rejected`,
+      409,
+    );
+  }
+  schedule.status = 'rejected';
+  schedule.rejectedBy = actor?.id ?? null;
+  schedule.rejectedAt = new Date();
+  await schedule.save();
+  await recordAudit({
+    actor,
+    action: 'schedule.reject',
+    entityType: 'schedule',
+    entityId: schedule.id,
+    metadata: { kind: schedule.kind },
+    request,
+  });
+  return getSchedule(id);
+}
+
+export async function createRepair(baseScheduleId, input, actor, request) {
+  const snapshot = await buildRepairSnapshot({
+    baseScheduleId,
+    affectedTaskIds: input.affectedTaskIds,
+    horizon: input.horizon
+      ? { startAt: input.horizon.startAt, endAt: input.horizon.endAt }
+      : undefined,
+    slotMinutes: input.slotMinutes ?? 30,
+  });
+
+  const result = await runSolver({
+    requestId: `repair-${Date.now()}`,
+    ...snapshot,
+    conflict: { affectedTaskIds: input.affectedTaskIds },
+    limits: input.limits ?? {},
+  });
+
+  if (result.status !== 'repaired') {
+    throw new AppError(
+      'REPAIR_NOT_FOUND',
+      `The repair search returned ${result.status}`,
+      409,
+      {
+        status: result.status,
+        remainingConflicts: result.remainingConflicts ?? [],
+        metrics: result.metrics ?? {},
+      },
+    );
+  }
+
+  const schedule = await Schedule.create({
+    kind: 'repair',
+    status: 'proposed',
+    baseScheduleId,
+    assignments: solverAssignments(result.assignments),
+    changes: result.changes ?? [],
+    metrics: result.metrics ?? {},
+    proposedBy: actor?.id ?? null,
+  });
+
+  await recordAudit({
+    actor,
+    action: 'schedule.repair_propose',
+    entityType: 'schedule',
+    entityId: schedule.id,
+    metadata: {
+      baseScheduleId: String(baseScheduleId),
+      changedTaskCount: result.metrics?.changedTaskCount ?? 0,
+    },
+    request,
+  });
+
+  return getSchedule(schedule.id);
+}
+
+export async function createManualProposal(input, actor, request) {
+  const task = await Task.findById(input.taskId).populate('workOrderId', 'code title status');
+  if (!task) {
+    throw new AppError('TASK_NOT_FOUND', 'The requested task does not exist', 404);
+  }
+  if (['completed', 'cancelled'].includes(task.status)) {
+    throw new AppError('TASK_CLOSED', 'A completed or cancelled task cannot be assigned', 400);
+  }
+
+  const technician = await Resource.findOne({
+    _id: input.technicianId,
+    type: 'technician',
+    isActive: true,
+  });
+  if (!technician) {
+    throw new AppError('TECHNICIAN_NOT_FOUND', 'The selected technician is not active', 404);
+  }
+
+  const category = await ActivityCategory.findById(input.activityCategoryId);
+  if (!category) {
+    throw new AppError('ACTIVITY_NOT_FOUND', 'The selected activity category does not exist', 404);
+  }
+  if (category.qualification && !(technician.qualifications ?? []).includes(category.qualification)) {
+    throw new AppError(
+      'QUALIFICATION_MISMATCH',
+      `This activity requires the ${category.qualification} qualification`,
+      400,
+    );
+  }
+
+  const required = (task.qualificationRequirements ?? []).map((item) => item.qualification);
+  if (required.length && !required.some((name) => (technician.qualifications ?? []).includes(name))) {
+    throw new AppError(
+      'TECHNICIAN_NOT_QUALIFIED',
+      'The selected technician holds none of the qualifications this task requires',
+      400,
+    );
+  }
+
+  const startAt = new Date(input.startAt);
+  const endAt = new Date(input.endAt);
+  if (endAt <= startAt) {
+    throw new AppError('INVALID_WINDOW', 'The assignment end must be after its start', 400);
+  }
+  if (!resourceAvailable(startAt, endAt, technician)) {
+    throw new AppError(
+      'TECHNICIAN_UNAVAILABLE',
+      'The technician is outside working hours or marked unavailable',
+      400,
+    );
+  }
+
+  let bay = null;
+  if (input.bayId) {
+    bay = await Resource.findOne({ _id: input.bayId, type: 'bay', isActive: true });
+    if (!bay) {
+      throw new AppError('BAY_NOT_FOUND', 'The selected bay is not active', 404);
+    }
+    if (!resourceAvailable(startAt, endAt, bay)) {
+      throw new AppError('BAY_UNAVAILABLE', 'The selected bay is not available then', 400);
+    }
+  }
+
+  const existingSchedules = await Schedule.find({
+    status: { $in: ['approved', 'proposed'] },
+  });
+  for (const schedule of existingSchedules) {
+    for (const assignment of schedule.assignments) {
+      if (String(assignment.taskId) === String(task.id)) {
+        throw new AppError(
+          'TASK_ALREADY_ASSIGNED',
+          'This task already has an assignment in a proposal or approved schedule',
+          409,
+        );
+      }
+      const overlap = assignment.startAt < endAt && startAt < assignment.endAt;
+      if (!overlap) {
+        continue;
+      }
+      if ((assignment.technicianIds ?? []).some((id) => String(id) === String(technician.id))) {
+        throw new AppError(
+          'TECHNICIAN_CONFLICT',
+          'The technician is already assigned at that time',
+          409,
+        );
+      }
+      if (bay && assignment.bayId && String(assignment.bayId) === String(bay.id)) {
+        throw new AppError('BAY_CONFLICT', 'The bay is already assigned at that time', 409);
+      }
+    }
+  }
+
+  const schedule = await Schedule.create({
+    kind: 'manual',
+    status: 'proposed',
+    assignments: [
+      {
+        taskId: task.id,
+        startAt,
+        endAt,
+        technicianIds: [technician.id],
+        bayId: bay?.id ?? null,
+        status: 'proposed',
+      },
+    ],
+    metrics: {
+      manual: true,
+      activityCategory: {
+        id: category.id,
+        name: category.name,
+        qualification: category.qualification ?? null,
+      },
+    },
+    proposedBy: actor?.id ?? null,
+  });
+
+  await recordAudit({
+    actor,
+    action: 'schedule.manual_propose',
+    entityType: 'schedule',
+    entityId: schedule.id,
+    metadata: {
+      taskId: task.id,
+      technicianId: technician.id,
+      activityCategoryId: category.id,
+    },
+    request,
+  });
+
+  return getSchedule(schedule.id);
+}

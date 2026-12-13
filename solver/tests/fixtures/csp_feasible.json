@@ -1,0 +1,59 @@
+{
+  "requestId": "fixture-csp-feasible",
+  "mode": "csp",
+  "slotMinutes": 30,
+  "horizon": {
+    "startAt": "2026-12-14T03:00:00Z",
+    "endAt": "2026-12-14T13:00:00Z"
+  },
+  "tasks": [
+    {
+      "id": "T1",
+      "workOrderId": "WO-0001",
+      "durationMinutes": 60,
+      "window": {
+        "startAt": "2026-12-14T03:00:00Z",
+        "endAt": "2026-12-14T13:00:00Z"
+      },
+      "prerequisites": [],
+      "qualificationRequirements": [{ "qualification": "general", "count": 1 }],
+      "bayRequired": false,
+      "parts": [],
+      "status": "pending"
+    },
+    {
+      "id": "T2",
+      "workOrderId": "WO-0001",
+      "durationMinutes": 60,
+      "window": {
+        "startAt": "2026-12-14T03:00:00Z",
+        "endAt": "2026-12-14T13:00:00Z"
+      },
+      "prerequisites": [],
+      "qualificationRequirements": [{ "qualification": "general", "count": 1 }],
+      "bayRequired": false,
+      "parts": [],
+      "status": "pending"
+    }
+  ],
+  "technicians": [
+    {
+      "id": "tech-1",
+      "name": "Ayesha Khan",
+      "qualifications": ["general"],
+      "workingHours": [{ "dayOfWeek": 0, "startMinute": 480, "endMinute": 1080 }],
+      "unavailability": []
+    },
+    {
+      "id": "tech-2",
+      "name": "Bilal Ahmed",
+      "qualifications": ["general"],
+      "workingHours": [{ "dayOfWeek": 0, "startMinute": 480, "endMinute": 1080 }],
+      "unavailability": []
+    }
+  ],
+  "bays": [],
+  "parts": [],
+  "baselineAssignments": [],
+  "affectedTaskIds": []
+}

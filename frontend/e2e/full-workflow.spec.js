@@ -1,0 +1,393 @@
+import { expect, test } from '@playwright/test';
+
+async function openNav(page, group, link) {
+  const navigation = page.getByRole('navigation');
+  const toggle = navigation.getByRole('button', { name: group });
+  if ((await toggle.getAttribute('aria-expanded')) === 'false') {
+    await toggle.click();
+  }
+  await navigation.getByRole('link', { name: link }).click();
+}
+
+test('login to reports through the complete maintenance workflow', async ({ page }) => {
+  const stamp = Date.now();
+  const clientName = `E2E Client ${stamp}`;
+  const registration = `PK-E${String(stamp).slice(-4)}`;
+  const workOrderTitle = `E2E Inspection ${stamp}`;
+  const taskTitle = `E2E Task ${stamp}`;
+
+  await page.goto('/login');
+  await page.getByLabel('Email').fill('admin@aeris.example');
+  await page.getByLabel('Password').fill('ChangeMe-12345');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible();
+
+  // Client and aircraft
+  await openNav(page, 'MANAGEMENT', 'Clients & Aircraft');
+  await page.getByRole('button', { name: 'Register client' }).click();
+  let dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Display name').fill(clientName);
+  await dialog.getByRole('button', { name: 'Register client' }).click();
+  await expect(page.getByText(clientName).first()).toBeVisible();
+
+  await page.getByRole('button', { name: 'Register aircraft' }).click();
+  dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Client').selectOption({ label: clientName });
+  await dialog.getByLabel('Registration').fill(registration);
+  await dialog.getByLabel('Manufacturer').fill('ATR');
+  await dialog.getByLabel('Model').fill('ATR 72-600');
+  await dialog.getByRole('button', { name: 'Register aircraft' }).click();
+  await page.getByRole('tab', { name: 'Aircraft' }).click();
+  await expect(page.getByText(registration)).toBeVisible();
+
+  // Work order with one task and a part requirement
+  await openNav(page, 'MAINTENANCE', 'Work Orders');
+  await page.getByRole('button', { name: 'New work order' }).click();
+  dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Client').selectOption({ label: clientName });
+  await dialog.getByLabel('Aircraft').selectOption({ label: `${registration} · ATR 72-600` });
+  await dialog.getByLabel('Title').fill(workOrderTitle);
+  await dialog.getByRole('button', { name: 'Create work order' }).click();
+
+  await page.getByText(workOrderTitle).first().click();
+  await page.getByRole('button', { name: 'Open work order' }).click();
+  await page.getByRole('button', { name: 'Add task' }).click();
+  dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Task title').fill(taskTitle);
+  await dialog.getByLabel('Duration (minutes)').fill('60');  await dialog
+    .getByLabel('Qualification slots (name:count, comma separated)')
+    .fill('General:1');
+  await dialog.getByRole('button', { name: 'Add part requirement' }).click();
+  const partSelect = dialog.getByLabel('Part 1', { exact: true });
+  const partValue = await partSelect
+    .locator('option')
+    .filter({ hasText: 'P-118' })
+    .getAttribute('value');
+  await partSelect.selectOption(partValue);
+  await dialog.getByLabel('Task title').fill(taskTitle);
+  await expect(dialog.getByLabel('Task title')).toHaveValue(taskTitle);
+  await dialog.getByRole('button', { name: 'Add task' }).click();
+  await expect(page.getByText(taskTitle)).toBeVisible();
+
+  // Schedule proposal and approval
+  await openNav(page, 'MAINTENANCE', 'Scheduling');
+  await page.getByRole('button', { name: 'Generate proposal' }).click();
+  dialog = page.getByRole('dialog');
+  await dialog.getByRole('checkbox', { name: new RegExp(workOrderTitle) }).check();
+  await dialog.getByRole('button', { name: 'Generate proposal' }).click();
+  await expect(page.getByRole('button', { name: 'Approve' }).first()).toBeVisible({
+    timeout: 45_000,
+  });
+  await page.getByRole('button', { name: 'Approve' }).first().click();
+
+  await page.getByRole('tab', { name: 'Calendar' }).click();
+  await expect(page.getByText('Schedule calendar')).toBeVisible();
+  await expect(page.locator('.calendar-day')).toHaveCount(7);
+  await page.getByRole('button', { name: '3 days' }).click();
+  await expect(page.locator('.calendar-day')).toHaveCount(3);
+  await page.getByRole('button', { name: '30 days' }).click();
+  await expect(page.locator('.month-cell')).toHaveCount(30);
+
+  await page.getByRole('tab', { name: 'Approved' }).click();
+  await expect(page.getByText('Request repair').first()).toBeVisible();
+
+  // Complete the task and work order
+  await openNav(page, 'MAINTENANCE', 'Work Orders');
+  await page.getByText(workOrderTitle).first().click();
+  await page.getByRole('button', { name: 'Start work' }).click();
+  await page.getByText(taskTitle).first().click();
+  await page.getByRole('button', { name: 'Start work' }).click();
+  await page.getByRole('button', { name: 'Complete task' }).click();
+  await page.getByRole('button', { name: 'Back to tasks' }).click();
+  await page.getByRole('button', { name: 'Complete work order' }).click();
+
+  // Issue the reserved part
+  await openNav(page, 'MANAGEMENT', 'Inventory');
+  await page.getByRole('tab', { name: 'Demand & Reservations' }).click();
+  const demandRow = page.getByRole('row').filter({ hasText: 'P-118' });
+  await demandRow.getByRole('button', { name: 'Issue' }).click();
+  dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Issue parts' }).click();
+
+  // Invoice and payment
+  await openNav(page, 'FINANCE & INSIGHTS', 'Finance');
+  await page.getByRole('button', { name: 'New invoice' }).click();
+  dialog = page.getByRole('dialog');
+  const orderSelect = dialog.getByLabel('Completed work order');
+  const orderValue = await orderSelect
+    .locator('option')
+    .filter({ hasText: workOrderTitle })
+    .getAttribute('value');
+  await orderSelect.selectOption(orderValue);
+  await expect(dialog.getByLabel('Line 1 description')).toHaveValue(
+    'Hydraulic Filter (P-118)',
+  );
+  await dialog.getByLabel('Line 1 description').fill('E2E inspection labor');
+  await dialog.getByLabel('Line 1 rate').fill('5000');
+  await dialog.getByRole('button', { name: 'Save draft' }).click();
+
+  const invoiceRow = page
+    .getByRole('row')
+    .filter({ hasText: clientName })
+    .filter({ hasText: 'INV-' });
+  await invoiceRow.getByRole('button', { name: 'Issue' }).click();
+  await expect(invoiceRow.getByText('Unpaid')).toBeVisible();
+  await invoiceRow.getByRole('button', { name: 'Payment' }).click();
+  dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Record payment' }).click();
+  await expect(invoiceRow.getByText('Paid')).toBeVisible();
+
+  const downloadPromise = page.waitForEvent('download');
+  await invoiceRow.getByRole('link', { name: 'PDF' }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toContain('INV-');
+
+  await invoiceRow.getByRole('link', { name: /INV-/ }).click();
+  await page.waitForURL(/\/finance\/invoices\/[a-f0-9]{24}$/);
+  await expect(page.getByRole('heading', { name: /INV-/ })).toBeVisible();
+  await expect(page.getByText('E2E inspection labor')).toBeVisible();
+  await expect(page.getByText('Payment history')).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('E2E inspection labor')).toBeVisible();
+
+  // Reports reflect the invoice and client
+  await openNav(page, 'FINANCE & INSIGHTS', 'Reports');
+  await expect(page.getByText(clientName).first()).toBeVisible();
+  await expect(page.getByText('PKR 5,000').first()).toBeVisible();
+  const reportInvoice = page
+    .getByRole('row')
+    .filter({ hasText: clientName })
+    .filter({ hasText: 'INV-' });
+  await expect(reportInvoice.getByRole('link', { name: 'PDF' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Inventory' }).click();
+  await expect(page.getByText('Historical stock at period end')).toBeVisible();
+  await expect(page.getByText('On hand then')).toBeVisible();
+
+  // Archive the demo client after the cash workflow is complete
+  await openNav(page, 'MANAGEMENT', 'Clients & Aircraft');
+  const clientRow = page.getByRole('row').filter({ hasText: clientName });
+  await clientRow.getByRole('button', { name: 'Archive' }).click();
+  const archiveDialog = page.getByRole('dialog');
+  await expect(archiveDialog.getByRole('heading', { name: 'Archive client' })).toBeVisible();
+  await archiveDialog.getByRole('button', { name: 'Archive' }).click();
+  await expect(page.getByRole('row').filter({ hasText: clientName })).toHaveCount(0);
+});
+
+test('creates a manual technician assignment proposal from Resources', async ({ page }) => {  await page.goto('/login');
+  await page.getByLabel('Email').fill('admin@aeris.example');
+  await page.getByLabel('Password').fill('ChangeMe-12345');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible();
+
+  await openNav(page, 'MANAGEMENT', 'Resources');
+  await page.getByRole('link', { name: 'Ayesha Khan' }).first().click();
+  await expect(page).toHaveURL(/\/resources\/[a-f0-9]{24}$/);
+  await expect(page.getByRole('heading', { name: 'Ayesha Khan' })).toBeVisible();
+  await expect(page.getByText('Availability calendar')).toBeVisible();
+  await expect(page.getByText(/WO-1001/).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Assign to task' }).click();
+  await expect(page.getByRole('dialog').getByRole('heading', { name: 'Candidate preview' })).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).first().click();
+  await page.getByRole('button', { name: '← All resources' }).click();
+
+  const calendarRow = page.getByRole('row').filter({ hasText: 'Ayesha Khan' });
+  await calendarRow.getByRole('button', { name: 'Calendar' }).click();
+  const calendarDialog = page.getByRole('dialog');
+  await expect(calendarDialog.getByText(/T-03/)).toBeVisible();
+  await expect(calendarDialog.getByText(/WO-1001/)).toBeVisible();
+  await calendarDialog.getByRole('button', { name: 'Close' }).first().click();
+
+  await page.getByLabel('Window start').fill('2026-12-14T10:00');
+  await page.getByLabel('Window end').fill('2026-12-14T11:00');
+
+  const row = page.getByRole('row').filter({ hasText: 'Ayesha Khan' });
+  await expect(row.getByRole('button', { name: 'Preview' })).toBeVisible();
+  await row.getByRole('button', { name: 'Preview' }).click();
+
+  let dialog = page.getByRole('dialog');
+  const taskSelect = dialog.getByLabel('Pending task');
+  const taskValue = await taskSelect
+    .locator('option')
+    .filter({ hasText: 'T-02' })
+    .getAttribute('value');
+  await taskSelect.selectOption(taskValue);
+  await dialog.getByLabel('Activity category').selectOption({ label: 'Inspection · General' });
+  await dialog.getByRole('button', { name: 'Save proposal' }).click();
+
+  await expect(page.getByText(/Proposal saved for Ayesha Khan/)).toBeVisible();
+
+  await openNav(page, 'MAINTENANCE', 'Scheduling');
+  await expect(page.getByText('Manual')).toBeVisible();
+});
+
+test('technician sees and completes an assigned task', async ({ page }) => {
+  await page.goto('/login');
+  await page.getByLabel('Email').fill('tech@aeris.example');
+  await page.getByLabel('Password').fill('ChangeMe-12345');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+
+  await expect(page.getByRole('heading', { name: 'My tasks' })).toBeVisible();
+  await expect(page.getByText(/Final review/)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Start' }).click();
+  await expect(page.getByRole('button', { name: 'Complete' })).toBeVisible();
+  await page.getByRole('button', { name: 'Complete' }).click();
+  await expect(page.getByText('Completed', { exact: true })).toBeVisible();
+
+  await openNav(page, 'MANAGEMENT', 'Inventory');
+  await expect(page.getByRole('heading', { name: 'Inventory' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New part' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Receive' })).toHaveCount(0);
+});
+
+test('inventory/finance staff land in finance without maintenance routes', async ({ page }) => {
+  await page.goto('/login');
+  await page.getByLabel('Email').fill('finance@aeris.example');
+  await page.getByLabel('Password').fill('ChangeMe-12345');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Finance', exact: true })).toBeVisible();
+
+  const navigation = page.getByRole('navigation');
+  await expect(navigation.getByRole('link', { name: 'Finance' })).toBeVisible();
+  await expect(navigation.getByRole('link', { name: 'Dashboard' })).toHaveCount(0);
+  await expect(navigation.getByRole('link', { name: 'Scheduling' })).toHaveCount(0);
+  await expect(navigation.getByRole('link', { name: 'Administration' })).toHaveCount(0);
+
+  await page.goto('/scheduling');
+  await expect(page.getByText('Access denied')).toBeVisible();
+
+  await page.goto('/inventory');
+  await expect(page.getByRole('heading', { name: 'Inventory' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New part' })).toBeVisible();
+});
+
+test('work orders and tasks are record-addressable', async ({ page }) => {
+  await page.goto('/login');
+  await page.getByLabel('Email').fill('admin@aeris.example');
+  await page.getByLabel('Password').fill('ChangeMe-12345');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible();
+
+  await openNav(page, 'MAINTENANCE', 'Work Orders');
+  const workOrderStrip = page.locator('.flight-strip').filter({ hasText: 'WO-1001' });
+  await expect(workOrderStrip.locator('.strip-alert')).toContainText(/task (conflict|unchecked)/);
+  await page.locator('.flight-strip').first().click();
+  await page.waitForURL(/\/work-orders\/[a-f0-9]{24}$/);
+  const workOrderUrl = page.url();
+  await page.reload();
+  await expect(page.getByText('Maintenance tasks')).toBeVisible();
+
+  const task = page.locator('.task-row').first();
+  const taskHref = await task.getAttribute('href');
+  await task.click();
+  await page.waitForURL(new RegExp(`${taskHref}$`));
+  await page.reload();
+  await expect(page.getByText('Task information')).toBeVisible();
+
+  await page.goto(workOrderUrl);
+  await expect(page.getByText('Maintenance tasks')).toBeVisible();
+
+  await openNav(page, 'MANAGEMENT', 'Clients & Aircraft');
+  await page.getByRole('button', { name: 'Northstar Aviation' }).first().click();
+  await page.getByRole('button', { name: 'PK-ABC' }).first().click();
+  await page.getByRole('link', { name: 'View work order' }).first().click();
+  await page.waitForURL(/\/work-orders\/[a-f0-9]{24}$/);
+  await expect(page.getByText('Maintenance tasks')).toBeVisible();
+});
+
+test('scheduling capsules open task and conflict detail popups', async ({ page }) => {
+  await page.goto('/login');
+  await page.getByLabel('Email').fill('admin@aeris.example');
+  await page.getByLabel('Password').fill('ChangeMe-12345');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible();
+
+  await openNav(page, 'MAINTENANCE', 'Scheduling');
+  await page.getByRole('tab', { name: 'Calendar' }).click();
+
+  await page.locator('.capsule-task-button').first().click();
+  let dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('Scheduling state')).toBeVisible();
+  await expect(dialog.getByText('Ayesha Khan')).toBeVisible();
+  await expect(dialog.getByRole('link', { name: 'Open work order' })).toHaveAttribute(
+    'href',
+    /\/work-orders\/[a-f0-9]{24}$/,
+  );
+  await dialog.getByRole('button', { name: 'Close' }).last().click();
+
+  await page.getByRole('button', { name: /Electrical: 0 of 1 available/ }).first().click();
+  dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('T-04 · conflict details')).toBeVisible();
+  await expect(dialog.getByText('No feasible slot inside the requested window')).toBeVisible();
+  await expect(dialog.getByText(/booked by WO-1002/).first()).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close' }).last().click();
+
+  await page.getByRole('tab', { name: 'Conflicts' }).click();
+  await page.getByRole('button', { name: 'Conflict details' }).first().click();
+  await expect(page.getByRole('dialog').getByText('T-04 · conflict details')).toBeVisible();
+});
+
+test('staff accounts are record-addressable', async ({ page }) => {
+  await page.goto('/login');
+  await page.getByLabel('Email').fill('admin@aeris.example');
+  await page.getByLabel('Password').fill('ChangeMe-12345');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible();
+
+  await page.getByRole('link', { name: 'Administration' }).click();
+  await page.getByRole('link', { name: 'Ayesha Khan' }).click();
+  await page.waitForURL(/\/administration\/users\/[a-f0-9]{24}$/);
+  await expect(page.getByRole('heading', { name: 'Ayesha Khan' })).toBeVisible();
+  await expect(page.getByText('Staff overview')).toBeVisible();
+  await expect(page.getByRole('link', { name: /TEC-01/ })).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByText('Staff overview')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Edit account' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading', { name: 'Edit staff account' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByText('Staff overview')).toBeVisible();
+});
+
+test('administrator self-edit and disable controls are blocked', async ({ page }) => {
+  await page.goto('/login');
+  await page.getByLabel('Email').fill('admin@aeris.example');
+  await page.getByLabel('Password').fill('ChangeMe-12345');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible();
+
+  await page.getByRole('link', { name: 'Administration' }).click();
+  await expect(page.getByText('Current account')).toBeVisible();
+  await page.getByRole('link', { name: 'AERIS Administrator' }).click();
+  await page.waitForURL(/\/administration\/users\/[a-f0-9]{24}$/);
+
+  await expect(
+    page.getByText('This is your signed-in administrator account'),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Edit account' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Disable account' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Reset password' })).toBeVisible();
+
+  await page.reload();
+  await expect(
+    page.getByText('This is your signed-in administrator account'),
+  ).toBeVisible();
+});
+
+test('theme toggle switches modes and persists across reloads', async ({ page }) => {
+  await page.goto('/login');
+
+  await page.getByRole('button', { name: 'Switch to dark mode' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.getByRole('button', { name: 'Switch to light mode' })).toBeVisible();
+
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+
+  await page.getByRole('button', { name: 'Switch to light mode' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+});

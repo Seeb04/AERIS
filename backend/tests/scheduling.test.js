@@ -1,0 +1,391 @@
+import request from 'supertest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import { AuditLog, ActivityCategory } from '../src/modules/administration/model.js';
+import { Aircraft, Client } from '../src/modules/clients-aircraft/model.js';
+import { InventoryMovement } from '../src/modules/inventory/movement-model.js';
+import { Part } from '../src/modules/inventory/model.js';
+import { Counter, Task, WorkOrder } from '../src/modules/maintenance/model.js';
+import { Resource } from '../src/modules/resources/model.js';
+import { Schedule } from '../src/modules/scheduling/model.js';
+
+import { csrf, login, seedUser, startTestApp } from './support/test-app.js';
+
+const HORIZON = {
+  startAt: '2026-12-14T03:00:00Z',
+  endAt: '2026-12-14T13:00:00Z',
+};
+const WORKING_HOURS = [{ dayOfWeek: 0, startMinute: 8 * 60, endMinute: 18 * 60 }];
+
+let context;
+let agent;
+
+beforeAll(async () => {
+  context = await startTestApp();
+  await seedUser();
+  agent = request.agent(context.app);
+  const response = await login(agent);
+  expect(response.status).toBe(200);
+});
+
+afterAll(async () => {
+  await context.stop();
+});
+
+beforeEach(async () => {
+  await Promise.all([
+    Schedule.deleteMany({}),
+    Task.deleteMany({}),
+    WorkOrder.deleteMany({}),
+    Counter.deleteMany({}),
+    Client.deleteMany({}),
+    Aircraft.deleteMany({}),
+    Resource.deleteMany({}),
+    Part.deleteMany({}),
+    InventoryMovement.deleteMany({}),
+    AuditLog.deleteMany({}),
+  ]);
+});
+
+async function deliver(path, body, method = 'post') {
+  const header = await csrf(agent);
+  return agent[method](path).set('x-csrf-token', header).send(body);
+}
+
+async function seedScenario() {
+  const client = await Client.create({ type: 'organization', displayName: 'Northstar Aviation' });
+  const aircraft = await Aircraft.create({
+    registration: 'PK-ABC',
+    manufacturer: 'ATR',
+    model: 'ATR 72-600',
+    clientId: client.id,
+  });
+  const workOrder = await WorkOrder.create({
+    code: 'WO-0001',
+    clientId: client.id,
+    aircraftId: aircraft.id,
+    title: 'Routine inspection package',
+    status: 'open',
+  });
+
+  const [general, electrical, bay] = await Promise.all([
+    Resource.create({
+      type: 'technician',
+      code: 'TEC-01',
+      name: 'Bilal Ahmed',
+      qualifications: ['General'],
+      workingHours: WORKING_HOURS,
+    }),
+    Resource.create({
+      type: 'technician',
+      code: 'TEC-02',
+      name: 'Ayesha Khan',
+      qualifications: ['Electrical'],
+      workingHours: WORKING_HOURS,
+    }),
+    Resource.create({
+      type: 'bay',
+      code: 'BAY-01',
+      name: 'Bay 1',
+      workingHours: WORKING_HOURS,
+    }),
+  ]);
+
+  const part = await Part.create({
+    sku: 'P-205',
+    name: 'Seal Kit B',
+    onHandQty: 10,
+    reorderThreshold: 2,
+  });
+
+  const first = await Task.create({
+    code: 'T-01',
+    workOrderId: workOrder.id,
+    title: 'Initial assessment',
+    durationMinutes: 60,
+    status: 'pending',
+    windowStart: new Date(HORIZON.startAt),
+    windowEnd: new Date(HORIZON.endAt),
+    qualificationRequirements: [{ qualification: 'General', count: 1 }],
+  });
+
+  const second = await Task.create({
+    code: 'T-02',
+    workOrderId: workOrder.id,
+    title: 'Electrical inspection',
+    durationMinutes: 60,
+    status: 'pending',
+    windowStart: new Date(HORIZON.startAt),
+    windowEnd: new Date(HORIZON.endAt),
+    bayRequired: true,
+    prerequisites: [first._id],
+    qualificationRequirements: [{ qualification: 'Electrical', count: 1 }],
+    parts: [{ partId: part._id, requiredQty: 1 }],
+  });
+
+  return { client, aircraft, workOrder, general, electrical, bay, part, first, second };
+}
+
+async function propose(workOrderId) {
+  return deliver('/api/v1/schedules/proposals', {
+    workOrderIds: [workOrderId],
+    horizon: HORIZON,
+  });
+}
+
+describe('schedule proposals and approval', () => {
+  it('creates a proposal, rejects a stale version, and approves with revalidation', async () => {
+    const scenario = await seedScenario();
+
+    let response = await propose(scenario.workOrder.id);
+    expect(response.status).toBe(201);
+    expect(response.body.data.status).toBe('proposed');
+    expect(response.body.data.kind).toBe('initial');
+    expect(response.body.data.assignments).toHaveLength(2);
+    expect(response.body.data.metrics).toBeTruthy();
+
+    const scheduleId = response.body.data.id;
+
+    response = await deliver(`/api/v1/schedules/${scheduleId}/approve`, { version: 99 });
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe('STALE_SCHEDULE');
+
+    response = await deliver(`/api/v1/schedules/${scheduleId}/approve`, { version: 1 });
+    expect(response.status).toBe(200);
+    expect(response.body.data.status).toBe('approved');
+    expect(response.body.data.assignments.every((item) => item.status === 'approved')).toBe(true);
+
+    const tasks = await Task.find({ workOrderId: scenario.workOrder.id });
+    expect(tasks.every((task) => task.status === 'scheduled')).toBe(true);
+
+    const part = await Part.findById(scenario.part.id);
+    expect(part.reservedQty).toBe(1);
+
+    const workOrder = await WorkOrder.findById(scenario.workOrder.id);
+    expect(workOrder.status).toBe('scheduled');
+
+    response = await deliver(`/api/v1/schedules/${scheduleId}/approve`, { version: 1 });
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe('INVALID_SCHEDULE_STATE');
+
+    const audits = await AuditLog.find({
+      action: { $in: ['schedule.propose', 'schedule.approve'] },
+    });
+    expect(audits).toHaveLength(2);
+  });
+
+  it('blocks approval when stock disappears after the proposal', async () => {
+    const scenario = await seedScenario();
+    const response = await propose(scenario.workOrder.id);
+    const scheduleId = response.body.data.id;
+
+    await Part.updateOne({ _id: scenario.part.id }, { $set: { onHandQty: 0 } });
+
+    const approval = await deliver(`/api/v1/schedules/${scheduleId}/approve`, { version: 1 });
+    expect(approval.status).toBe(409);
+    expect(approval.body.error.code).toBe('REVALIDATION_FAILED');
+    expect(approval.body.error.details.length).toBeGreaterThan(0);
+
+    const schedule = await Schedule.findById(scheduleId);
+    expect(schedule.status).toBe('proposed');
+    const tasks = await Task.find({ workOrderId: scenario.workOrder.id });
+    expect(tasks.every((task) => task.status === 'pending')).toBe(true);
+  });
+
+  it('rejects a proposal without approving it', async () => {
+    const scenario = await seedScenario();
+    const response = await propose(scenario.workOrder.id);
+    const scheduleId = response.body.data.id;
+
+    const rejected = await deliver(`/api/v1/schedules/${scheduleId}/reject`, {});
+    expect(rejected.status).toBe(200);
+    expect(rejected.body.data.status).toBe('rejected');
+
+    const approval = await deliver(`/api/v1/schedules/${scheduleId}/approve`, { version: 1 });
+    expect(approval.status).toBe(409);
+  });
+
+  it('lists and returns proposals', async () => {
+    const scenario = await seedScenario();
+    const created = await propose(scenario.workOrder.id);
+    const scheduleId = created.body.data.id;
+
+    const list = await agent.get('/api/v1/schedules?status=proposed');
+    expect(list.status).toBe(200);
+    expect(list.body.data).toHaveLength(1);
+
+    const detail = await agent.get(`/api/v1/schedules/${scheduleId}`);
+    expect(detail.status).toBe(200);
+    expect(detail.body.data.assignments[0].taskId.code).toMatch(/^T-0/);
+  });
+});
+
+describe('A* conflict repair', () => {
+  it('creates a repair proposal and approves it, superseding the base schedule', async () => {
+    const scenario = await seedScenario();
+    const proposal = await propose(scenario.workOrder.id);
+    const baseId = proposal.body.data.id;
+    const approval = await deliver(`/api/v1/schedules/${baseId}/approve`, { version: 1 });
+    expect(approval.status).toBe(200);
+
+    await Resource.updateOne(
+      { _id: scenario.electrical.id },
+      {
+        $set: {
+          unavailability: [
+            { startAt: new Date('2026-12-14T04:00:00Z'), endAt: new Date('2026-12-14T05:00:00Z') },
+          ],
+        },
+      },
+    );
+
+    const repair = await deliver(`/api/v1/schedules/${baseId}/repair-proposals`, {
+      affectedTaskIds: [scenario.second.id],
+      horizon: HORIZON,
+    });
+    expect(repair.status).toBe(201);
+    expect(repair.body.data.kind).toBe('repair');
+    expect(repair.body.data.status).toBe('proposed');
+    expect(repair.body.data.changes.length).toBeGreaterThan(0);
+    expect(repair.body.data.changes[0].taskId).toBeDefined();
+
+    const movedTask = repair.body.data.assignments.find(
+      (item) => String(item.taskId.id ?? item.taskId) === String(scenario.second.id),
+    );
+    expect(new Date(movedTask.startAt).getTime()).toBeGreaterThanOrEqual(
+      new Date('2026-12-14T05:00:00Z').getTime(),
+    );
+
+    const repairId = repair.body.data.id;
+    const repaired = await deliver(`/api/v1/schedules/${repairId}/approve`, { version: 1 });
+    expect(repaired.status).toBe(200);
+    expect(repaired.body.data.status).toBe('approved');
+
+    const base = await Schedule.findById(baseId);
+    expect(base.status).toBe('superseded');
+
+    const part = await Part.findById(scenario.part.id);
+    expect(part.reservedQty).toBe(1);
+  });
+
+  it('reports repair_not_found when no feasible move exists', async () => {
+    const scenario = await seedScenario();
+    const proposal = await propose(scenario.workOrder.id);
+    const baseId = proposal.body.data.id;
+    await deliver(`/api/v1/schedules/${baseId}/approve`, { version: 1 });
+
+    await Resource.updateOne(
+      { _id: scenario.electrical.id },
+      {
+        $set: {
+          unavailability: [
+            { startAt: new Date(HORIZON.startAt), endAt: new Date(HORIZON.endAt) },
+          ],
+        },
+      },
+    );
+
+    const repair = await deliver(`/api/v1/schedules/${baseId}/repair-proposals`, {
+      affectedTaskIds: [scenario.second.id],
+      horizon: HORIZON,
+    });
+    expect(repair.status).toBe(409);
+    expect(repair.body.error.code).toBe('REPAIR_NOT_FOUND');
+  });
+});
+
+describe('scheduling permissions', () => {
+  it('denies a technician the ability to propose schedules', async () => {
+    await seedUser({ name: 'Tech User', email: 'tech@aeris.test', role: 'technician' });
+    const technician = request.agent(context.app);
+    await login(technician, { email: 'tech@aeris.test' });
+
+    const header = await csrf(technician);
+    const response = await technician
+      .post('/api/v1/schedules/proposals')
+      .set('x-csrf-token', header)
+      .send({ horizon: HORIZON });
+
+    expect(response.status).toBe(403);
+  });
+});
+
+describe('manual technician assignment', () => {
+  it('persists a validated proposed assignment and rejects invalid ones', async () => {
+    const scenario = await seedScenario();
+    const category = await ActivityCategory.create({
+      name: 'Inspection',
+      qualification: 'General',
+    });
+    const structures = await Resource.create({
+      type: 'technician',
+      code: 'TEC-03',
+      name: 'Structures Only',
+      qualifications: ['Structures'],
+      workingHours: WORKING_HOURS,
+    });
+    const third = await Task.create({
+      code: 'T-03',
+      workOrderId: scenario.workOrder.id,
+      title: 'General follow-up',
+      durationMinutes: 60,
+      status: 'pending',
+      qualificationRequirements: [{ qualification: 'General', count: 1 }],
+    });
+
+    let response = await deliver('/api/v1/schedules/manual-proposals', {
+      taskId: scenario.first.id,
+      technicianId: scenario.general.id,
+      activityCategoryId: category.id,
+      startAt: '2026-12-14T06:00:00Z',
+      endAt: '2026-12-14T07:00:00Z',
+    });
+    expect(response.status).toBe(201);
+    expect(response.body.data.kind).toBe('manual');
+    expect(response.body.data.status).toBe('proposed');
+    expect(response.body.data.assignments).toHaveLength(1);
+    expect(response.body.data.metrics.manual).toBe(true);
+
+    const electricalCategory = await ActivityCategory.create({
+      name: 'Electrical work',
+      qualification: 'Electrical',
+    });
+    const neutralCategory = await ActivityCategory.create({ name: 'General tasks' });
+    response = await deliver('/api/v1/schedules/manual-proposals', {
+      taskId: scenario.second.id,
+      technicianId: scenario.general.id,
+      activityCategoryId: electricalCategory.id,
+      startAt: '2026-12-14T07:00:00Z',
+      endAt: '2026-12-14T08:00:00Z',
+    });
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('QUALIFICATION_MISMATCH');
+
+    response = await deliver('/api/v1/schedules/manual-proposals', {
+      taskId: scenario.second.id,
+      technicianId: structures.id,
+      activityCategoryId: neutralCategory.id,
+      startAt: '2026-12-14T07:00:00Z',
+      endAt: '2026-12-14T08:00:00Z',
+    });
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('TECHNICIAN_NOT_QUALIFIED');
+
+    response = await deliver('/api/v1/schedules/manual-proposals', {
+      taskId: scenario.second.id,
+      technicianId: scenario.general.id,
+      activityCategoryId: category.id,
+      startAt: '2026-12-14T06:00:00Z',
+      endAt: '2026-12-14T07:00:00Z',
+    });
+    response = await deliver('/api/v1/schedules/manual-proposals', {
+      taskId: third.id,
+      technicianId: scenario.general.id,
+      activityCategoryId: category.id,
+      startAt: '2026-12-14T06:00:00Z',
+      endAt: '2026-12-14T07:00:00Z',
+    });
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe('TECHNICIAN_CONFLICT');
+  });
+});

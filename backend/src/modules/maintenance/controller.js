@@ -1,0 +1,121 @@
+import { AppError } from '../../shared/errors/app-error.js';
+import * as service from './service.js';
+
+export async function listWorkOrders(request, response) {
+  const orders = await service.listWorkOrders(request.validatedQuery ?? {});
+  response.json({ data: orders, meta: { count: orders.length } });
+}
+
+export async function createWorkOrder(request, response) {
+  const order = await service.createWorkOrder(request.body, request.user, request);
+  response.status(201).json({ data: order.toJSON() });
+}
+
+export async function getWorkOrder(request, response) {
+  const order = await service.getWorkOrder(request.validatedParams.id);
+  response.json({ data: order.toJSON() });
+}
+
+export async function updateWorkOrder(request, response) {
+  const order = await service.updateWorkOrder(request.validatedParams.id, request.body);
+  response.json({ data: order.toJSON() });
+}
+
+export async function transitionWorkOrder(request, response) {
+  const order = await service.transitionWorkOrder(
+    request.validatedParams.id,
+    request.body.status,
+  );
+  response.json({ data: order.toJSON() });
+}
+
+export async function listTasks(request, response) {
+  const tasks = await service.listTasks(request.validatedParams.id);
+  response.json({
+    data: tasks.map((task) => task.toJSON()),
+    meta: { count: tasks.length },
+  });
+}
+
+export async function createTask(request, response) {
+  const task = await service.createTask(request.validatedParams.id, request.body);
+  response.status(201).json({ data: task.toJSON() });
+}
+
+export async function getTask(request, response) {
+  if (request.user.role === 'technician') {
+    const assigned = await service.isTaskAssignedToTechnician(
+      request.validatedParams.id,
+      request.user,
+    );
+    if (!assigned) {
+      throw new AppError('FORBIDDEN', 'This task is not assigned to you', 403);
+    }
+  }
+  const task = await service.getTask(request.validatedParams.id);
+  response.json({ data: task.toJSON() });
+}
+
+export async function updateTask(request, response) {
+  const task = await service.updateTask(request.validatedParams.id, request.body);
+  response.json({ data: task.toJSON() });
+}
+
+export async function transitionTask(request, response) {
+  const { status, progressPercent } = request.body;
+  if (request.user.role === 'technician') {
+    const assigned = await service.isTaskAssignedToTechnician(
+      request.validatedParams.id,
+      request.user,
+    );
+    if (!assigned) {
+      throw new AppError('FORBIDDEN', 'This task is not assigned to you', 403);
+    }
+    if (!['in_progress', 'completed'].includes(status)) {
+      throw new AppError(
+        'FORBIDDEN',
+        'A technician can only start or complete an assigned task',
+        403,
+      );
+    }
+  } else if (!['manager', 'admin'].includes(request.user.role)) {
+    throw new AppError('FORBIDDEN', 'You cannot update task status', 403);
+  }
+
+  const task = await service.transitionTask(
+    request.validatedParams.id,
+    status,
+    progressPercent,
+  );
+  response.json({ data: task.toJSON() });
+}
+
+export async function myTasks(request, response) {
+  const tasks = await service.listMyTasks(request.user);
+  response.json({ data: tasks, meta: { count: tasks.length } });
+}
+
+export async function setPrerequisites(request, response) {
+  const task = await service.setPrerequisites(
+    request.validatedParams.id,
+    request.body.prerequisites,
+  );
+  response.json({ data: task.toJSON() });
+}
+
+export async function listAllTasks(request, response) {
+  const tasks = await service.listAllTasks(request.validatedQuery ?? {});
+  response.json({ data: tasks.map((task) => task.toJSON()), meta: { count: tasks.length } });
+}
+
+export async function availability(request, response) {
+  const data = await service.workOrderAvailability(request.validatedParams.id);
+  response.json({ data });
+}
+
+export async function availabilityBatch(request, response) {
+  const data = await service.workOrdersAvailability(
+    request.validatedQuery.workOrderIds,
+  );
+  response.json({ data });
+}

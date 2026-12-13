@@ -1,0 +1,58 @@
+import { AppError } from '../../shared/errors/app-error.js';
+import { escapeRegex } from '../../shared/utils/regex.js';
+
+import { Part } from './model.js';
+
+export async function listParts({ search, condition, includeArchived } = {}) {
+  const filter = {};
+  if (!includeArchived) {
+    filter.isArchived = false;
+  }
+  if (search) {
+    const pattern = { $regex: escapeRegex(search), $options: 'i' };
+    filter.$or = [{ sku: pattern }, { name: pattern }, { storageLocation: pattern }];
+  }
+  if (condition === 'out') {
+    filter.onHandQty = { $lte: 0 };
+  } else if (condition === 'low') {
+    filter.$expr = {
+      $and: [{ $gt: ['$onHandQty', 0] }, { $lte: ['$onHandQty', '$reorderThreshold'] }],
+    };
+  } else if (condition === 'in') {
+    filter.$expr = { $gt: ['$onHandQty', '$reorderThreshold'] };
+  }
+  return Part.find(filter).sort({ name: 1 }).limit(200);
+}
+
+export async function createPart(input) {
+  try {
+    return await Part.create(input);
+  } catch (error) {
+    if (error?.code === 11000) {
+      throw new AppError('SKU_TAKEN', 'That part SKU is already recorded', 409);
+    }
+    throw error;
+  }
+}
+
+export async function getPart(id) {
+  const part = await Part.findById(id);
+  if (!part) {
+    throw new AppError('PART_NOT_FOUND', 'The requested part does not exist', 404);
+  }
+  return part;
+}
+
+export async function updatePart(id, input) {
+  const part = await getPart(id);
+  Object.assign(part, input);
+  await part.save();
+  return part;
+}
+
+export async function archivePart(id) {
+  const part = await getPart(id);
+  part.isArchived = true;
+  await part.save();
+  return part;
+}

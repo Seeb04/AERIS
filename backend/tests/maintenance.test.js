@@ -1,0 +1,438 @@
+import request from 'supertest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import { Aircraft, Client } from '../src/modules/clients-aircraft/model.js';
+import { Part } from '../src/modules/inventory/model.js';
+import { Counter, Task, WorkOrder } from '../src/modules/maintenance/model.js';
+import { Resource } from '../src/modules/resources/model.js';
+import { Schedule } from '../src/modules/scheduling/model.js';
+
+import { csrf, login, seedUser, startTestApp } from './support/test-app.js';
+
+let context;
+let agent;
+
+beforeAll(async () => {
+  context = await startTestApp();
+  await seedUser();
+  agent = request.agent(context.app);
+  const response = await login(agent);
+  expect(response.status).toBe(200);
+});
+
+afterAll(async () => {
+  await context.stop();
+});
+
+beforeEach(async () => {
+  await Promise.all([
+    WorkOrder.deleteMany({}),
+    Task.deleteMany({}),
+    Counter.deleteMany({}),
+    Client.deleteMany({}),
+    Aircraft.deleteMany({}),
+    Part.deleteMany({}),
+  ]);
+});
+
+async function post(path, body) {
+  const header = await csrf(agent);
+  return agent.post(path).set('x-csrf-token', header).send(body);
+}
+
+async function patch(path, body) {
+  const header = await csrf(agent);
+  return agent.patch(path).set('x-csrf-token', header).send(body);
+}
+
+async function seedAircraft({
+  clientName = 'Northstar Aviation',
+  registration = 'PK-ABC',
+} = {}) {
+  const client = await Client.create({ type: 'organization', displayName: clientName });
+  const aircraft = await Aircraft.create({
+    registration,
+    manufacturer: 'ATR',
+    model: 'ATR 72-600',
+    clientId: client.id,
+  });
+  return { client, aircraft };
+}
+
+async function createWorkOrder({ title = 'Routine inspection package', registration = 'PK-ABC' } = {}) {
+  const { client, aircraft } = await seedAircraft({ registration });
+  const response = await post('/api/v1/work-orders', {
+    clientId: client.id,
+    aircraftId: aircraft.id,
+    title,
+  });
+  expect(response.status).toBe(201);
+  return { workOrder: response.body.data, client, aircraft };
+}
+
+describe('work orders', () => {
+  it('creates humans-readable codes and lists them with task counts', async () => {
+    const { client, aircraft } = await seedAircraft();
+
+    let response = await post('/api/v1/work-orders', {
+      clientId: client.id,
+      aircraftId: aircraft.id,
+      title: 'Routine inspection package',
+      priority: 'high',
+    });
+    expect(response.status).toBe(201);
+    expect(response.body.data.code).toBe('WO-0001');
+    expect(response.body.data.status).toBe('draft');
+
+    const firstId = response.body.data.id;
+
+    response = await post(`/api/v1/work-orders/${firstId}/tasks`, {
+      title: 'Initial assessment',
+      durationMinutes: 60,
+    });
+    expect(response.status).toBe(201);
+
+    const second = await post('/api/v1/work-orders', {
+      clientId: client.id,
+      aircraftId: aircraft.id,
+      title: 'Electrical systems check',
+    });
+    expect(second.body.data.code).toBe('WO-0002');
+
+    const list = await agent.get('/api/v1/work-orders?search=routine');
+    expect(list.status).toBe(200);
+    expect(list.body.data).toHaveLength(1);
+    expect(list.body.data[0].taskCount).toBe(1);
+    expect(list.body.data[0].clientId.displayName).toBe('Northstar Aviation');
+  });
+
+  it('rejects an aircraft that does not belong to the selected client', async () => {
+    const { aircraft } = await seedAircraft();
+    const other = await Client.create({ type: 'organization', displayName: 'Indus Charter' });
+
+    const response = await post('/api/v1/work-orders', {
+      clientId: other.id,
+      aircraftId: aircraft.id,
+      title: 'Mismatched job',
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('CLIENT_AIRCRAFT_MISMATCH');
+  });
+
+  it('rejects an invalid work order payload', async () => {
+    const response = await post('/api/v1/work-orders', { title: 'x' });
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+  });
+});
+
+describe('tasks and prerequisites', () => {
+  it('creates sequential task codes with requirements', async () => {
+    const { workOrder } = await createWorkOrder();
+    const part = await Part.create({ sku: 'P-205', name: 'Seal Kit B' });
+
+    let response = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Initial assessment',
+      durationMinutes: 60,
+    });
+    expect(response.status).toBe(201);
+    expect(response.body.data.code).toBe('T-01');
+
+    response = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Electrical inspection',
+      durationMinutes: 120,
+      bayRequired: true,
+      qualificationRequirements: [
+        { qualification: 'Electrical', count: 1 },
+        { qualification: 'General', count: 1 },
+      ],
+      parts: [{ partId: part.id, requiredQty: 3 }],
+    });
+    expect(response.status).toBe(201);
+    expect(response.body.data.code).toBe('T-02');
+    expect(response.body.data.parts[0].partId.sku).toBe('P-205');
+
+    const tasks = await agent.get(`/api/v1/work-orders/${workOrder.id}/tasks`);
+    expect(tasks.body.data).toHaveLength(2);
+  });
+
+  it('rejects self, cross-work-order, and cyclic prerequisites', async () => {
+    const { workOrder } = await createWorkOrder();
+    const first = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'First task',
+      durationMinutes: 60,
+    });
+    const second = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Second task',
+      durationMinutes: 60,
+    });
+
+    let response = await post(`/api/v1/tasks/${first.body.data.id}/prerequisites`, {
+      prerequisites: [first.body.data.id],
+    });
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('PREREQUISITE_SELF');
+
+    response = await post(`/api/v1/tasks/${first.body.data.id}/prerequisites`, {
+      prerequisites: [second.body.data.id],
+    });
+    expect(response.status).toBe(200);
+
+    response = await post(`/api/v1/tasks/${second.body.data.id}/prerequisites`, {
+      prerequisites: [first.body.data.id],
+    });
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('PREREQUISITE_CYCLE');
+
+    const other = await createWorkOrder({ title: 'Another job', registration: 'PK-DEF' });
+    const foreign = await post(`/api/v1/work-orders/${other.workOrder.id}/tasks`, {
+      title: 'Foreign task',
+      durationMinutes: 30,
+    });
+
+    response = await post(`/api/v1/tasks/${first.body.data.id}/prerequisites`, {
+      prerequisites: [foreign.body.data.id],
+    });
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('INVALID_PREREQUISITE');
+  });
+});
+
+describe('status transitions', () => {
+  it('walks a work order and its tasks through the approved lifecycle', async () => {
+    const { workOrder } = await createWorkOrder();
+    const task = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Only task',
+      durationMinutes: 60,
+    });
+    const taskId = task.body.data.id;
+
+    let response = await post(`/api/v1/work-orders/${workOrder.id}/status`, { status: 'open' });
+    expect(response.body.data.status).toBe('open');
+
+    response = await post(`/api/v1/work-orders/${workOrder.id}/status`, { status: 'completed' });
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('INVALID_TRANSITION');
+
+    response = await post(`/api/v1/work-orders/${workOrder.id}/status`, {
+      status: 'scheduled',
+    });
+    expect(response.body.data.status).toBe('scheduled');
+
+    response = await post(`/api/v1/tasks/${taskId}/status`, { status: 'scheduled' });
+    expect(response.body.data.status).toBe('scheduled');
+
+    response = await post(`/api/v1/tasks/${taskId}/status`, { status: 'in_progress' });
+    expect(response.body.data.progressPercent).toBe(1);
+
+    response = await post(`/api/v1/tasks/${taskId}/status`, { status: 'completed' });
+    expect(response.body.data.progressPercent).toBe(100);
+
+    response = await post(`/api/v1/work-orders/${workOrder.id}/status`, {
+      status: 'in_progress',
+    });
+    expect(response.body.data.status).toBe('in_progress');
+
+    response = await post(`/api/v1/work-orders/${workOrder.id}/status`, {
+      status: 'completed',
+    });
+    expect(response.status).toBe(200);
+    expect(response.body.data.status).toBe('completed');
+  });
+
+  it('refuses to complete a work order while tasks are open', async () => {
+    const { workOrder } = await createWorkOrder();
+    await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Still open',
+      durationMinutes: 60,
+    });
+
+    await post(`/api/v1/work-orders/${workOrder.id}/status`, { status: 'open' });
+    await post(`/api/v1/work-orders/${workOrder.id}/status`, { status: 'scheduled' });
+    const response = await post(`/api/v1/work-orders/${workOrder.id}/status`, {
+      status: 'completed',
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('WORK_ORDER_TASKS_OPEN');
+  });
+
+  it('blocks edits on a completed task', async () => {
+    const { workOrder } = await createWorkOrder();
+    const task = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Finish me',
+      durationMinutes: 30,
+    });
+    const taskId = task.body.data.id;
+
+    await post(`/api/v1/tasks/${taskId}/status`, { status: 'in_progress' });
+    await post(`/api/v1/tasks/${taskId}/status`, { status: 'completed' });
+
+    const response = await patch(`/api/v1/tasks/${taskId}`, { title: 'Renamed' });
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('TASK_CLOSED');
+  });
+
+  it('rejects a zero-duration task', async () => {
+    const { workOrder } = await createWorkOrder();
+    const response = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Impossible duration',
+      durationMinutes: 0,
+    });
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+  });
+});
+
+describe('maintenance permissions', () => {
+  it('lets a technician read work orders but not create them', async () => {
+    await seedUser({ name: 'Tech User', email: 'tech@aeris.test', role: 'technician' });
+    const technician = request.agent(context.app);
+    const loggedIn = await login(technician, { email: 'tech@aeris.test' });
+    expect(loggedIn.status).toBe(200);
+
+    const read = await technician.get('/api/v1/work-orders');
+    expect(read.status).toBe(200);
+
+    const header = await csrf(technician);
+    const write = await technician
+      .post('/api/v1/work-orders')
+      .set('x-csrf-token', header)
+      .send({ clientId: '000000000000000000000000', aircraftId: '000000000000000000000001', title: 'Blocked' });
+    expect(write.status).toBe(403);
+  });
+});
+
+describe('technician task access', () => {
+  it('lets a linked technician see and progress only their own assigned tasks', async () => {
+    const { workOrder } = await createWorkOrder({ title: 'Technician job' });
+    const technician = await Resource.create({
+      type: 'technician',
+      code: 'TEC-77',
+      name: 'Site Technician',
+      qualifications: ['General'],
+      workingHours: [{ dayOfWeek: 0, startMinute: 480, endMinute: 1080 }],
+    });
+
+    const assigned = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Assigned task',
+      durationMinutes: 60,
+    });
+    const other = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Other task',
+      durationMinutes: 60,
+    });
+    await Schedule.create({
+      kind: 'initial',
+      status: 'approved',
+      assignments: [
+        {
+          taskId: assigned.body.data.id,
+          startAt: new Date('2026-12-14T03:00:00Z'),
+          endAt: new Date('2026-12-14T04:00:00Z'),
+          technicianIds: [technician.id],
+          bayId: null,
+          status: 'approved',
+        },
+      ],
+    });
+
+    await seedUser({
+      name: 'Site Technician',
+      email: 'tech-site@aeris.test',
+      role: 'technician',
+      technicianId: technician.id,
+    });
+    const technicianAgent = request.agent(context.app);
+    await login(technicianAgent, { email: 'tech-site@aeris.test' });
+
+    const mine = await technicianAgent.get('/api/v1/tasks/mine');
+    expect(mine.status).toBe(200);
+    expect(mine.body.data).toHaveLength(1);
+    expect(mine.body.data[0].code).toBe('T-01');
+    expect(mine.body.data[0].assignment).toBeTruthy();
+
+    let response = await technicianAgent.get(`/api/v1/tasks/${assigned.body.data.id}`);
+    expect(response.status).toBe(200);
+
+    response = await technicianAgent.get(`/api/v1/tasks/${other.body.data.id}`);
+    expect(response.status).toBe(403);
+
+    response = await technicianAgent.get(`/api/v1/tasks/${other.body.data.id}`);
+    expect(response.status).toBe(403);
+
+    const header = await csrf(technicianAgent);
+    response = await technicianAgent
+      .post(`/api/v1/tasks/${assigned.body.data.id}/status`)
+      .set('x-csrf-token', header)
+      .send({ status: 'in_progress' });
+    expect(response.status).toBe(200);
+    expect(response.body.data.status).toBe('in_progress');
+
+    const cancelHeader = await csrf(technicianAgent);
+    response = await technicianAgent
+      .post(`/api/v1/tasks/${assigned.body.data.id}/status`)
+      .set('x-csrf-token', cancelHeader)
+      .send({ status: 'cancelled' });
+    expect(response.status).toBe(403);
+  });
+});
+
+describe('work order availability indicators', () => {
+  it('reports conflicting staffing requirements for a requested window', async () => {
+    const { workOrder } = await createWorkOrder({ title: 'Availability job' });
+    const task = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Avionics task',
+      durationMinutes: 60,
+      windowStart: '2026-12-14T03:00:00Z',
+      windowEnd: '2026-12-14T05:00:00Z',
+      qualificationRequirements: [{ qualification: 'Avionics', count: 1 }],
+    });
+    expect(task.status).toBe(201);
+
+    const response = await agent.get(`/api/v1/work-orders/${workOrder.id}/availability`);
+    expect(response.status).toBe(200);
+    const row = response.body.data.tasks.find(
+      (item) => String(item.taskId) === String(task.body.data.id),
+    );
+    expect(row.status).toBe('conflict');
+    expect(row.reasons[0]).toContain('Avionics');
+  });
+
+  it('returns batched counts for the work-order list', async () => {
+    const first = await createWorkOrder({ title: 'Batch conflicting job' });
+    const second = await createWorkOrder({
+      title: 'Batch unchecked job',
+      registration: 'PK-DEF',
+    });
+    const conflicting = await post(`/api/v1/work-orders/${first.workOrder.id}/tasks`, {
+      title: 'Avionics task',
+      durationMinutes: 60,
+      windowStart: '2026-12-14T03:00:00Z',
+      windowEnd: '2026-12-14T05:00:00Z',
+      qualificationRequirements: [{ qualification: 'Avionics', count: 1 }],
+    });
+    expect(conflicting.status).toBe(201);
+    const unchecked = await post(`/api/v1/work-orders/${second.workOrder.id}/tasks`, {
+      title: 'No window task',
+      durationMinutes: 60,
+    });
+    expect(unchecked.status).toBe(201);
+
+    const response = await agent
+      .get('/api/v1/work-orders/availability')
+      .query({ workOrderIds: `${first.workOrder.id},${second.workOrder.id}` });
+
+    expect(response.status).toBe(200);
+    expect(response.body.data).toHaveLength(2);
+    const firstRow = response.body.data.find(
+      (row) => String(row.workOrderId) === String(first.workOrder.id),
+    );
+    expect(firstRow).toMatchObject({ conflictCount: 1, uncheckedCount: 0 });
+    const secondRow = response.body.data.find(
+      (row) => String(row.workOrderId) === String(second.workOrder.id),
+    );
+    expect(secondRow).toMatchObject({ conflictCount: 0, uncheckedCount: 1 });
+  });
+});

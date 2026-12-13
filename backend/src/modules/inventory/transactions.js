@@ -1,0 +1,354 @@
+import { AppError } from '../../shared/errors/app-error.js';
+import { withTransaction } from '../../shared/db/transaction.js';
+import { recordAudit } from '../administration/audit.js';
+import { Task } from '../maintenance/model.js';
+
+import { InventoryMovement } from './movement-model.js';
+import { Part } from './model.js';
+
+function requirementFor(task, partId) {
+  return task.parts.find((item) => String(item.partId) === String(partId));
+}
+
+export async function receiveParts(partId, { quantity, unitCostMinor, note }, actor, request) {
+  return withTransaction(async (session) => {
+    const part = await Part.findById(partId).session(session);
+    if (!part) {
+      throw new AppError('PART_NOT_FOUND', 'The requested part does not exist', 404);
+    }
+
+    part.onHandQty += quantity;
+    if (unitCostMinor !== undefined) {
+      part.purchaseCostMinor = unitCostMinor;
+    }
+    await part.save({ session });
+
+    const [movement] = await InventoryMovement.create(
+      [
+        {
+          type: 'receipt',
+          partId: part.id,
+          quantity,
+          unitCostMinor: unitCostMinor ?? null,
+          balanceAfter: part.onHandQty,
+          reservedAfter: part.reservedQty,
+          note: note ?? null,
+          actorUserId: actor?.id ?? null,
+        },
+      ],
+      { session },
+    );
+
+    await recordAudit({
+      actor,
+      action: 'inventory.receipt',
+      entityType: 'part',
+      entityId: part.id,
+      metadata: { quantity, balanceAfter: part.onHandQty },
+      request,
+      session,
+    });
+
+    return { part, movement };
+  });
+}
+
+export async function issueParts(input, actor, request, options = {}) {
+  return withTransaction(async (session) => {
+    const task = await Task.findOne({
+      _id: input.taskId,
+      workOrderId: input.workOrderId,
+    }).session(session);
+    if (!task) {
+      throw new AppError('TASK_NOT_FOUND', 'The requested task does not exist', 404);
+    }
+
+    const requirement = requirementFor(task, input.partId);
+    if (!requirement) {
+      throw new AppError(
+        'TASK_PART_NOT_REQUIRED',
+        'This part is not required by the selected task',
+        400,
+      );
+    }
+
+    const part = await Part.findById(input.partId).session(session);
+    if (!part) {
+      throw new AppError('PART_NOT_FOUND', 'The requested part does not exist', 404);
+    }
+    if (part.onHandQty < input.quantity) {
+      throw new AppError(
+        'INSUFFICIENT_STOCK',
+        `Only ${part.onHandQty} unit(s) are on hand`,
+        409,
+      );
+    }
+
+    const released = Math.min(
+      input.quantity,
+      requirement.reservedQty,
+      part.reservedQty,
+    );
+
+    part.onHandQty -= input.quantity;
+    part.reservedQty -= released;
+    await part.save({ session });
+
+    if (typeof options.afterStockUpdate === 'function') {
+      await options.afterStockUpdate({ session, part });
+    }
+
+    requirement.issuedQty += input.quantity;
+    requirement.reservedQty -= released;
+    await task.save({ session });
+
+    const [movement] = await InventoryMovement.create(
+      [
+        {
+          type: 'issue',
+          partId: part.id,
+          quantity: input.quantity,
+          workOrderId: input.workOrderId,
+          taskId: input.taskId,
+          balanceAfter: part.onHandQty,
+          reservedAfter: part.reservedQty,
+          note: input.note ?? null,
+          actorUserId: actor?.id ?? null,
+        },
+      ],
+      { session },
+    );
+
+    await recordAudit({
+      actor,
+      action: 'inventory.issue',
+      entityType: 'part',
+      entityId: part.id,
+      metadata: {
+        quantity: input.quantity,
+        taskId: input.taskId,
+        workOrderId: input.workOrderId,
+        balanceAfter: part.onHandQty,
+      },
+      request,
+      session,
+    });
+
+    return { part, task, movement };
+  });
+}
+
+export async function reserveWithinSession(input, session) {
+  const { actor, request } = input;
+    const task = await Task.findOne({
+      _id: input.taskId,
+      workOrderId: input.workOrderId,
+    }).session(session);
+    if (!task) {
+      throw new AppError('TASK_NOT_FOUND', 'The requested task does not exist', 404);
+    }
+
+    const requirement = requirementFor(task, input.partId);
+    if (!requirement) {
+      throw new AppError(
+        'TASK_PART_NOT_REQUIRED',
+        'This part is not required by the selected task',
+        400,
+      );
+    }
+
+    const remaining =
+      requirement.requiredQty - requirement.reservedQty - requirement.issuedQty;
+    if (input.quantity > remaining) {
+      throw new AppError(
+        'RESERVATION_EXCEEDS_REQUIREMENT',
+        `Only ${Math.max(remaining, 0)} unit(s) still need reservation`,
+        400,
+      );
+    }
+
+    const part = await Part.findById(input.partId).session(session);
+    if (!part) {
+      throw new AppError('PART_NOT_FOUND', 'The requested part does not exist', 404);
+    }
+    const available = part.onHandQty - part.reservedQty;
+    if (input.quantity > available) {
+      throw new AppError(
+        'INSUFFICIENT_AVAILABLE',
+        `Only ${Math.max(available, 0)} unit(s) are available to reserve`,
+        409,
+      );
+    }
+
+    part.reservedQty += input.quantity;
+    await part.save({ session });
+
+    requirement.reservedQty += input.quantity;
+    await task.save({ session });
+
+    const [movement] = await InventoryMovement.create(
+      [
+        {
+          type: 'reservation',
+          partId: part.id,
+          quantity: input.quantity,
+          workOrderId: input.workOrderId,
+          taskId: input.taskId,
+          balanceAfter: part.onHandQty,
+          reservedAfter: part.reservedQty,
+          note: input.note ?? null,
+          actorUserId: actor?.id ?? null,
+        },
+      ],
+      { session },
+    );
+
+    await recordAudit({
+      actor,
+      action: 'inventory.reservation',
+      entityType: 'part',
+      entityId: part.id,
+      metadata: {
+        quantity: input.quantity,
+        taskId: input.taskId,
+        workOrderId: input.workOrderId,
+      },
+      request,
+      session,
+    });
+
+    return { part, task, movement };
+}
+
+export async function reserveParts(input, actor, request) {
+  return withTransaction((session) =>
+    reserveWithinSession({ ...input, actor, request }, session),
+  );
+}
+
+export async function releaseWithinSession(input, session) {
+  const { actor, request } = input;
+    const task = await Task.findOne({
+      _id: input.taskId,
+      workOrderId: input.workOrderId,
+    }).session(session);
+    if (!task) {
+      throw new AppError('TASK_NOT_FOUND', 'The requested task does not exist', 404);
+    }
+
+    const requirement = requirementFor(task, input.partId);
+    if (!requirement || requirement.reservedQty <= 0) {
+      throw new AppError('NO_RESERVATION', 'This task has no reservation for that part', 400);
+    }
+
+    const quantity = input.quantity ?? requirement.reservedQty;
+    if (quantity > requirement.reservedQty) {
+      throw new AppError(
+        'RELEASE_EXCEEDS_RESERVATION',
+        `Only ${requirement.reservedQty} unit(s) are reserved for this task`,
+        400,
+      );
+    }
+
+    const part = await Part.findById(input.partId).session(session);
+    if (!part) {
+      throw new AppError('PART_NOT_FOUND', 'The requested part does not exist', 404);
+    }
+
+    part.reservedQty = Math.max(0, part.reservedQty - quantity);
+    await part.save({ session });
+
+    requirement.reservedQty -= quantity;
+    await task.save({ session });
+
+    const [movement] = await InventoryMovement.create(
+      [
+        {
+          type: 'release',
+          partId: part.id,
+          quantity,
+          workOrderId: input.workOrderId,
+          taskId: input.taskId,
+          balanceAfter: part.onHandQty,
+          reservedAfter: part.reservedQty,
+          note: input.note ?? null,
+          actorUserId: actor?.id ?? null,
+        },
+      ],
+      { session },
+    );
+
+    await recordAudit({
+      actor,
+      action: 'inventory.release',
+      entityType: 'part',
+      entityId: part.id,
+      metadata: { quantity, taskId: input.taskId, workOrderId: input.workOrderId },
+      request,
+      session,
+    });
+
+    return { part, task, movement };
+}
+
+export async function releaseReservation(input, actor, request) {
+  return withTransaction((session) =>
+    releaseWithinSession({ ...input, actor, request }, session),
+  );
+}
+
+export async function listDemand() {
+  const tasks = await Task.find({ 'parts.0': { $exists: true } })
+    .populate('workOrderId', 'code title status')
+    .populate('parts.partId', 'sku name unit onHandQty reservedQty reorderThreshold')
+    .lean();
+
+  const rows = [];
+  for (const task of tasks) {
+    for (const requirement of task.parts) {
+      const part = requirement.partId;
+      const unresolved = Math.max(
+        0,
+        requirement.requiredQty - requirement.reservedQty - requirement.issuedQty,
+      );
+      const available = part ? Math.max(0, part.onHandQty - part.reservedQty) : 0;
+      rows.push({
+        workOrderId: task.workOrderId?._id ?? null,
+        workOrderCode: task.workOrderId?.code ?? null,
+        taskId: task._id,
+        taskCode: task.code,
+        taskTitle: task.title,
+        partId: part?._id ?? null,
+        sku: part?.sku ?? null,
+        partName: part?.name ?? null,
+        requiredQty: requirement.requiredQty,
+        reservedQty: requirement.reservedQty,
+        issuedQty: requirement.issuedQty,
+        unresolvedQty: unresolved,
+        availableQty: available,
+        onHandQty: part?.onHandQty ?? 0,
+        shortage: unresolved > available,
+      });
+    }
+  }
+  return rows;
+}
+
+export async function listMovements({ partId, taskId, type, limit = 100 } = {}) {
+  const filter = {};
+  if (partId) {
+    filter.partId = partId;
+  }
+  if (taskId) {
+    filter.taskId = taskId;
+  }
+  if (type) {
+    filter.type = type;
+  }
+  return InventoryMovement.find(filter)
+    .populate('partId', 'sku name')
+    .populate('workOrderId', 'code')
+    .populate('taskId', 'code')
+    .sort({ createdAt: -1 })
+    .limit(Math.min(limit, 200));
+}

@@ -1,0 +1,36 @@
+import { Link, Outlet } from 'react-router-dom';
+
+import { useAuth } from '../shared/auth.jsx';
+import { HOME_BY_ROLE } from './navigation.js';
+import { Alert, Card, PageHeader } from '../shared/ui.jsx';
+
+export default function RequireRole({ roles, children }) {
+  const auth = useAuth();
+
+  if (auth.status === 'loading') {
+    return <p className="loading-line">Checking access…</p>;
+  }
+  if (auth.status === 'anonymous') {
+    return <Link to="/login">Sign in</Link>;
+  }
+  if (!roles.includes(auth.user.role)) {
+    const home = HOME_BY_ROLE[auth.user.role] ?? '/';
+    return (
+      <div className="page">
+        <PageHeader
+          breadcrumb="Access"
+          title="Access denied"
+          context="Your staff role cannot open this area."
+        />
+        <Card>
+          <Alert tone="conflict" title="This route is not available for your role">
+            <Link className="link-button" to={home}>
+              Go to your home page
+            </Link>
+          </Alert>
+        </Card>
+      </div>
+    );
+  }
+  return children ?? <Outlet />;
+}

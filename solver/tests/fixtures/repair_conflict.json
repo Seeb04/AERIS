@@ -1,0 +1,74 @@
+{
+  "requestId": "fixture-repair-conflict",
+  "mode": "repair",
+  "slotMinutes": 30,
+  "horizon": {
+    "startAt": "2026-12-14T03:00:00Z",
+    "endAt": "2026-12-14T13:00:00Z"
+  },
+  "tasks": [
+    {
+      "id": "T1",
+      "workOrderId": "WO-0001",
+      "durationMinutes": 60,
+      "window": {
+        "startAt": "2026-12-14T03:00:00Z",
+        "endAt": "2026-12-14T13:00:00Z"
+      },
+      "prerequisites": [],
+      "qualificationRequirements": [{ "qualification": "general", "count": 1 }],
+      "bayRequired": false,
+      "parts": []
+    },
+    {
+      "id": "T2",
+      "workOrderId": "WO-0001",
+      "durationMinutes": 60,
+      "window": {
+        "startAt": "2026-12-14T03:00:00Z",
+        "endAt": "2026-12-14T13:00:00Z"
+      },
+      "prerequisites": [],
+      "qualificationRequirements": [{ "qualification": "general", "count": 1 }],
+      "bayRequired": false,
+      "parts": []
+    }
+  ],
+  "technicians": [
+    {
+      "id": "tech-1",
+      "name": "Ayesha Khan",
+      "qualifications": ["general"],
+      "workingHours": [{ "dayOfWeek": 0, "startMinute": 480, "endMinute": 1080 }],
+      "unavailability": [
+        { "startAt": "2026-12-14T04:00:00Z", "endAt": "2026-12-14T05:00:00Z" }
+      ]
+    },
+    {
+      "id": "tech-2",
+      "name": "Bilal Ahmed",
+      "qualifications": ["general"],
+      "workingHours": [{ "dayOfWeek": 0, "startMinute": 480, "endMinute": 1080 }],
+      "unavailability": []
+    }
+  ],
+  "bays": [],
+  "parts": [],
+  "baselineAssignments": [
+    {
+      "taskId": "T1",
+      "startAt": "2026-12-14T04:00:00Z",
+      "endAt": "2026-12-14T05:00:00Z",
+      "technicianIds": ["tech-1"],
+      "bayId": null
+    },
+    {
+      "taskId": "T2",
+      "startAt": "2026-12-14T05:00:00Z",
+      "endAt": "2026-12-14T06:00:00Z",
+      "technicianIds": ["tech-1"],
+      "bayId": null
+    }
+  ],
+  "affectedTaskIds": ["T1"]
+}
