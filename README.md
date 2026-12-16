@@ -31,46 +31,6 @@ scripts/                 Local MongoDB start/stop helpers
 Detailed planning, UI inventory and design documents are kept in the workspace
 `Documentation/` folder outside this repository.
 
-## Quick start
-
-MongoDB must support multi-document transactions. Atlas replica sets do; a standalone local
-MongoDB does not.
-
-```powershell
-cd backend
-npm install
-copy .env.example .env
-# set MONGODB_URI and MONGODB_DB_NAME in .env
-npm run seed:admin
-npm run dev
-```
-
-The API listens on `http://localhost:4000/api/v1/health`.
-
-```powershell
-cd frontend
-npm install
-npm run dev
-```
-
-The frontend runs on `http://localhost:5173` and proxies `/api` to the backend.
-
-### Demo data
-
-```powershell
-cd backend
-npm run seed:demo -- --reset
-```
-
-### Local replica-set fallback
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\start-local-mongo.ps1
-```
-
-Point `backend/.env` at `mongodb://127.0.0.1:27018/aeris_demo?replicaSet=rs0`, then run the
-backend normally.
-
 ## Roles
 
 | Role | Home | Access |
