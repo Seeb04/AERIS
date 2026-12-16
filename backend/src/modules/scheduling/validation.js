@@ -64,4 +64,30 @@ export const manualProposalSchema = z
     message: 'endAt must be after startAt',
   });
 
+export const assignmentParamsSchema = z.object({
+  id: objectIdSchema,
+  taskId: objectIdSchema,
+});
+
+export const rescheduleAssignmentSchema = z
+  .object({
+    startAt: z.coerce.date(),
+    endAt: z.coerce.date(),
+  })
+  .refine((value) => value.endAt > value.startAt, {
+    message: 'endAt must be after startAt',
+  });
+
+export const manualAssignmentSchema = z
+  .object({
+    taskId: objectIdSchema,
+    technicianIds: z.array(objectIdSchema).min(1).max(20),
+    bayId: objectIdSchema.nullable().optional(),
+    startAt: z.coerce.date(),
+    endAt: z.coerce.date(),
+  })
+  .refine((value) => value.endAt > value.startAt, {
+    message: 'endAt must be after startAt',
+  });
+
 export { idParamsSchema };

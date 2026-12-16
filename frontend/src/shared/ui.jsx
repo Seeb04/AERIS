@@ -94,7 +94,11 @@ export function FlightStrip({ code, title, meta, time, status, tone, onClick, al
 
 export function Alert({ tone = 'info', title, children, action }) {
   return (
-    <div className={`alert alert-${tone}`}>
+    <div
+      className={`alert alert-${tone}`}
+      role={tone === 'conflict' ? 'alert' : 'status'}
+      aria-live={tone === 'conflict' ? 'assertive' : 'polite'}
+    >
       <div>
         <strong>{title}</strong>
         {children ? <p>{children}</p> : null}

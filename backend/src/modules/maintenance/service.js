@@ -195,7 +195,7 @@ export async function listTasks(workOrderId) {
   }
   return Task.find({ workOrderId })
     .populate('prerequisites', 'code title status')
-    .populate('parts.partId', 'sku name unit')
+    .populate('parts.partId', 'sku name unit purchaseCostMinor defaultBillingPriceMinor')
     .sort({ code: 1 });
 }
 
@@ -224,7 +224,7 @@ export async function getTask(id) {
   const task = await Task.findById(id)
     .populate('workOrderId', 'code title status clientId aircraftId')
     .populate('prerequisites', 'code title status')
-    .populate('parts.partId', 'sku name unit');
+    .populate('parts.partId', 'sku name unit purchaseCostMinor defaultBillingPriceMinor');
   if (!task) {
     throw new AppError('TASK_NOT_FOUND', 'The requested task does not exist', 404);
   }

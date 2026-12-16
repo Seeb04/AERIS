@@ -451,3 +451,170 @@ export async function createManualProposal(input, actor, request) {
 
   return getSchedule(schedule.id);
 }
+
+export async function rescheduleAssignment(scheduleId, taskId, input, actor, request) {
+  const startAt = new Date(input.startAt);
+  const endAt = new Date(input.endAt);
+  if (endAt <= startAt) {
+    throw new AppError('INVALID_WINDOW', 'The assignment end must be after its start', 400);
+  }
+
+  let changed = false;
+  await withTransaction(async (session) => {
+    const schedule = await Schedule.findById(scheduleId).session(session);
+    if (!schedule) {
+      throw new AppError('SCHEDULE_NOT_FOUND', 'The requested schedule does not exist', 404);
+    }
+    if (!['approved', 'proposed'].includes(schedule.status)) {
+      throw new AppError(
+        'INVALID_SCHEDULE_STATE',
+        `A ${schedule.status} schedule cannot be rescheduled`,
+        409,
+      );
+    }
+    const assignment = schedule.assignments.find(
+      (item) => String(item.taskId) === String(taskId),
+    );
+    if (!assignment) {
+      throw new AppError(
+        'ASSIGNMENT_NOT_FOUND',
+        'This task is not assigned in the selected schedule',
+        404,
+      );
+    }
+
+    const previousStartAt = assignment.startAt;
+    const previousEndAt = assignment.endAt;
+    assignment.startAt = startAt;
+    assignment.endAt = endAt;
+
+    const conflicts = await revalidateSchedule(schedule, session);
+    if (conflicts.length > 0) {
+      throw new AppError(
+        'REVALIDATION_FAILED',
+        'The new time does not satisfy current constraints',
+        409,
+        conflicts,
+      );
+    }
+
+    await schedule.save({ session });
+    await recordAudit({
+      actor,
+      action: 'schedule.reschedule',
+      entityType: 'schedule',
+      entityId: schedule.id,
+      metadata: {
+        taskId: String(taskId),
+        previousStartAt,
+        previousEndAt,
+        startAt,
+        endAt,
+      },
+      request,
+      session,
+    });
+    changed = true;
+  });
+
+  if (!changed) {
+    throw new AppError('RESCHEDULE_FAILED', 'The assignment could not be rescheduled', 500);
+  }
+  return getSchedule(scheduleId);
+}
+
+export async function createManualAssignment(input, actor, request) {
+  const task = await Task.findById(input.taskId).populate('workOrderId', 'code title status');
+  if (!task) {
+    throw new AppError('TASK_NOT_FOUND', 'The requested task does not exist', 404);
+  }
+  if (['completed', 'cancelled'].includes(task.status)) {
+    throw new AppError('TASK_CLOSED', 'A completed or cancelled task cannot be scheduled', 400);
+  }
+
+  const startAt = new Date(input.startAt);
+  const endAt = new Date(input.endAt);
+  if (endAt <= startAt) {
+    throw new AppError('INVALID_WINDOW', 'The assignment end must be after its start', 400);
+  }
+
+  const technicianIds = [...new Set((input.technicianIds ?? []).map(String))];
+  if (technicianIds.length === 0) {
+    throw new AppError('TECHNICIAN_REQUIRED', 'Select at least one technician', 400);
+  }
+  const technicians = await Resource.find({
+    _id: { $in: technicianIds },
+    type: 'technician',
+    isActive: true,
+  });
+  if (technicians.length !== technicianIds.length) {
+    throw new AppError('TECHNICIAN_NOT_FOUND', 'One or more selected technicians are not active', 404);
+  }
+
+  let bay = null;
+  if (input.bayId) {
+    bay = await Resource.findOne({ _id: input.bayId, type: 'bay', isActive: true });
+    if (!bay) {
+      throw new AppError('BAY_NOT_FOUND', 'The selected bay is not active', 404);
+    }
+  }
+
+  const existingSchedules = await Schedule.find({
+    status: { $in: ['approved', 'proposed'] },
+  });
+  for (const schedule of existingSchedules) {
+    for (const assignment of schedule.assignments) {
+      if (String(assignment.taskId) === String(task.id)) {
+        throw new AppError(
+          'TASK_ALREADY_ASSIGNED',
+          'This task already has an assignment in a proposal or approved schedule',
+          409,
+        );
+      }
+    }
+  }
+
+  const schedule = await Schedule.create({
+    kind: 'manual',
+    status: 'proposed',
+    assignments: [
+      {
+        taskId: task.id,
+        startAt,
+        endAt,
+        technicianIds,
+        bayId: bay?.id ?? null,
+        status: 'proposed',
+      },
+    ],
+    metrics: { manual: true, source: 'manual-calendar' },
+    proposedBy: actor?.id ?? null,
+  });
+
+  try {
+    const approved = await approveSchedule(
+      schedule.id,
+      { version: schedule.version },
+      actor,
+      request,
+    );
+    await recordAudit({
+      actor,
+      action: 'schedule.manual_assign',
+      entityType: 'schedule',
+      entityId: schedule.id,
+      metadata: {
+        taskId: String(task.id),
+        technicianIds,
+        bayId: bay?.id ?? null,
+        startAt,
+        endAt,
+      },
+      request,
+    });
+    return approved;
+  } catch (error) {
+    await Schedule.deleteOne({ _id: schedule._id, status: 'proposed' });
+    throw error;
+  }
+}

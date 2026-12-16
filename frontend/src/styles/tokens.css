@@ -59,13 +59,13 @@
   --font-body: "Instrument Sans", "Helvetica Neue", Helvetica, Arial, sans-serif;
   --font-mono: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
 
-  --text-display: 66px;
-  --text-page: 38px;
-  --text-section: 27px;
-  --text-panel: 18px;
-  --text-body: 16px;
-  --text-sm: 13.5px;
-  --text-micro: 11px;
+  --text-display: 70px;
+  --text-page: 40px;
+  --text-section: 28px;
+  --text-panel: 19px;
+  --text-body: 17px;
+  --text-sm: 14px;
+  --text-micro: 11.5px;
 
   --leading-display: 1.02;
   --leading-page: 1.1;
@@ -111,8 +111,8 @@
   --dur-2: 200ms;
 
   /* Layout */
-  --sidebar-w: 284px;
-  --content-max: 1280px;
+  --sidebar-w: 300px;
+  --content-max: 1400px;
   --gutter: 24px;
 }
 

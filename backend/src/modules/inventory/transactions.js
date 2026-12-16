@@ -5,22 +5,24 @@ import { Task } from '../maintenance/model.js';
 
 import { InventoryMovement } from './movement-model.js';
 import { Part } from './model.js';
+import { resolveBillingPrice } from './pricing.js';
 
 function requirementFor(task, partId) {
   return task.parts.find((item) => String(item.partId) === String(partId));
 }
 
-export async function receiveParts(partId, { quantity, unitCostMinor, note }, actor, request) {
+export async function receiveParts(partId, { quantity, note }, actor, request) {
   return withTransaction(async (session) => {
     const part = await Part.findById(partId).session(session);
     if (!part) {
       throw new AppError('PART_NOT_FOUND', 'The requested part does not exist', 404);
     }
 
+    // Stock receipts use the part's catalog purchase price. The client never
+    // supplies a price, so ordering the same part always uses its stored price.
+    const unitCostMinor = part.purchaseCostMinor ?? 0;
+    const totalCostMinor = Math.round(unitCostMinor * quantity);
     part.onHandQty += quantity;
-    if (unitCostMinor !== undefined) {
-      part.purchaseCostMinor = unitCostMinor;
-    }
     await part.save({ session });
 
     const [movement] = await InventoryMovement.create(
@@ -29,7 +31,8 @@ export async function receiveParts(partId, { quantity, unitCostMinor, note }, ac
           type: 'receipt',
           partId: part.id,
           quantity,
-          unitCostMinor: unitCostMinor ?? null,
+          unitCostMinor,
+          totalCostMinor,
           balanceAfter: part.onHandQty,
           reservedAfter: part.reservedQty,
           note: note ?? null,
@@ -44,7 +47,7 @@ export async function receiveParts(partId, { quantity, unitCostMinor, note }, ac
       action: 'inventory.receipt',
       entityType: 'part',
       entityId: part.id,
-      metadata: { quantity, balanceAfter: part.onHandQty },
+      metadata: { quantity, unitCostMinor, totalCostMinor, balanceAfter: part.onHandQty },
       request,
       session,
     });
@@ -102,6 +105,11 @@ export async function issueParts(input, actor, request, options = {}) {
     requirement.reservedQty -= released;
     await task.save({ session });
 
+    const unitCostMinor = part.purchaseCostMinor ?? 0;
+    const unitPriceMinor = resolveBillingPrice(part);
+    const totalCostMinor = Math.round(unitCostMinor * input.quantity);
+    const totalPriceMinor = Math.round(unitPriceMinor * input.quantity);
+
     const [movement] = await InventoryMovement.create(
       [
         {
@@ -110,6 +118,10 @@ export async function issueParts(input, actor, request, options = {}) {
           quantity: input.quantity,
           workOrderId: input.workOrderId,
           taskId: input.taskId,
+          unitCostMinor,
+          totalCostMinor,
+          unitPriceMinor,
+          totalPriceMinor,
           balanceAfter: part.onHandQty,
           reservedAfter: part.reservedQty,
           note: input.note ?? null,
@@ -128,6 +140,8 @@ export async function issueParts(input, actor, request, options = {}) {
         quantity: input.quantity,
         taskId: input.taskId,
         workOrderId: input.workOrderId,
+        unitPriceMinor,
+        totalPriceMinor,
         balanceAfter: part.onHandQty,
       },
       request,
@@ -300,7 +314,10 @@ export async function releaseReservation(input, actor, request) {
 export async function listDemand() {
   const tasks = await Task.find({ 'parts.0': { $exists: true } })
     .populate('workOrderId', 'code title status')
-    .populate('parts.partId', 'sku name unit onHandQty reservedQty reorderThreshold')
+    .populate(
+      'parts.partId',
+      'sku name unit onHandQty reservedQty reorderThreshold purchaseCostMinor defaultBillingPriceMinor',
+    )
     .lean();
 
   const rows = [];
@@ -327,6 +344,8 @@ export async function listDemand() {
         unresolvedQty: unresolved,
         availableQty: available,
         onHandQty: part?.onHandQty ?? 0,
+        purchaseCostMinor: part?.purchaseCostMinor ?? 0,
+        billingPriceMinor: resolveBillingPrice(part),
         shortage: unresolved > available,
       });
     }

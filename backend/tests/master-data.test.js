@@ -273,6 +273,31 @@ describe('parts', () => {
     expect(search.body.data).toHaveLength(1);
   });
 
+  it('derives the supply price at 15% above the stored purchase price', async () => {
+    let header = await token();
+    const created = await agent
+      .post('/api/v1/parts')
+      .set('x-csrf-token', header)
+      .send({
+        sku: 'P-300',
+        name: 'Auto Priced Filter',
+        purchaseCostMinor: 200000,
+        defaultBillingPriceMinor: 1,
+      });
+    expect(created.status).toBe(201);
+    expect(created.body.data.purchaseCostMinor).toBe(200000);
+    expect(created.body.data.defaultBillingPriceMinor).toBe(230000);
+
+    header = await token();
+    const updated = await agent
+      .patch(`/api/v1/parts/${created.body.data.id}`)
+      .set('x-csrf-token', header)
+      .send({ purchaseCostMinor: 500000, defaultBillingPriceMinor: 1 });
+    expect(updated.status).toBe(200);
+    expect(updated.body.data.purchaseCostMinor).toBe(500000);
+    expect(updated.body.data.defaultBillingPriceMinor).toBe(575000);
+  });
+
   it('rejects negative quantities and duplicate SKUs', async () => {
     let header = await token();
     const negative = await agent

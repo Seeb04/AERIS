@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { api } from '../../shared/api.js';
@@ -67,6 +67,41 @@ function timeLabel(value) {
 function localInput(date) {
   const offset = date.getTimezoneOffset();
   return new Date(date.getTime() - offset * 60000).toISOString().slice(0, 16);
+}
+
+function moveToDay(startAt, endAt, day) {
+  const originalStart = new Date(startAt);
+  const originalEnd = new Date(endAt);
+  const duration = Math.max(30 * 60000, originalEnd.getTime() - originalStart.getTime());
+  const target = new Date(day);
+  target.setHours(originalStart.getHours(), originalStart.getMinutes(), 0, 0);
+  return {
+    startAt: target,
+    endAt: new Date(target.getTime() + duration),
+  };
+}
+
+function defaultWindowForTask(task, day) {
+  const duration = Math.max(30, Number(task.durationMinutes) || 60);
+  const target = new Date(day);
+  if (task.windowStart) {
+    const requested = new Date(task.windowStart);
+    target.setHours(requested.getHours(), requested.getMinutes(), 0, 0);
+  } else {
+    target.setHours(8, 0, 0, 0);
+  }
+  return {
+    startAt: target,
+    endAt: new Date(target.getTime() + duration * 60000),
+  };
+}
+
+function isoOrNull(value) {
+  if (!value) {
+    return null;
+  }
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
 function GenerateModal({ open, workOrders, onClose, onDone }) {
@@ -271,7 +306,7 @@ function RepairModal({ schedule, onClose, onDone }) {
   );
 }
 
-function ScheduleTaskModal({ item, onClose }) {
+function ScheduleTaskModal({ item, onClose, onReschedule }) {
   if (!item) {
     return null;
   }
@@ -319,6 +354,15 @@ function ScheduleTaskModal({ item, onClose }) {
         </div>
       </dl>
       <div className="form-actions">
+        {onReschedule ? (
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => onReschedule(item)}
+          >
+            Reschedule
+          </button>
+        ) : null}
         {item.workOrderId ? (
           <Link
             className="btn btn-secondary"
@@ -380,6 +424,291 @@ function ScheduleConflictModal({ item, onClose }) {
   );
 }
 
+function ManualScheduleModal({ request, onClose, onDone }) {
+  const [startAtInput, setStartAtInput] = useState(() => localInput(new Date(request.startAt)));
+  const [endAtInput, setEndAtInput] = useState(() => localInput(new Date(request.endAt)));
+  const [selectedTechIds, setSelectedTechIds] = useState([]);
+  const [bayId, setBayId] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+
+  const startIso = isoOrNull(startAtInput);
+  const endIso = isoOrNull(endAtInput);
+  const validWindow = Boolean(startIso && endIso && new Date(endIso) > new Date(startIso));
+  const isManual = request.kind === 'manual';
+
+  const techAvailability = useResource(
+    () =>
+      isManual && validWindow
+        ? api.resources.availability({ startAt: startIso, endAt: endIso, type: 'technician' })
+        : Promise.resolve([]),
+    [isManual, startIso, endIso],
+  );
+  const bayAvailability = useResource(
+    () =>
+      isManual && validWindow
+        ? api.resources.availability({ startAt: startIso, endAt: endIso, type: 'bay' })
+        : Promise.resolve([]),
+    [isManual, startIso, endIso],
+  );
+
+  const technicians = techAvailability.data ?? [];
+  const bays = (bayAvailability.data ?? []).filter((bay) => bay.available);
+
+  useEffect(() => {
+    if (!isManual || techAvailability.status !== 'ready') {
+      return;
+    }
+    const available = (techAvailability.data ?? []).filter((tech) => tech.available);
+    const picked = [];
+    const requirements = request.requirements ?? [];
+    if (requirements.length) {
+      for (const requirement of requirements) {
+        for (let index = 0; index < requirement.count; index += 1) {
+          const match = available.find(
+            (tech) =>
+              !picked.includes(tech.id) &&
+              (tech.qualifications ?? []).includes(requirement.qualification),
+          );
+          if (match) {
+            picked.push(match.id);
+          }
+        }
+      }
+    } else if (available[0]) {
+      picked.push(available[0].id);
+    }
+    setSelectedTechIds(picked);
+  }, [isManual, request.requirements, techAvailability.status, techAvailability.data]);
+
+  useEffect(() => {
+    if (!isManual || bayAvailability.status !== 'ready') {
+      return;
+    }
+    if (!request.bayRequired) {
+      setBayId('');
+      return;
+    }
+    const firstAvailable = (bayAvailability.data ?? []).find((bay) => bay.available);
+    setBayId(firstAvailable?.id ?? '');
+  }, [isManual, request.bayRequired, bayAvailability.status, bayAvailability.data]);
+
+  const toggleTechnician = (id) => {
+    setSelectedTechIds((current) =>
+      current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
+    );
+  };
+
+  const submit = async (event) => {
+    event.preventDefault();
+    setError(null);
+    if (!validWindow) {
+      setError('The end time must be after the start time.');
+      return;
+    }
+    if (isManual && selectedTechIds.length === 0) {
+      setError('Select at least one technician for this task.');
+      return;
+    }
+    setSaving(true);
+    try {
+      if (request.kind === 'reschedule') {
+        await api.schedules.reschedule(request.scheduleId, request.taskId, {
+          startAt: startIso,
+          endAt: endIso,
+        });
+      } else {
+        await api.schedules.manualAssign({
+          taskId: request.taskId,
+          technicianIds: selectedTechIds,
+          bayId: bayId || null,
+          startAt: startIso,
+          endAt: endIso,
+        });
+      }
+      onDone(
+        request.kind === 'reschedule'
+          ? `${request.code} moved to ${formatWhen(startIso)}.`
+          : `${request.code} scheduled for ${formatWhen(startIso)}.`,
+      );
+    } catch (failure) {
+      const detailText = Array.isArray(failure.details) ? failure.details.join(' · ') : '';
+      setError(detailText ? `${failure.message}: ${detailText}` : failure.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const intro = isManual
+    ? `Schedule ${request.workOrderCode ? `${request.workOrderCode} / ` : ''}${request.code} · ${request.title} from ${formatWhen(startIso)} to ${formatWhen(endIso)}?`
+    : `Move ${request.workOrderCode ? `${request.workOrderCode} / ` : ''}${request.code} · ${request.title} from ${formatWhen(request.originalStartAt)} to ${formatWhen(startIso)}?`;
+
+  return (
+    <Modal
+      open
+      title={isManual ? 'Confirm manual schedule' : 'Confirm reschedule'}
+      micro={`${request.workOrderCode ?? 'Work order'} · ${request.code}`}
+      onClose={onClose}
+    >
+      <form className="form-grid" onSubmit={submit}>
+        <p className="confirm-message">{intro}</p>
+        <p className="card-footnote">
+          {isManual
+            ? 'Confirming creates and approves the booking after the backend revalidates technicians, bays, prerequisites and parts.'
+            : 'Confirming updates the existing booking after the backend revalidates technicians, bays, prerequisites and parts.'}
+        </p>
+
+        <div className="form-row">
+          <div>
+            <label className="field-label" htmlFor="manual-schedule-start">
+              Start
+            </label>
+            <input
+              id="manual-schedule-start"
+              className="field"
+              type="datetime-local"
+              value={startAtInput}
+              onChange={(event) => setStartAtInput(event.target.value)}
+              required
+            />
+          </div>
+          <div>
+            <label className="field-label" htmlFor="manual-schedule-end">
+              End
+            </label>
+            <input
+              id="manual-schedule-end"
+              className="field"
+              type="datetime-local"
+              value={endAtInput}
+              onChange={(event) => setEndAtInput(event.target.value)}
+              required
+            />
+          </div>
+        </div>
+
+        {isManual ? (
+          <>
+            <div>
+              <span className="field-label">
+                Required team
+              </span>
+              <p className="manual-requirements">
+                {request.requirements?.length
+                  ? request.requirements
+                      .map((item) => `${item.count} × ${item.qualification}`)
+                      .join(', ')
+                  : 'Any available technician'}
+                {request.bayRequired ? ' · Bay required' : ''}
+              </p>
+            </div>
+
+            <div>
+              <span className="field-label">Technicians for this window</span>
+              {techAvailability.status === 'loading' ? (
+                <p className="loading-line">Checking technician availability…</p>
+              ) : techAvailability.status === 'error' ? (
+                <Alert tone="conflict" title="Could not check technicians">
+                  {techAvailability.error?.message}
+                </Alert>
+              ) : technicians.length === 0 ? (
+                <p className="card-footnote">No active technicians are recorded.</p>
+              ) : (
+                <div className="manual-tech-list">
+                  {technicians.map((technician) => (
+                    <label
+                      key={technician.id}
+                      className={`manual-tech-option ${technician.available ? '' : 'is-disabled'}`.trim()}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selectedTechIds.includes(technician.id)}
+                        disabled={!technician.available}
+                        onChange={() => toggleTechnician(technician.id)}
+                      />
+                      <span>
+                        <strong>{technician.name}</strong>{' '}
+                        <span className="u-mono">{technician.code}</span>
+                        <span className="manual-tech-meta">
+                          {(technician.qualifications ?? []).join(', ') || 'No qualifications'}
+                          {technician.available ? '' : ` · ${technician.availabilityReason}`}
+                        </span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label className="field-label" htmlFor="manual-schedule-bay">
+                Maintenance bay
+              </label>
+              <select
+                id="manual-schedule-bay"
+                className="field"
+                value={bayId}
+                onChange={(event) => setBayId(event.target.value)}
+              >
+                <option value="">No bay</option>
+                {(bayAvailability.data ?? []).map((bay) => (
+                  <option key={bay.id} value={bay.id} disabled={!bay.available}>
+                    {bay.code} · {bay.name}
+                    {bay.available ? '' : ' (unavailable)'}
+                  </option>
+                ))}
+              </select>
+              {request.bayRequired && bays.length === 0 ? (
+                <p className="card-footnote">No bay is available in this window.</p>
+              ) : null}
+            </div>
+          </>
+        ) : (
+          <dl className="detail-list">
+            <div>
+              <dt>Technicians</dt>
+              <dd>
+                {request.technicians?.length
+                  ? request.technicians.map((tech) => tech.name ?? tech.code).join(', ')
+                  : 'None assigned'}
+              </dd>
+            </div>
+            <div>
+              <dt>Bay</dt>
+              <dd>{request.bayName ?? 'None'}</dd>
+            </div>
+            <div>
+              <dt>Previous window</dt>
+              <dd className="u-mono">
+                {formatWhen(request.originalStartAt)} → {formatWhen(request.originalEndAt)}
+              </dd>
+            </div>
+          </dl>
+        )}
+
+        {error ? (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        ) : null}
+
+        <div className="form-actions">
+          <button type="button" className="btn btn-secondary" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={saving}>
+            {saving
+              ? 'Saving…'
+              : isManual
+                ? 'Confirm schedule'
+                : 'Confirm move'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 export default function SchedulingPage() {
   const [tab, setTab] = useState('Proposals');
   const [range, setRange] = useState(7);
@@ -389,14 +718,23 @@ export default function SchedulingPage() {
   const [actionError, setActionError] = useState(null);
   const [taskPopup, setTaskPopup] = useState(null);
   const [conflictPopup, setConflictPopup] = useState(null);
+  const [manualRequest, setManualRequest] = useState(null);
+  const [dragOverKey, setDragOverKey] = useState(null);
+  const [notice, setNotice] = useState(null);
 
   const { status, data, error, reload } = useResource(
-    () => Promise.all([api.schedules.list(), api.workOrders.list({ status: 'open' })]),
+    () =>
+      Promise.all([
+        api.schedules.list(),
+        api.workOrders.list({ status: 'open' }),
+        api.tasks.list({ status: 'pending' }),
+      ]),
     [],
   );
 
   const schedules = data?.[0] ?? [];
   const workOrders = data?.[1] ?? [];
+  const pendingTasks = data?.[2] ?? [];
 
   const proposed = schedules.filter((schedule) => schedule.status === 'proposed');
   const approved = schedules.filter((schedule) => schedule.status === 'approved');
@@ -418,6 +756,7 @@ export default function SchedulingPage() {
       (schedule.assignments ?? []).map((assignment) => ({
         id: `${schedule.id}-${assignment.taskId?.id ?? assignment.taskId}`,
         kind: 'task',
+        scheduleId: schedule.id,
         scheduleStatus: schedule.status,
         taskId: assignment.taskId?.id ?? assignment.taskId,
         code: assignment.taskId?.code ?? 'Task',
@@ -427,6 +766,10 @@ export default function SchedulingPage() {
           assignment.taskId?.workOrderId?.id ?? assignment.taskId?.workOrderId ?? null,
         workOrderCode: assignment.taskId?.workOrderId?.code ?? null,
         technicians: assignment.technicianIds ?? [],
+        technicianIds: (assignment.technicianIds ?? []).map(
+          (technician) => technician.id ?? technician,
+        ),
+        bayId: assignment.bayId?.id ?? assignment.bayId ?? null,
         bayName: assignment.bayId?.name ?? null,
         startAt: assignment.startAt,
         endAt: assignment.endAt,
@@ -453,6 +796,24 @@ export default function SchedulingPage() {
   );
 
   const calendarEntries = [...calendarItems, ...conflictCalendarItems];
+
+  const assignedTaskIds = useMemo(() => {
+    const ids = new Set();
+    for (const schedule of schedules) {
+      if (!['approved', 'proposed'].includes(schedule.status)) {
+        continue;
+      }
+      for (const assignment of schedule.assignments ?? []) {
+        ids.add(String(assignment.taskId?.id ?? assignment.taskId));
+      }
+    }
+    return ids;
+  }, [schedules]);
+
+  const manualTasks = useMemo(
+    () => pendingTasks.filter((task) => !assignedTaskIds.has(String(task.id))),
+    [pendingTasks, assignedTaskIds],
+  );
 
   const calendarStart = startOfDay(
     calendarEntries.length
@@ -494,6 +855,108 @@ export default function SchedulingPage() {
     }
   };
 
+  const openReschedule = (item, targetDay) => {
+    if (!item?.scheduleId || !item?.taskId) {
+      return;
+    }
+    const window = moveToDay(item.startAt, item.endAt, targetDay);
+    const fallbackOrder = workOrders.find(
+      (order) => String(order.id) === String(item.workOrderId),
+    );
+    setTaskPopup(null);
+    setManualRequest({
+      kind: 'reschedule',
+      scheduleId: item.scheduleId,
+      scheduleStatus: item.scheduleStatus,
+      taskId: item.taskId,
+      code: item.code,
+      title: item.title,
+      workOrderId: item.workOrderId,
+      workOrderCode: item.workOrderCode ?? fallbackOrder?.code ?? null,
+      originalStartAt: item.startAt,
+      originalEndAt: item.endAt,
+      startAt: window.startAt,
+      endAt: window.endAt,
+      technicians: item.technicians ?? [],
+      bayName: item.bayName ?? null,
+    });
+  };
+
+  const openManual = (task, targetDay) => {
+    const window = defaultWindowForTask(task, targetDay ?? calendarStart);
+    setManualRequest({
+      kind: 'manual',
+      taskId: task.id,
+      code: task.code,
+      title: task.title,
+      workOrderId: task.workOrderId?.id ?? task.workOrderId ?? null,
+      workOrderCode: task.workOrderId?.code ?? null,
+      durationMinutes: task.durationMinutes,
+      requirements: task.qualificationRequirements ?? [],
+      bayRequired: Boolean(task.bayRequired),
+      startAt: window.startAt,
+      endAt: window.endAt,
+    });
+  };
+
+  const startDrag = (event, payload) => {
+    const raw = JSON.stringify(payload);
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('application/x-aeris-schedule', raw);
+    event.dataTransfer.setData('text/plain', raw);
+  };
+
+  const readDrag = (event) => {
+    const raw =
+      event.dataTransfer.getData('application/x-aeris-schedule') ||
+      event.dataTransfer.getData('text/plain');
+    if (!raw) {
+      return null;
+    }
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  };
+
+  const handleDrop = (event, day) => {
+    event.preventDefault();
+    setDragOverKey(null);
+    const payload = readDrag(event);
+    if (!payload) {
+      return;
+    }
+    if (payload.kind === 'reschedule') {
+      openReschedule(payload, day);
+    } else if (payload.kind === 'manual') {
+      const task = pendingTasks.find((item) => String(item.id) === String(payload.taskId));
+      if (task) {
+        openManual(task, day);
+      }
+    }
+  };
+
+  const dragOver = (event, key) => {
+    event.preventDefault();
+    if (event.dataTransfer) {
+      event.dataTransfer.dropEffect = 'move';
+    }
+    setDragOverKey(key);
+  };
+
+  const dragLeave = (event, key) => {
+    if (!event.currentTarget.contains(event.relatedTarget)) {
+      setDragOverKey((current) => (current === key ? null : current));
+    }
+  };
+
+  const finishManual = async (message) => {
+    setManualRequest(null);
+    setNotice(message);
+    await reload();
+  };
+
   return (
     <div className="page">
       <PageHeader
@@ -510,6 +973,12 @@ export default function SchedulingPage() {
       {actionError ? (
         <Alert tone="conflict" title="The scheduling action was rejected">
           {actionError}
+        </Alert>
+      ) : null}
+
+      {notice ? (
+        <Alert tone="info" title="Manual schedule updated">
+          {notice}
         </Alert>
       ) : null}
 
@@ -557,6 +1026,55 @@ export default function SchedulingPage() {
 
         {status === 'ready' && tab === 'Calendar' ? (
           <>
+            <div className="manual-palette scroll-panel scroll-panel-sm">
+              <SectionHeader
+                title="Manual scheduling"
+                hint="Drag an unscheduled task onto a day, or drag a booking to move it. Every drop asks for confirmation."
+              />
+              {manualTasks.length === 0 ? (
+                <EmptyState title="No unscheduled tasks">
+                  Every pending task already has an active assignment.
+                </EmptyState>
+              ) : (
+                <div className="manual-task-list">
+                  {manualTasks.map((task) => (
+                    <div
+                      key={task.id}
+                      className="manual-task-item"
+                      draggable
+                      onDragStart={(event) =>
+                        startDrag(event, { kind: 'manual', taskId: task.id })
+                      }
+                    >
+                      <div className="manual-task-main">
+                        <span className="manual-task-code u-mono">
+                          {task.workOrderId?.code ?? 'WO'} / {task.code}
+                        </span>
+                        <span className="manual-task-title">{task.title}</span>
+                        <span className="manual-task-meta">
+                          {task.durationMinutes} min
+                          {task.qualificationRequirements?.length
+                            ? ` · ${task.qualificationRequirements
+                                .map((item) => `${item.count} × ${item.qualification}`)
+                                .join(', ')}`
+                            : ''}
+                          {task.bayRequired ? ' · bay required' : ''}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-small"
+                        onClick={() => openManual(task)}
+                      >
+                        Schedule…
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="calendar-panel scroll-panel scroll-panel-lg">
             <SectionHeader
               title="Schedule calendar"
               hint="Approved bookings are solid; proposals are dashed"
@@ -579,15 +1097,28 @@ export default function SchedulingPage() {
             {range === 30 ? (
               <div className="month-grid">
                 {calendarDays.map((day) => {
-                  const items = byDay.get(localDayKey(day)) ?? [];
+                  const key = localDayKey(day);
+                  const items = byDay.get(key) ?? [];
                   return (
-                    <div className="month-cell" key={localDayKey(day)}>
+                    <div
+                      className={`month-cell ${dragOverKey === key ? 'is-drop-target' : ''}`.trim()}
+                      key={key}
+                      onDragOver={(event) => dragOver(event, key)}
+                      onDragLeave={(event) => dragLeave(event, key)}
+                      onDrop={(event) => handleDrop(event, day)}
+                    >
                       <span className="month-day u-mono">{day.getDate()}</span>
                       {items.slice(0, 2).map((item) => (
                         <button
                           type="button"
                           className="month-capsule-button u-mono"
                           key={item.id}
+                          draggable={item.kind === 'task'}
+                          onDragStart={(event) => {
+                            if (item.kind === 'task') {
+                              startDrag(event, { ...item, kind: 'reschedule' });
+                            }
+                          }}
                           onClick={() =>
                             item.kind === 'conflict'
                               ? setConflictPopup(item)
@@ -608,9 +1139,16 @@ export default function SchedulingPage() {
             ) : (
               <div className={`calendar ${range === 3 ? 'calendar-3' : ''}`.trim()}>
                 {calendarDays.map((day) => {
-                  const items = byDay.get(localDayKey(day)) ?? [];
+                  const key = localDayKey(day);
+                  const items = byDay.get(key) ?? [];
                   return (
-                    <div className="calendar-day" key={localDayKey(day)}>
+                    <div
+                      className={`calendar-day ${dragOverKey === key ? 'is-drop-target' : ''}`.trim()}
+                      key={key}
+                      onDragOver={(event) => dragOver(event, key)}
+                      onDragLeave={(event) => dragLeave(event, key)}
+                      onDrop={(event) => handleDrop(event, day)}
+                    >
                       <div className="calendar-head u-mono">
                         {day.toLocaleDateString('en-GB', {
                           weekday: 'short',
@@ -629,8 +1167,14 @@ export default function SchedulingPage() {
                                   : item.scheduleStatus === 'approved'
                                     ? 'capsule-approved'
                                     : 'capsule-proposed'
-                              }`}
+                              } ${item.kind === 'task' ? 'is-draggable' : ''}`.trim()}
                               key={item.id}
+                              draggable={item.kind === 'task'}
+                              onDragStart={(event) => {
+                                if (item.kind === 'task') {
+                                  startDrag(event, { ...item, kind: 'reschedule' });
+                                }
+                              }}
                             >
                               <button
                                 type="button"
@@ -672,6 +1216,7 @@ export default function SchedulingPage() {
             <div className="legend">
               <StatusTag tone="approved">Approved</StatusTag>
               <StatusTag tone="proposed">Proposed</StatusTag>
+            </div>
             </div>
           </>
         ) : null}
@@ -829,11 +1374,23 @@ export default function SchedulingPage() {
         onClose={() => setRepairing(null)}
         onDone={reload}
       />
-      <ScheduleTaskModal item={taskPopup} onClose={() => setTaskPopup(null)} />
+      <ScheduleTaskModal
+        item={taskPopup}
+        onClose={() => setTaskPopup(null)}
+        onReschedule={(item) => openReschedule(item, new Date(item.startAt))}
+      />
       <ScheduleConflictModal
         item={conflictPopup}
         onClose={() => setConflictPopup(null)}
       />
+      {manualRequest ? (
+        <ManualScheduleModal
+          key={`${manualRequest.kind}-${manualRequest.taskId}-${new Date(manualRequest.startAt).getTime()}`}
+          request={manualRequest}
+          onClose={() => setManualRequest(null)}
+          onDone={finishManual}
+        />
+      ) : null}
     </div>
   );
 }

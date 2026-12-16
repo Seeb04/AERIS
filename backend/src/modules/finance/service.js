@@ -3,6 +3,7 @@ import { AppError } from '../../shared/errors/app-error.js';
 import { escapeRegex } from '../../shared/utils/regex.js';
 import { recordAudit } from '../administration/audit.js';
 import { WorkOrder, Task, nextSequence } from '../maintenance/model.js';
+import { resolveBillingPrice } from '../inventory/pricing.js';
 
 import { Invoice, Payment } from './model.js';
 import { buildInvoicePdf } from './pdf.js';
@@ -302,7 +303,7 @@ export async function getInvoicePdf(id) {
 export async function invoiceLineSuggestions(workOrderId) {
   const tasks = await Task.find({ workOrderId }).populate(
     'parts.partId',
-    'sku name defaultBillingPriceMinor isBillable',
+    'sku name purchaseCostMinor defaultBillingPriceMinor isBillable',
   );
 
   const lines = [];
@@ -312,12 +313,13 @@ export async function invoiceLineSuggestions(workOrderId) {
       if (!part || part.isBillable === false || requirement.issuedQty <= 0) {
         continue;
       }
+      const unitRateMinor = resolveBillingPrice(part);
       lines.push({
         lineType: 'parts',
         description: `${part.name} (${part.sku})`,
         quantity: requirement.issuedQty,
-        unitRateMinor: part.defaultBillingPriceMinor ?? 0,
-        lineTotalMinor: Math.round(requirement.issuedQty * (part.defaultBillingPriceMinor ?? 0)),
+        unitRateMinor,
+        lineTotalMinor: Math.round(requirement.issuedQty * unitRateMinor),
         partId: part.id,
         taskId: task.id,
       });

@@ -288,7 +288,8 @@ describe('invoice line suggestions', () => {
       sku: 'P-900',
       name: 'Hydraulic Filter',
       onHandQty: 10,
-      defaultBillingPriceMinor: 1200000,
+      purchaseCostMinor: 1200000,
+      defaultBillingPriceMinor: 1380000,
       isBillable: true,
     });
     await Task.create({
@@ -310,8 +311,8 @@ describe('invoice line suggestions', () => {
       lineType: 'parts',
       description: 'Hydraulic Filter (P-900)',
       quantity: 2,
-      unitRateMinor: 1200000,
-      lineTotalMinor: 2400000,
+      unitRateMinor: 1380000,
+      lineTotalMinor: 2760000,
     });
   });
 });

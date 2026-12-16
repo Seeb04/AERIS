@@ -389,3 +389,71 @@ describe('manual technician assignment', () => {
     expect(response.body.error.code).toBe('TECHNICIAN_CONFLICT');
   });
 });
+
+describe('manual scheduling and drag rescheduling', () => {
+  it('approves a manual assignment, reschedules it, and rejects infeasible times', async () => {
+    const scenario = await seedScenario();
+
+    let response = await deliver('/api/v1/schedules/manual-assignments', {
+      taskId: scenario.first.id,
+      technicianIds: [scenario.general.id],
+      startAt: '2026-12-14T06:00:00Z',
+      endAt: '2026-12-14T07:00:00Z',
+    });
+    expect(response.status).toBe(201);
+    expect(response.body.data.kind).toBe('manual');
+    expect(response.body.data.status).toBe('approved');
+    expect(response.body.data.assignments).toHaveLength(1);
+    const scheduleId = response.body.data.id;
+
+    const taskAfterAssign = await Task.findById(scenario.first.id);
+    expect(taskAfterAssign.status).toBe('scheduled');
+
+    response = await deliver(
+      `/api/v1/schedules/${scheduleId}/assignments/${scenario.first.id}`,
+      { startAt: '2026-12-14T07:00:00Z', endAt: '2026-12-14T08:00:00Z' },
+      'patch',
+    );
+    expect(response.status).toBe(200);
+    const moved = response.body.data.assignments.find(
+      (item) => String(item.taskId.id ?? item.taskId) === String(scenario.first.id),
+    );
+    expect(new Date(moved.startAt).toISOString()).toBe('2026-12-14T07:00:00.000Z');
+    expect(new Date(moved.endAt).toISOString()).toBe('2026-12-14T08:00:00.000Z');
+
+    response = await deliver(
+      `/api/v1/schedules/${scheduleId}/assignments/${scenario.first.id}`,
+      { startAt: '2026-12-14T16:00:00Z', endAt: '2026-12-14T17:00:00Z' },
+      'patch',
+    );
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe('REVALIDATION_FAILED');
+
+    response = await deliver('/api/v1/schedules/manual-assignments', {
+      taskId: scenario.second.id,
+      technicianIds: [scenario.general.id],
+      startAt: '2026-12-14T08:00:00Z',
+      endAt: '2026-12-14T09:00:00Z',
+    });
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe('REVALIDATION_FAILED');
+    expect(await Schedule.countDocuments({ status: 'proposed' })).toBe(0);
+
+    response = await deliver('/api/v1/schedules/manual-assignments', {
+      taskId: scenario.second.id,
+      technicianIds: [scenario.electrical.id],
+      bayId: scenario.bay.id,
+      startAt: '2026-12-14T08:00:00Z',
+      endAt: '2026-12-14T09:00:00Z',
+    });
+    expect(response.status).toBe(201);
+    expect(response.body.data.status).toBe('approved');
+
+    const audits = await AuditLog.find({
+      action: { $in: ['schedule.manual_assign', 'schedule.reschedule'] },
+    });
+    expect(audits.map((item) => item.action)).toEqual(
+      expect.arrayContaining(['schedule.manual_assign', 'schedule.reschedule']),
+    );
+  });
+});

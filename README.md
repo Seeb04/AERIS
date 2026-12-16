@@ -89,7 +89,9 @@ authority for access.
 - Work orders, independently tracked tasks, prerequisites and resource-conflict warnings.
 - Resource availability, bookings, manual technician assignment and route-addressable records.
 - Inventory receipts, issues, reservations, releases and movement history.
+- Per-part purchase pricing: receipts reuse the part's stored price with an automatic quantity total, and issued parts are supplied to work orders at a 15% markup.
 - CSP schedule proposals with approval revalidation and A* repair proposals.
+- Manual scheduling and drag-to-reschedule on the calendar with confirmation, technician selection, bay selection and backend revalidation.
 - Itemized invoices, issue snapshots, partial payments, balances and PDF downloads.
 - Maintenance, inventory, finance, workload and historical stock reporting.
 - Staff administration with technician links, audit history and self-lockout protection.
@@ -112,9 +114,9 @@ npm run test:e2e
 Current verified totals:
 
 - Solver: 34 passed
-- Backend: 91 passed
-- Frontend: 61 passed
-- Playwright: 9 workflows passed
+- Backend: 95 passed
+- Frontend: 64 passed
+- Playwright: 10 workflows passed
 
 ## Design
 

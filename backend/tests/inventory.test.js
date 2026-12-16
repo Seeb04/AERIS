@@ -43,7 +43,12 @@ async function deliver(path, body, method = 'post') {
   return agent[method](path).set('x-csrf-token', header).send(body);
 }
 
-async function seedScenario({ onHand = 5, requiredQty = 3, sku = 'P-205' } = {}) {
+async function seedScenario({
+  onHand = 5,
+  requiredQty = 3,
+  sku = 'P-205',
+  purchaseCostMinor = 100000,
+} = {}) {
   const client = await Client.create({ type: 'organization', displayName: 'Northstar Aviation' });
   const aircraft = await Aircraft.create({
     registration: 'PK-ABC',
@@ -63,6 +68,8 @@ async function seedScenario({ onHand = 5, requiredQty = 3, sku = 'P-205' } = {})
     name: 'Seal Kit B',
     onHandQty: onHand,
     reorderThreshold: 1,
+    purchaseCostMinor,
+    defaultBillingPriceMinor: Math.round(purchaseCostMinor * 1.15),
   });
   const task = await Task.create({
     code: 'T-01',
@@ -77,19 +84,22 @@ async function seedScenario({ onHand = 5, requiredQty = 3, sku = 'P-205' } = {})
 }
 
 describe('receipts and movements', () => {
-  it('receives stock and records a movement and audit entry', async () => {
-    const { part } = await seedScenario({ onHand: 2 });
+  it('receives stock using the stored part price and records order value', async () => {
+    const { part } = await seedScenario({ onHand: 2, purchaseCostMinor: 125000 });
 
     const response = await deliver(`/api/v1/parts/${part.id}/receipts`, {
       quantity: 4,
-      unitCostMinor: 125000,
+      unitCostMinor: 1,
       note: 'Supplier delivery',
     });
 
     expect(response.status).toBe(201);
     expect(response.body.data.part.onHandQty).toBe(6);
+    expect(response.body.data.part.purchaseCostMinor).toBe(125000);
     expect(response.body.data.movement.type).toBe('receipt');
     expect(response.body.data.movement.balanceAfter).toBe(6);
+    expect(response.body.data.movement.unitCostMinor).toBe(125000);
+    expect(response.body.data.movement.totalCostMinor).toBe(500000);
 
     const movements = await agent.get(`/api/v1/inventory/movements?partId=${part.id}`);
     expect(movements.status).toBe(200);
@@ -97,6 +107,17 @@ describe('receipts and movements', () => {
 
     const audits = await AuditLog.find({ action: 'inventory.receipt' });
     expect(audits).toHaveLength(1);
+  });
+
+  it('scales the order total automatically with received quantity', async () => {
+    const { part } = await seedScenario({ onHand: 0, purchaseCostMinor: 80000 });
+
+    const first = await deliver(`/api/v1/parts/${part.id}/receipts`, { quantity: 2 });
+    const second = await deliver(`/api/v1/parts/${part.id}/receipts`, { quantity: 5 });
+
+    expect(first.body.data.movement.totalCostMinor).toBe(160000);
+    expect(second.body.data.movement.totalCostMinor).toBe(400000);
+    expect(second.body.data.movement.unitCostMinor).toBe(80000);
   });
 });
 
@@ -202,6 +223,31 @@ describe('issues', () => {
     const movements = await InventoryMovement.find({ type: 'issue' });
     expect(movements).toHaveLength(1);
     expect(movements[0].balanceAfter).toBe(7);
+  });
+
+  it('charges issued parts at supply price, 15% above purchase cost', async () => {
+    const { part, workOrder, task } = await seedScenario({
+      onHand: 10,
+      requiredQty: 5,
+      purchaseCostMinor: 200000,
+    });
+
+    const response = await deliver('/api/v1/inventory/issues', {
+      partId: part.id,
+      quantity: 2,
+      workOrderId: workOrder.id,
+      taskId: task.id,
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.body.data.movement.unitCostMinor).toBe(200000);
+    expect(response.body.data.movement.unitPriceMinor).toBe(230000);
+    expect(response.body.data.movement.totalPriceMinor).toBe(460000);
+
+    const demand = await agent.get('/api/v1/inventory/demand');
+    const row = demand.body.data.find((item) => String(item.taskId) === String(task.id));
+    expect(row.purchaseCostMinor).toBe(200000);
+    expect(row.billingPriceMinor).toBe(230000);
   });
 
   it('rejects an issue when stock is insufficient and leaves everything unchanged', async () => {

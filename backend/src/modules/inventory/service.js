@@ -2,6 +2,20 @@ import { AppError } from '../../shared/errors/app-error.js';
 import { escapeRegex } from '../../shared/utils/regex.js';
 
 import { Part } from './model.js';
+import { billingPriceFor } from './pricing.js';
+
+function withDerivedPricing(input, { creating = false } = {}) {
+  const { defaultBillingPriceMinor: _ignoredBillingPrice, ...rest } = input;
+  if (creating || rest.purchaseCostMinor !== undefined) {
+    const purchaseCostMinor = rest.purchaseCostMinor ?? 0;
+    return {
+      ...rest,
+      purchaseCostMinor,
+      defaultBillingPriceMinor: billingPriceFor(purchaseCostMinor),
+    };
+  }
+  return rest;
+}
 
 export async function listParts({ search, condition, includeArchived } = {}) {
   const filter = {};
@@ -26,7 +40,7 @@ export async function listParts({ search, condition, includeArchived } = {}) {
 
 export async function createPart(input) {
   try {
-    return await Part.create(input);
+    return await Part.create(withDerivedPricing(input, { creating: true }));
   } catch (error) {
     if (error?.code === 11000) {
       throw new AppError('SKU_TAKEN', 'That part SKU is already recorded', 409);
@@ -45,7 +59,7 @@ export async function getPart(id) {
 
 export async function updatePart(id, input) {
   const part = await getPart(id);
-  Object.assign(part, input);
+  Object.assign(part, withDerivedPricing(input));
   await part.save();
   return part;
 }

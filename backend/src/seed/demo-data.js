@@ -647,7 +647,7 @@ async function buildDemoData({ scale, database }) {
       reservedQty: 0,
       reorderThreshold: 2 + (index % 11),
       purchaseCostMinor,
-      defaultBillingPriceMinor: Math.round((purchaseCostMinor * 1.4) / 500) * 500,
+      defaultBillingPriceMinor: Math.round(purchaseCostMinor * 1.15),
       currency: 'PKR',
       modelTags: [spec.tag],
       isBillable: true,
@@ -1400,6 +1400,9 @@ async function buildDemoData({ scale, database }) {
     }
 
     runningByPart.set(key, running);
+    const isCosted = event.type === 'receipt' || event.type === 'issue';
+    const unitCostMinor = isCosted ? part.purchaseCostMinor : null;
+    const unitPriceMinor = event.type === 'issue' ? part.defaultBillingPriceMinor : null;
     movements.push({
       _id: nextId(),
       type: event.type,
@@ -1407,7 +1410,11 @@ async function buildDemoData({ scale, database }) {
       quantity: event.quantity,
       workOrderId: event.workOrderId ?? null,
       taskId: event.taskId ?? null,
-      unitCostMinor: event.unitCostMinor ?? null,
+      unitCostMinor,
+      totalCostMinor: isCosted ? Math.round(unitCostMinor * event.quantity) : null,
+      unitPriceMinor,
+      totalPriceMinor:
+        event.type === 'issue' ? Math.round(unitPriceMinor * event.quantity) : null,
       balanceAfter: running.onHand,
       reservedAfter: running.reserved,
       note: event.note ?? null,

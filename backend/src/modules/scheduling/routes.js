@@ -7,11 +7,14 @@ import { validate } from '../../shared/middleware/validate.js';
 import * as controller from './controller.js';
 import {
   approveSchema,
+  assignmentParamsSchema,
   createProposalSchema,
   idParamsSchema,
   listSchedulesQuerySchema,
+  manualAssignmentSchema,
   manualProposalSchema,
   repairSchema,
+  rescheduleAssignmentSchema,
 } from './validation.js';
 
 const manager = requireRole('manager', 'admin');
@@ -31,6 +34,18 @@ schedulesRouter.post(
   manager,
   validate({ body: manualProposalSchema }),
   controller.manualProposal,
+);
+schedulesRouter.post(
+  '/manual-assignments',
+  manager,
+  validate({ body: manualAssignmentSchema }),
+  controller.manualAssignment,
+);
+schedulesRouter.patch(
+  '/:id/assignments/:taskId',
+  manager,
+  validate({ params: assignmentParamsSchema, body: rescheduleAssignmentSchema }),
+  controller.rescheduleAssignment,
 );
 schedulesRouter.get('/:id', manager, validate({ params: idParamsSchema }), controller.detail);
 schedulesRouter.post(

@@ -57,6 +57,20 @@ function formatWhen(value) {
   });
 }
 
+const SUPPLY_MARKUP_PERCENT = 15;
+
+function moneyMinor(value) {
+  return `PKR ${((value ?? 0) / 100).toLocaleString('en-PK')}`;
+}
+
+function supplyPriceMinor(part) {
+  const purchaseCostMinor = part?.purchaseCostMinor ?? 0;
+  if (purchaseCostMinor > 0) {
+    return Math.round(purchaseCostMinor * (1 + SUPPLY_MARKUP_PERCENT / 100));
+  }
+  return part?.defaultBillingPriceMinor ?? 0;
+}
+
 function parseQualifications(value) {
   return value
     .split(',')
@@ -516,15 +530,20 @@ function WorkOrderView({ id, onBack, parts }) {
   );
 
   const partRows = tasks.flatMap((task) =>
-    (task.parts ?? []).map((requirement) => ({
-      id: `${task.id}-${requirement.partId?.id ?? requirement.partId}`,
-      taskCode: task.code,
-      sku: requirement.partId?.sku ?? '—',
-      name: requirement.partId?.name ?? '',
-      required: requirement.requiredQty,
-      reserved: requirement.reservedQty,
-      issued: requirement.issuedQty,
-    })),
+    (task.parts ?? []).map((requirement) => {
+      const unitPriceMinor = supplyPriceMinor(requirement.partId);
+      return {
+        id: `${task.id}-${requirement.partId?.id ?? requirement.partId}`,
+        taskCode: task.code,
+        sku: requirement.partId?.sku ?? '—',
+        name: requirement.partId?.name ?? '',
+        required: requirement.requiredQty,
+        reserved: requirement.reservedQty,
+        issued: requirement.issuedQty,
+        unitPriceMinor,
+        issuedValueMinor: Math.round(unitPriceMinor * requirement.issuedQty),
+      };
+    }),
   );
 
   const activityRows = tasks
@@ -689,6 +708,18 @@ function WorkOrderView({ id, onBack, parts }) {
                 { key: 'required', label: 'Required', align: 'right' },
                 { key: 'reserved', label: 'Reserved', align: 'right' },
                 { key: 'issued', label: 'Issued', align: 'right' },
+                {
+                  key: 'unitPriceMinor',
+                  label: `Supply price (+${SUPPLY_MARKUP_PERCENT}%)`,
+                  align: 'right',
+                  render: (row) => moneyMinor(row.unitPriceMinor),
+                },
+                {
+                  key: 'issuedValueMinor',
+                  label: 'Issued charge',
+                  align: 'right',
+                  render: (row) => moneyMinor(row.issuedValueMinor),
+                },
               ]}
               rows={partRows}
             />

@@ -2191,96 +2191,101 @@ textarea {
    ============================================================ */
 
 .brand-name {
-  font-size: 21px;
+  font-size: 22px;
 }
 
 .brand-sub {
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .nav-link {
-  min-height: 44px;
-  font-size: 16px;
+  min-height: 46px;
+  font-size: 17px;
 }
 
 .nav-group-label {
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .user-name {
-  font-size: 15px;
+  font-size: 16px;
 }
 
 .sidebar-auth {
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .topbar-crumb,
 .topbar-date,
 .api-chip {
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .page-context {
-  font-size: 14.5px;
+  font-size: 15.5px;
 }
 
 .section-hint {
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .card-footnote,
 .form-error,
 .loading-line {
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .btn {
-  min-height: 40px;
-  padding: 9px 17px;
-  font-size: 14.5px;
+  min-height: 42px;
+  padding: 10px 18px;
+  font-size: 15px;
 }
 
 .link-button,
 .back-link {
-  font-size: 14px;
-}
-
-.field {
-  min-height: 42px;
-  padding: 9px 12px;
-  font-size: 15px;
-}
-
-.field-label {
-  font-size: 13.5px;
-}
-
-.chip {
-  padding: 6px 12px;
-  font-size: 13.5px;
-}
-
-.tab {
-  padding: 10px 16px;
   font-size: 14.5px;
 }
 
+.field {
+  min-height: 44px;
+  padding: 10px 13px;
+  font-size: 16px;
+}
+
+.field-label {
+  font-size: 14px;
+}
+
+.chip {
+  padding: 7px 13px;
+  font-size: 14px;
+}
+
+.tab {
+  padding: 11px 17px;
+  font-size: 15px;
+}
+
 .metric-label {
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .metric-value {
-  font-size: 34px;
+  font-size: 36px;
 }
 
 .metric-compact .metric-value {
-  font-size: 28px;
+  font-size: 30px;
 }
 
 .metric-foot,
 .summary-label {
-  font-size: 12px;
+  font-size: 13px;
+}
+
+.metric-foot {
+  flex-wrap: wrap;
+  gap: 6px 10px;
 }
 
 .metric-foot .link-button {
@@ -2288,17 +2293,17 @@ textarea {
 }
 
 .summary-value {
-  font-size: 16px;
+  font-size: 17px;
 }
 
 .strip-code,
 .task-code {
-  font-size: 13.5px;
+  font-size: 14px;
 }
 
 .strip-title,
 .task-title {
-  font-size: 15px;
+  font-size: 15.5px;
 }
 
 .strip-meta,
@@ -2307,83 +2312,83 @@ textarea {
 .strip-alert,
 .strip-status,
 .tag {
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .data-table {
-  font-size: 14px;
+  font-size: 15px;
 }
 
 .data-table th {
-  font-size: 11px;
+  font-size: 11.5px;
 }
 
 .data-table td {
-  padding-top: 12px;
-  padding-bottom: 12px;
+  padding-top: 13px;
+  padding-bottom: 13px;
 }
 
 .counter-value {
-  font-size: 24px;
+  font-size: 26px;
 }
 
 .counter-label {
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .calendar-head,
 .month-day {
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .calendar-empty,
 .day-hour,
 .day-booking {
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .capsule-code,
 .capsule-time {
-  font-size: 10.5px;
+  font-size: 11px;
 }
 
 .capsule-title {
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .month-capsule,
 .month-capsule-button {
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .chart-label {
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .modal-head h3 {
-  font-size: 21px;
+  font-size: 22px;
 }
 
 .modal-context {
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .invoice-meta,
 .invoice-preview,
 .payment-row {
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .login-title {
-  font-size: 50px;
+  font-size: 52px;
 }
 
 .login-copy {
-  font-size: 15.5px;
+  font-size: 16px;
 }
 
 .login-form {
-  width: min(410px, 100%);
+  width: min(430px, 100%);
 }
 
 /* Animated underline for text actions */
@@ -2436,4 +2441,399 @@ textarea {
 [data-theme="dark"] .link-button,
 [data-theme="dark"] .sidebar-auth {
   background-image: linear-gradient(currentColor, currentColor);
+}
+
+/* ---------- manual scheduling and drag feedback ---------- */
+
+.manual-palette {
+  margin-bottom: var(--sp-6);
+  padding: var(--sp-4) var(--sp-5);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--surface-soft);
+}
+
+.manual-task-list {
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.manual-task-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--brass);
+  border-radius: var(--r-control);
+  background: var(--surface);
+  cursor: grab;
+  transition:
+    border-color var(--dur-1) var(--ease),
+    box-shadow var(--dur-2) var(--ease),
+    transform var(--dur-1) var(--ease);
+}
+
+.manual-task-item:hover {
+  border-color: var(--brass);
+  box-shadow: var(--shadow-card);
+  transform: translateY(-1px);
+}
+
+.manual-task-item:active {
+  cursor: grabbing;
+}
+
+.manual-task-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.manual-task-code {
+  color: var(--brass-dark);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+[data-theme="dark"] .manual-task-code {
+  color: var(--brass-light);
+}
+
+.manual-task-title {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.manual-task-meta {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.btn-small {
+  min-height: 34px;
+  padding: 7px 12px;
+  font-size: 13px;
+}
+
+.capsule.is-draggable {
+  cursor: grab;
+}
+
+.capsule.is-draggable:active {
+  cursor: grabbing;
+}
+
+.capsule.is-draggable:hover {
+  box-shadow: var(--shadow-control);
+  transform: translateY(-1px);
+}
+
+.calendar-day.is-drop-target,
+.month-cell.is-drop-target {
+  background: var(--navy-soft);
+  outline: 2px dashed var(--brass);
+  outline-offset: -2px;
+}
+
+[data-theme="dark"] .calendar-day.is-drop-target,
+[data-theme="dark"] .month-cell.is-drop-target {
+  background: #1a2d45;
+}
+
+.confirm-message {
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.manual-requirements {
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+.manual-tech-list {
+  display: grid;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--surface-soft);
+}
+
+.manual-tech-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r-tag);
+  background: var(--surface);
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.manual-tech-option:hover {
+  border-color: var(--brass);
+}
+
+.manual-tech-option.is-disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.manual-tech-option input {
+  margin-top: 3px;
+  accent-color: var(--navy);
+}
+
+.manual-tech-meta {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* ============================================================
+   Uniform bounded scroll regions
+   ============================================================ */
+
+:root {
+  --scroll-max-sm: 300px;
+  --scroll-max-md: 460px;
+  --scroll-max-lg: 640px;
+}
+
+.scroll-panel {
+  max-height: var(--scroll-max-lg);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.scroll-panel-sm {
+  max-height: var(--scroll-max-sm);
+}
+
+.scroll-panel-md {
+  max-height: var(--scroll-max-md);
+}
+
+.scroll-panel-lg {
+  max-height: var(--scroll-max-lg);
+}
+
+.scroll-panel::-webkit-scrollbar,
+.table-wrap::-webkit-scrollbar,
+.strip-list::-webkit-scrollbar,
+.task-list::-webkit-scrollbar,
+.alert-list::-webkit-scrollbar,
+.check-list::-webkit-scrollbar,
+.manual-tech-list::-webkit-scrollbar,
+.modal-body::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.scroll-panel::-webkit-scrollbar-thumb,
+.table-wrap::-webkit-scrollbar-thumb,
+.strip-list::-webkit-scrollbar-thumb,
+.task-list::-webkit-scrollbar-thumb,
+.alert-list::-webkit-scrollbar-thumb,
+.check-list::-webkit-scrollbar-thumb,
+.manual-tech-list::-webkit-scrollbar-thumb,
+.modal-body::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--line-strong);
+}
+
+.scroll-panel::-webkit-scrollbar-track,
+.table-wrap::-webkit-scrollbar-track,
+.strip-list::-webkit-scrollbar-track,
+.task-list::-webkit-scrollbar-track,
+.alert-list::-webkit-scrollbar-track,
+.check-list::-webkit-scrollbar-track,
+.manual-tech-list::-webkit-scrollbar-track,
+.modal-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.table-wrap {
+  max-height: var(--scroll-max-md);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.data-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface);
+  box-shadow: inset 0 -1px 0 var(--line-strong);
+}
+
+.strip-list {
+  max-height: var(--scroll-max-md);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.task-list {
+  max-height: var(--scroll-max-md);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.alert-list {
+  max-height: 380px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.check-list {
+  max-height: 300px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.manual-tech-list {
+  max-height: 260px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.modal-body {
+  max-height: min(70vh, 640px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.manual-palette {
+  display: flex;
+  flex-direction: column;
+  max-height: var(--scroll-max-sm);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 8px;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.calendar-panel {
+  max-height: var(--scroll-max-lg);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--sp-4) var(--sp-5);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--surface-soft);
+  padding-right: 12px;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+/* ============================================================
+   Row layout fixes for larger type
+   ============================================================ */
+
+/* Flex lists inside bounded scroll panels must never shrink their rows
+   below content height, otherwise taller text overlaps the next row. */
+.strip-list > *,
+.task-list > *,
+.alert-list > *,
+.check-list > *,
+.manual-task-list > *,
+.manual-tech-list > * {
+  flex-shrink: 0;
+}
+
+.flight-strip {
+  min-height: 64px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+.strip-code,
+.strip-title,
+.strip-meta,
+.strip-alert,
+.strip-time,
+.task-code,
+.task-title,
+.task-note {
+  line-height: 1.4;
+}
+
+.strip-main {
+  gap: 2px;
+}
+
+.task-row {
+  min-height: 60px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+.strip-status .tag,
+.strip-time {
+  flex-shrink: 0;
+}
+
+/* ============================================================
+   Automatic part pricing previews
+   ============================================================ */
+
+.price-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--surface-soft);
+}
+
+.price-summary > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.price-summary .summary-value {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.field-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
 }

@@ -65,9 +65,39 @@ function moneyMinor(value) {
   return `PKR ${((value ?? 0) / 100).toLocaleString('en-PK')}`;
 }
 
+const SUPPLY_MARKUP_PERCENT = 15;
+
+function supplyPriceMinor(purchaseCostMinor) {
+  return Math.round((purchaseCostMinor ?? 0) * (1 + SUPPLY_MARKUP_PERCENT / 100));
+}
+
+function minorFromInput(value) {
+  const numeric = Number(value);
+  return Number.isFinite(numeric) && numeric > 0 ? Math.round(numeric * 100) : 0;
+}
+
+function movementUnitPriceMinor(row) {
+  if (row.type === 'issue') {
+    return row.unitPriceMinor ?? null;
+  }
+  if (row.type === 'receipt') {
+    return row.unitCostMinor ?? null;
+  }
+  return null;
+}
+
+function movementTotalMinor(row) {
+  if (row.type === 'issue') {
+    return row.totalPriceMinor ?? null;
+  }
+  if (row.type === 'receipt') {
+    return row.totalCostMinor ?? null;
+  }
+  return null;
+}
+
 function ReceiveModal({ part, onClose, onDone }) {
   const [quantity, setQuantity] = useState('1');
-  const [unitCost, setUnitCost] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
 
@@ -75,16 +105,16 @@ function ReceiveModal({ part, onClose, onDone }) {
     return null;
   }
 
+  const quantityNumber = Math.max(0, Math.floor(Number(quantity) || 0));
+  const unitPurchaseMinor = part.purchaseCostMinor ?? 0;
+  const orderTotalMinor = unitPurchaseMinor * quantityNumber;
+
   const submit = async (event) => {
     event.preventDefault();
     setSaving(true);
     setError(null);
     try {
-      const payload = { quantity: Number(quantity) };
-      if (unitCost !== '') {
-        payload.unitCostMinor = Math.round(Number(unitCost) * 100);
-      }
-      await api.parts.receive(part.id, payload);
+      await api.parts.receive(part.id, { quantity: Number(quantity) });
       onClose();
       await onDone();
     } catch (failure) {
@@ -96,6 +126,10 @@ function ReceiveModal({ part, onClose, onDone }) {
 
   return (
     <Modal open title={`Receive ${part.name}`} micro={`${part.sku} · stock receipt`} onClose={onClose}>
+      <p className="modal-context">
+        Order quantity uses the purchase price stored on this part. The order total updates
+        automatically as quantity changes.
+      </p>
       <form className="form-grid" onSubmit={submit}>
         <label className="field-label" htmlFor="receipt-quantity">
           Quantity received
@@ -110,18 +144,16 @@ function ReceiveModal({ part, onClose, onDone }) {
           required
         />
 
-        <label className="field-label" htmlFor="receipt-cost">
-          Unit purchase cost (PKR, optional)
-        </label>
-        <input
-          id="receipt-cost"
-          className="field u-tabular"
-          type="number"
-          min="0"
-          step="0.01"
-          value={unitCost}
-          onChange={(event) => setUnitCost(event.target.value)}
-        />
+        <div className="price-summary" aria-live="polite">
+          <div>
+            <span className="summary-label">Unit purchase price</span>
+            <span className="summary-value u-tabular">{moneyMinor(unitPurchaseMinor)}</span>
+          </div>
+          <div>
+            <span className="summary-label">Order total</span>
+            <span className="summary-value u-tabular">{moneyMinor(orderTotalMinor)}</span>
+          </div>
+        </div>
 
         {error ? <p className="form-error">{error}</p> : null}
 
@@ -154,6 +186,10 @@ function StockActionModal({ action, onClose, onDone }) {
 
   const { mode, row } = action;
   const isIssue = mode === 'issue';
+  const quantityNumber = Math.max(0, Math.floor(Number(quantity) || 0));
+  const unitPurchaseMinor = row.purchaseCostMinor ?? 0;
+  const unitSupplyMinor = row.billingPriceMinor ?? supplyPriceMinor(unitPurchaseMinor);
+  const supplyTotalMinor = unitSupplyMinor * quantityNumber;
 
   const submit = async (event) => {
     event.preventDefault();
@@ -205,6 +241,28 @@ function StockActionModal({ action, onClose, onDone }) {
           required
         />
 
+        {isIssue ? (
+          <div className="price-summary" aria-live="polite">
+            <div>
+              <span className="summary-label">Purchase cost</span>
+              <span className="summary-value u-tabular">{moneyMinor(unitPurchaseMinor)}</span>
+            </div>
+            <div>
+              <span className="summary-label">Supply price (+{SUPPLY_MARKUP_PERCENT}%)</span>
+              <span className="summary-value u-tabular">{moneyMinor(unitSupplyMinor)}</span>
+            </div>
+            <div>
+              <span className="summary-label">Work-order charge</span>
+              <span className="summary-value u-tabular">{moneyMinor(supplyTotalMinor)}</span>
+            </div>
+          </div>
+        ) : (
+          <p className="field-hint">
+            Reserved parts are billed at supply price, {SUPPLY_MARKUP_PERCENT}% above the part's
+            purchase price, once issued to the work order.
+          </p>
+        )}
+
         {error ? <p className="form-error">{error}</p> : null}
 
         <div className="form-actions">
@@ -236,7 +294,7 @@ function CreatePartModal({ open, onClose, onDone }) {
         ...(form.storageLocation ? { storageLocation: form.storageLocation } : {}),
         onHandQty: Number(form.onHandQty),
         reorderThreshold: Number(form.reorderThreshold),
-        defaultBillingPriceMinor: Math.round(Number(form.price) * 100),
+        purchaseCostMinor: minorFromInput(form.price),
       });
       setForm(EMPTY_FORM);
       onClose();
@@ -313,7 +371,7 @@ function CreatePartModal({ open, onClose, onDone }) {
         </div>
 
         <label className="field-label" htmlFor="part-price">
-          Default billing price (PKR)
+          Purchase price per unit (PKR)
         </label>
         <input
           id="part-price"
@@ -324,6 +382,23 @@ function CreatePartModal({ open, onClose, onDone }) {
           value={form.price}
           onChange={(event) => setForm({ ...form, price: event.target.value })}
         />
+
+        <div className="price-summary" aria-live="polite">
+          <div>
+            <span className="summary-label">Purchase price</span>
+            <span className="summary-value u-tabular">{moneyMinor(minorFromInput(form.price))}</span>
+          </div>
+          <div>
+            <span className="summary-label">Supply price (+{SUPPLY_MARKUP_PERCENT}%)</span>
+            <span className="summary-value u-tabular">
+              {moneyMinor(supplyPriceMinor(minorFromInput(form.price)))}
+            </span>
+          </div>
+        </div>
+        <p className="field-hint">
+          Enter the price once. Stock receipts reuse this purchase price and work orders are
+          supplied at the automatic {SUPPLY_MARKUP_PERCENT}% markup.
+        </p>
 
         {error ? <p className="form-error">{error}</p> : null}
 
@@ -356,7 +431,6 @@ export default function InventoryPage() {
     storageLocation: '',
     reorderThreshold: '0',
     purchaseCost: '0',
-    billingPrice: '0',
   });
   const [partSaving, setPartSaving] = useState(false);
   const [selectedPart, setSelectedPart] = useState(null);
@@ -423,8 +497,7 @@ export default function InventoryPage() {
         name: partEdit.name,
         storageLocation: partEdit.storageLocation,
         reorderThreshold: Number(partEdit.reorderThreshold),
-        purchaseCostMinor: Math.round(Number(partEdit.purchaseCost) * 100),
-        defaultBillingPriceMinor: Math.round(Number(partEdit.billingPrice) * 100),
+        purchaseCostMinor: minorFromInput(partEdit.purchaseCost),
       });
       setEditingPart(null);
       await reload();
@@ -451,7 +524,6 @@ export default function InventoryPage() {
         storageLocation: selectedPart.storageLocation ?? '',
         reorderThreshold: String(selectedPart.reorderThreshold ?? 0),
         purchaseCost: ((selectedPart.purchaseCostMinor ?? 0) / 100).toFixed(2),
-        billingPrice: ((selectedPart.defaultBillingPriceMinor ?? 0) / 100).toFixed(2),
       });
       setSelectedPart(null);
     };
@@ -500,15 +572,15 @@ export default function InventoryPage() {
             <span className="summary-value u-tabular">{selectedPart.availableQty ?? 0}</span>
           </div>
           <div>
-            <span className="summary-label">Purchase cost</span>
+            <span className="summary-label">Purchase price</span>
             <span className="summary-value u-tabular">
               {moneyMinor(selectedPart.purchaseCostMinor)}
             </span>
           </div>
           <div>
-            <span className="summary-label">Default billing price</span>
+            <span className="summary-label">Supply price (+{SUPPLY_MARKUP_PERCENT}%)</span>
             <span className="summary-value u-tabular">
-              {moneyMinor(selectedPart.defaultBillingPriceMinor)}
+              {moneyMinor(supplyPriceMinor(selectedPart.purchaseCostMinor))}
             </span>
           </div>
         </Card>
@@ -643,6 +715,24 @@ export default function InventoryPage() {
                   ),
                 },
                 { key: 'quantity', label: 'Qty', align: 'right' },
+                {
+                  key: 'unitPrice',
+                  label: 'Unit price',
+                  align: 'right',
+                  render: (row) => {
+                    const value = movementUnitPriceMinor(row);
+                    return value == null ? '—' : moneyMinor(value);
+                  },
+                },
+                {
+                  key: 'totalValue',
+                  label: 'Total value',
+                  align: 'right',
+                  render: (row) => {
+                    const value = movementTotalMinor(row);
+                    return value == null ? '—' : moneyMinor(value);
+                  },
+                },
                 { key: 'balanceAfter', label: 'On hand after', align: 'right' },
                 {
                   key: 'reference',
@@ -782,13 +872,16 @@ export default function InventoryPage() {
                   render: (row) => row.storageLocation ?? '—',
                 },
                 {
-                  key: 'prices',
-                  label: 'Cost / price',
+                  key: 'purchasePrice',
+                  label: 'Purchase price',
                   align: 'right',
-                  render: (row) =>
-                    `${moneyMinor(row.purchaseCostMinor)} / ${moneyMinor(
-                      row.defaultBillingPriceMinor,
-                    )}`,
+                  render: (row) => moneyMinor(row.purchaseCostMinor),
+                },
+                {
+                  key: 'supplyPrice',
+                  label: `Supply price (+${SUPPLY_MARKUP_PERCENT}%)`,
+                  align: 'right',
+                  render: (row) => moneyMinor(supplyPriceMinor(row.purchaseCostMinor)),
                 },
                 { key: 'onHandQty', label: 'On hand', align: 'right' },
                 { key: 'reservedQty', label: 'Reserved', align: 'right' },
@@ -819,7 +912,6 @@ export default function InventoryPage() {
                                   storageLocation: row.storageLocation ?? '',
                                   reorderThreshold: String(row.reorderThreshold ?? 0),
                                   purchaseCost: ((row.purchaseCostMinor ?? 0) / 100).toFixed(2),
-                                  billingPrice: ((row.defaultBillingPriceMinor ?? 0) / 100).toFixed(2),
                                 });
                               }}
                             >
@@ -960,6 +1052,24 @@ export default function InventoryPage() {
                   render: (row) => `${row.partId?.sku ?? '—'} · ${row.partId?.name ?? ''}`,
                 },
                 { key: 'quantity', label: 'Qty', align: 'right' },
+                {
+                  key: 'unitPrice',
+                  label: 'Unit price',
+                  align: 'right',
+                  render: (row) => {
+                    const value = movementUnitPriceMinor(row);
+                    return value == null ? '—' : moneyMinor(value);
+                  },
+                },
+                {
+                  key: 'totalValue',
+                  label: 'Total value',
+                  align: 'right',
+                  render: (row) => {
+                    const value = movementTotalMinor(row);
+                    return value == null ? '—' : moneyMinor(value);
+                  },
+                },
                 { key: 'balanceAfter', label: 'On hand after', align: 'right' },
                 {
                   key: 'reference',
@@ -1041,7 +1151,7 @@ export default function InventoryPage() {
               </div>
               <div>
                 <label className="field-label" htmlFor="edit-part-cost">
-                  Purchase cost (PKR)
+                  Purchase price (PKR)
                 </label>
                 <input
                   id="edit-part-cost"
@@ -1056,20 +1166,24 @@ export default function InventoryPage() {
                 />
               </div>
             </div>
-            <label className="field-label" htmlFor="edit-part-billing">
-              Default billing price (PKR)
-            </label>
-            <input
-              id="edit-part-billing"
-              className="field u-tabular"
-              type="number"
-              min="0"
-              step="0.01"
-              value={partEdit.billingPrice}
-              onChange={(event) =>
-                setPartEdit((current) => ({ ...current, billingPrice: event.target.value }))
-              }
-            />
+            <div className="price-summary" aria-live="polite">
+              <div>
+                <span className="summary-label">Purchase price</span>
+                <span className="summary-value u-tabular">
+                  {moneyMinor(minorFromInput(partEdit.purchaseCost))}
+                </span>
+              </div>
+              <div>
+                <span className="summary-label">Supply price (+{SUPPLY_MARKUP_PERCENT}%)</span>
+                <span className="summary-value u-tabular">
+                  {moneyMinor(supplyPriceMinor(minorFromInput(partEdit.purchaseCost)))}
+                </span>
+              </div>
+            </div>
+            <p className="field-hint">
+              Updating the purchase price automatically updates the supply price and future
+              stock receipts.
+            </p>
             <div className="form-actions">
               <button type="button" className="btn btn-secondary" onClick={() => setEditingPart(null)}>
                 Cancel

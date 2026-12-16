@@ -101,7 +101,7 @@ const parts = await Part.create([
     onHandQty: 5,
     reorderThreshold: 5,
     purchaseCostMinor: 850000,
-    defaultBillingPriceMinor: 1200000,
+    defaultBillingPriceMinor: 977500,
   },
   {
     sku: 'P-118',
@@ -111,7 +111,7 @@ const parts = await Part.create([
     reservedQty: 2,
     reorderThreshold: 3,
     purchaseCostMinor: 450000,
-    defaultBillingPriceMinor: 600000,
+    defaultBillingPriceMinor: 517500,
   },
 ]);
 

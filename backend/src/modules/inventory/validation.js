@@ -23,7 +23,6 @@ export const createPartSchema = z.object({
   reservedQty: quantity.optional(),
   reorderThreshold: quantity.optional(),
   purchaseCostMinor: price.optional(),
-  defaultBillingPriceMinor: price.optional(),
   currency: z.string().trim().length(3).optional(),
   modelTags: z.array(z.string().trim().min(1).max(80)).optional(),
   isBillable: z.boolean().optional(),
@@ -43,7 +42,6 @@ export const listPartsQuerySchema = z.object({
 
 export const receiptSchema = z.object({
   quantity: z.number().int().min(1),
-  unitCostMinor: z.number().int().min(0).optional(),
   note: z.string().trim().max(500).optional(),
 });
 

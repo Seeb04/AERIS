@@ -138,6 +138,16 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
+    manualAssign: (payload) =>
+      request('/schedules/manual-assignments', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    reschedule: (scheduleId, taskId, payload) =>
+      request(`/schedules/${scheduleId}/assignments/${taskId}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }),
     repair: (id, payload) =>
       request(`/schedules/${id}/repair-proposals`, {
         method: 'POST',

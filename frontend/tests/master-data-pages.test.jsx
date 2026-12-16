@@ -300,7 +300,8 @@ describe('inventory page', () => {
     expect(await screen.findByText('Seal Kit B')).toBeInTheDocument();
     expect(screen.getByText('P-205')).toBeInTheDocument();
     expect(screen.getByText('Low stock')).toBeInTheDocument();
-    expect(screen.getByText('PKR 8,500 / PKR 12,000')).toBeInTheDocument();
+    expect(screen.getByText('PKR 8,500')).toBeInTheDocument();
+    expect(screen.getByText('PKR 9,775')).toBeInTheDocument();
     expect(screen.getAllByText('2').length).toBeGreaterThan(0);
   });
 
@@ -314,9 +315,10 @@ describe('inventory page', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Seal Kit B' }));
 
     expect(await screen.findByText('Part overview')).toBeInTheDocument();
-    expect(screen.getByText('Purchase cost')).toBeInTheDocument();
-    expect(screen.getByText('Default billing price')).toBeInTheDocument();
+    expect(screen.getByText('Purchase price')).toBeInTheDocument();
+    expect(screen.getByText('Supply price (+15%)')).toBeInTheDocument();
     expect(screen.getAllByText('PKR 8,500').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('PKR 9,775').length).toBeGreaterThan(0);
     expect(screen.getByText('Shelf B-01')).toBeInTheDocument();
     expect(screen.getByText('Linked work-order demand')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'WO-0001' })).toHaveAttribute(
@@ -353,7 +355,10 @@ describe('resource booking calendar', () => {  it('shows approved bookings for t
     expect(
       await screen.findByRole('heading', { name: 'Ayesha Khan schedule' }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/WO-1001/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Calendar date'), {
+      target: { value: '2026-12-14' },
+    });
+    expect(await screen.findByText(/WO-1001/)).toBeInTheDocument();
     expect(screen.getByText(/T-01/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Day' }));
@@ -403,6 +408,9 @@ describe('routed resource detail', () => {
     expect(await screen.findByText('Resource overview')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Ayesha Khan' })).toBeInTheDocument();
     expect(screen.getByText('Availability calendar')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Calendar date'), {
+      target: { value: '2026-12-14' },
+    });
     expect(await screen.findByText(/WO-1001/)).toBeInTheDocument();
     expect(screen.getByText('Electrical, General')).toBeInTheDocument();
 

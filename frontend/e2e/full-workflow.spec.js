@@ -185,6 +185,7 @@ test('creates a manual technician assignment proposal from Resources', async ({ 
   await expect(page).toHaveURL(/\/resources\/[a-f0-9]{24}$/);
   await expect(page.getByRole('heading', { name: 'Ayesha Khan' })).toBeVisible();
   await expect(page.getByText('Availability calendar')).toBeVisible();
+  await page.getByLabel('Calendar date').fill('2026-12-14');
   await expect(page.getByText(/WO-1001/).first()).toBeVisible();
   await page.getByRole('button', { name: 'Assign to task' }).click();
   await expect(page.getByRole('dialog').getByRole('heading', { name: 'Candidate preview' })).toBeVisible();
@@ -194,6 +195,7 @@ test('creates a manual technician assignment proposal from Resources', async ({ 
   const calendarRow = page.getByRole('row').filter({ hasText: 'Ayesha Khan' });
   await calendarRow.getByRole('button', { name: 'Calendar' }).click();
   const calendarDialog = page.getByRole('dialog');
+  await calendarDialog.getByLabel('Calendar date').fill('2026-12-14');
   await expect(calendarDialog.getByText(/T-03/)).toBeVisible();
   await expect(calendarDialog.getByText(/WO-1001/)).toBeVisible();
   await calendarDialog.getByRole('button', { name: 'Close' }).first().click();
@@ -390,4 +392,61 @@ test('theme toggle switches modes and persists across reloads', async ({ page })
 
   await page.getByRole('button', { name: 'Switch to light mode' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+});
+
+test('manual scheduling uses drag, confirmation, and cancelling a dragged booking', async ({ page }) => {
+  await page.goto('/login');
+  await page.getByLabel('Email').fill('admin@aeris.example');
+  await page.getByLabel('Password').fill('ChangeMe-12345');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible();
+
+  await openNav(page, 'MAINTENANCE', 'Scheduling');
+  await page.getByRole('tab', { name: 'Calendar' }).click();
+
+  await expect(page.getByText('Manual scheduling')).toBeVisible();
+  const manualTask = page.locator('.manual-task-item').first();
+  await expect(manualTask).toBeVisible();
+  await manualTask.evaluate((source, index) => {
+    const dataTransfer = new DataTransfer();
+    source.dispatchEvent(
+      new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer }),
+    );
+    const target = document.querySelectorAll('.calendar-day')[index];
+    target.dispatchEvent(
+      new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer }),
+    );
+    target.dispatchEvent(
+      new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }),
+    );
+  }, 0);
+
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading', { name: 'Confirm manual schedule' })).toBeVisible();
+  await expect(dialog.getByText(/Schedule WO-/)).toBeVisible();
+  await dialog.getByLabel('Start').fill('2026-12-14T10:00');
+  await dialog.getByLabel('End').fill('2026-12-14T12:00');
+  await expect(dialog.getByRole('checkbox', { name: /Ayesha Khan/ })).toBeChecked();
+  await dialog.getByRole('button', { name: 'Confirm schedule' }).click();
+  await expect(page.getByText('Manual schedule updated')).toBeVisible();
+
+  const capsule = page.locator('.capsule.is-draggable').first();
+  await expect(capsule).toBeVisible();
+  await capsule.evaluate((source, index) => {
+    const dataTransfer = new DataTransfer();
+    source.dispatchEvent(
+      new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer }),
+    );
+    const target = document.querySelectorAll('.calendar-day')[index];
+    target.dispatchEvent(
+      new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer }),
+    );
+    target.dispatchEvent(
+      new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }),
+    );
+  }, 2);
+  const moveDialog = page.getByRole('dialog');
+  await expect(moveDialog.getByRole('heading', { name: 'Confirm reschedule' })).toBeVisible();
+  await expect(moveDialog.getByText(/Move /)).toBeVisible();
+  await moveDialog.getByRole('button', { name: 'Cancel' }).click();
 });

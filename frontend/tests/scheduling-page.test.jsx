@@ -51,6 +51,19 @@ const openWorkOrder = {
   aircraftId: { id: 'a1', registration: 'PK-ABC' },
 };
 
+const pendingTask = {
+  id: 't3',
+  code: 'T-03',
+  title: 'Manual task',
+  status: 'pending',
+  durationMinutes: 60,
+  windowStart: null,
+  windowEnd: null,
+  bayRequired: false,
+  qualificationRequirements: [{ qualification: 'General', count: 1 }],
+  workOrderId: { id: 'wo1', code: 'WO-0001', title: 'Routine inspection package' },
+};
+
 let calls;
 
 function reply(data) {
@@ -70,11 +83,49 @@ beforeEach(() => {
       if (target.includes('/schedules/proposals')) {
         return reply(proposed);
       }
+      if (target.includes('/schedules/manual-assignments')) {
+        return reply({
+          id: 'manual-1',
+          kind: 'manual',
+          status: 'approved',
+          assignments: [],
+          unscheduled: [],
+        });
+      }
+      if (target.includes('/schedules/schedule-1/assignments/t1')) {
+        return reply({ ...proposed, status: 'approved' });
+      }
       if (target.includes('/schedules/') && target.includes('/approve')) {
         return reply({ ...proposed, status: 'approved' });
       }
       if (target.includes('/schedules')) {
         return reply([proposed]);
+      }
+      if (target.includes('/tasks')) {
+        return reply([pendingTask]);
+      }
+      if (target.includes('/resources/availability')) {
+        if (target.includes('type=technician')) {
+          return reply([
+            {
+              id: 'r1',
+              code: 'TEC-01',
+              name: 'Ayesha Khan',
+              qualifications: ['General'],
+              available: true,
+              availabilityReason: 'Available',
+            },
+          ]);
+        }
+        return reply([
+          {
+            id: 'bay1',
+            code: 'BAY-01',
+            name: 'Bay 1',
+            available: true,
+            availabilityReason: 'Available',
+          },
+        ]);
       }
       if (target.includes('/work-orders')) {
         return reply([openWorkOrder]);
@@ -188,5 +239,82 @@ describe('scheduling page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Conflict details' }));
     dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('T-02 · conflict details')).toBeInTheDocument();
+  });
+
+  it('schedules an unscheduled task manually after confirming', async () => {
+    renderPage();
+
+    await screen.findByText('SCH-DULE-1');
+    fireEvent.click(screen.getByRole('tab', { name: 'Calendar' }));
+    expect(await screen.findByText('Manual task')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Schedule/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect(
+      within(dialog).getByRole('heading', { name: 'Confirm manual schedule' }),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText(/Schedule WO-0001 \/ T-03/)).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(within(dialog).getByRole('checkbox', { name: /Ayesha Khan/ })).toBeChecked();
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm schedule' }));
+
+    await waitFor(() => {
+      const call = calls.find(
+        (item) =>
+          item.url.includes('/schedules/manual-assignments') && item.method === 'POST',
+      );
+      expect(call).toBeDefined();
+      expect(JSON.parse(call.body)).toMatchObject({
+        taskId: 't3',
+        technicianIds: ['r1'],
+        bayId: null,
+      });
+    });
+    expect(await screen.findByText(/T-03 scheduled/)).toBeInTheDocument();
+  });
+
+  it('asks for confirmation before moving a dragged booking', async () => {
+    const { container } = renderPage();
+
+    await screen.findByText('SCH-DULE-1');
+    fireEvent.click(screen.getByRole('tab', { name: 'Calendar' }));
+    const capsule = container.querySelector('.capsule.is-draggable');
+    const days = container.querySelectorAll('.calendar-day');
+    expect(capsule).not.toBeNull();
+    expect(days.length).toBe(7);
+
+    const dataTransfer = {
+      data: {},
+      effectAllowed: '',
+      dropEffect: '',
+      setData(type, value) {
+        this.data[type] = value;
+      },
+      getData(type) {
+        return this.data[type] ?? '';
+      },
+    };
+    fireEvent.dragStart(capsule, { dataTransfer });
+    fireEvent.dragOver(days[1], { dataTransfer });
+    fireEvent.drop(days[1], { dataTransfer });
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('heading', { name: 'Confirm reschedule' })).toBeInTheDocument();
+    expect(within(dialog).getByText(/Move WO-0001 \/ T-01/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm move' }));
+
+    await waitFor(() => {
+      const call = calls.find(
+        (item) =>
+          item.url.includes('/schedules/schedule-1/assignments/t1') &&
+          item.method === 'PATCH',
+      );
+      expect(call).toBeDefined();
+      expect(JSON.parse(call.body)).toHaveProperty('startAt');
+      expect(JSON.parse(call.body)).toHaveProperty('endAt');
+    });
+    expect(await screen.findByText(/T-01 moved/)).toBeInTheDocument();
   });
 });
