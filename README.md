@@ -56,28 +56,6 @@ authority for access.
 - Maintenance, inventory, finance, workload and historical stock reporting.
 - Staff administration with technician links, audit history and self-lockout protection.
 
-## Testing
-
-```powershell
-cd solver
-.\.venv\Scripts\python -m pytest
-
-cd ..\backend
-npm test
-
-cd ..\frontend
-npm test
-npm run build
-npm run test:e2e
-```
-
-Current verified totals:
-
-- Solver: 34 passed
-- Backend: 95 passed
-- Frontend: 64 passed
-- Playwright: 10 workflows passed
-
 ## Design
 
 The frontend follows the AERIS Livery System: white and hangar-gray surfaces, a navy sidebar,
