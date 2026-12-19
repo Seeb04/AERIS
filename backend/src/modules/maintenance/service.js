@@ -1,3 +1,4 @@
+import { withTransaction } from '../../shared/db/transaction.js';
 import { AppError } from '../../shared/errors/app-error.js';
 import { escapeRegex } from '../../shared/utils/regex.js';
 import { Aircraft, Client } from '../clients-aircraft/model.js';
@@ -75,13 +76,40 @@ export async function createWorkOrder(input, actor, request) {
     );
   }
 
-  const sequence = await nextSequence('workOrder');
-  const workOrder = await WorkOrder.create({
-    ...input,
-    code: `WO-${pad(sequence, 4)}`,
-    status: 'draft',
+  const { tasks = [], ...orderInput } = input;
+  for (const taskInput of tasks) {
+    await assertPartsExist(taskInput.parts);
+  }
+
+  const workOrderId = await withTransaction(async (session) => {
+    const sequence = await nextSequence('workOrder', session);
+    const [workOrder] = await WorkOrder.create(
+      [
+        {
+          ...orderInput,
+          code: `WO-${pad(sequence, 4)}`,
+          status: 'draft',
+        },
+      ],
+      { session },
+    );
+    for (const taskInput of tasks) {
+      const taskSequence = await nextSequence(`task:${workOrder._id}`, session);
+      await Task.create(
+        [
+          {
+            ...taskInput,
+            workOrderId: workOrder._id,
+            code: `T-${pad(taskSequence, 2)}`,
+            status: 'pending',
+          },
+        ],
+        { session },
+      );
+    }
+    return workOrder._id;
   });
-  return getWorkOrder(workOrder.id);
+  return getWorkOrder(workOrderId);
 }
 
 export async function listWorkOrders({ search, status, aircraftId, clientId } = {}) {

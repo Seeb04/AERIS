@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -35,11 +35,50 @@ function reply(data) {
   return Promise.resolve({ ok: true, status: 200, json: async () => ({ data }) });
 }
 
+let calls;
+
 beforeEach(() => {
+  calls = [];
   vi.stubGlobal(
     'fetch',
-    vi.fn((url) => {
+    vi.fn((url, options = {}) => {
       const target = String(url);
+      const method = options.method ?? 'GET';
+      calls.push({ url: target, method, body: options.body });
+      if (target.endsWith('/work-orders') && method === 'POST') {
+        return reply({
+          ...order,
+          id: 'wo2',
+          code: 'WO-0002',
+          title: 'Inline job',
+          status: 'draft',
+          taskCount: 1,
+          completedTaskCount: 0,
+        });
+      }
+      if (target.includes('/work-orders/wo2/availability')) {
+        return reply({ workOrderId: 'wo2', tasks: [] });
+      }
+      if (target.includes('/work-orders/wo2/tasks')) {
+        return reply([
+          {
+            ...task,
+            id: 't2',
+            code: 'T-01',
+            title: 'Hydraulic check',
+            workOrderId: { id: 'wo2', code: 'WO-0002', title: 'Inline job' },
+          },
+        ]);
+      }
+      if (target.includes('/work-orders/wo2')) {
+        return reply({
+          ...order,
+          id: 'wo2',
+          code: 'WO-0002',
+          title: 'Inline job',
+          status: 'draft',
+        });
+      }
       if (target.includes('/work-orders/availability?')) {
         return reply([
           { workOrderId: 'wo1', conflictCount: 1, uncheckedCount: 0, tasks: [] },
@@ -71,6 +110,9 @@ beforeEach(() => {
       }
       if (target.includes('/clients')) {
         return reply([{ id: 'c1', displayName: 'Northstar Aviation' }]);
+      }
+      if (target.includes('/parts')) {
+        return reply([{ id: 'p1', sku: 'P-205', name: 'Seal Kit B' }]);
       }
       if (target.includes('/aircraft')) {
         return reply([
@@ -137,6 +179,79 @@ describe('work orders page', () => {
       'href',
       '/work-orders/wo1/tasks/t1',
     );
+  });
+
+  it('creates a work order with inline tasks and opens the new work order detail', async () => {
+    renderPage();
+
+    await screen.findByText('WO-0001');
+    fireEvent.click(screen.getByRole('button', { name: 'New work order' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Client'), { target: { value: 'c1' } });
+    fireEvent.change(within(dialog).getByLabelText('Aircraft'), { target: { value: 'a1' } });
+    fireEvent.change(within(dialog).getByLabelText('Title'), { target: { value: 'Inline job' } });
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add task' }));
+    const firstCard = dialog.querySelector('.task-draft-card');
+    fireEvent.change(within(firstCard).getByLabelText('Task title'), {
+      target: { value: 'Hydraulic check' },
+    });
+    fireEvent.change(within(firstCard).getByLabelText('Duration (minutes)'), {
+      target: { value: '90' },
+    });
+    fireEvent.change(
+      within(firstCard).getByLabelText('Qualification slots (name:count, comma separated)'),
+      { target: { value: 'Electrical:1, General:1' } },
+    );
+    fireEvent.click(within(firstCard).getByLabelText('Requires a maintenance bay'));
+    fireEvent.click(within(firstCard).getByRole('button', { name: /Add part requirement/ }));
+    fireEvent.change(within(firstCard).getByLabelText('Task 1 part 1'), {
+      target: { value: 'p1' },
+    });
+    fireEvent.change(within(firstCard).getByLabelText('Quantity for task 1 part 1'), {
+      target: { value: '2' },
+    });
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add task' }));
+    const secondCard = dialog.querySelectorAll('.task-draft-card')[1];
+    fireEvent.change(within(secondCard).getByLabelText('Task title'), {
+      target: { value: 'Second check' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create work order' }));
+
+    await waitFor(() => {
+      const call = calls.find(
+        (item) => item.method === 'POST' && item.url.endsWith('/work-orders'),
+      );
+      expect(call).toBeDefined();
+      expect(JSON.parse(call.body)).toMatchObject({
+        clientId: 'c1',
+        aircraftId: 'a1',
+        title: 'Inline job',
+        priority: 'normal',
+        tasks: [
+          {
+            title: 'Hydraulic check',
+            durationMinutes: 90,
+            bayRequired: true,
+            qualificationRequirements: [
+              { qualification: 'Electrical', count: 1 },
+              { qualification: 'General', count: 1 },
+            ],
+            parts: [{ partId: 'p1', requiredQty: 2 }],
+          },
+          {
+            title: 'Second check',
+            durationMinutes: 60,
+            bayRequired: false,
+          },
+        ],
+      });
+    });
+
+    expect(await screen.findByText('Maintenance tasks')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Inline job' })).toBeInTheDocument();
+    expect(screen.getByText('Hydraulic check')).toBeInTheDocument();
   });
 
   it('opens a task directly from its URL and returns to the work order', async () => {

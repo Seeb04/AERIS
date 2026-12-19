@@ -2837,3 +2837,131 @@ textarea {
   font-size: 13px;
   line-height: 1.5;
 }
+
+/* ============================================================
+   Inline task rows in the New work order modal
+   ============================================================ */
+
+.task-draft-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-4);
+  padding-top: var(--sp-2);
+  border-top: 1px solid var(--line-soft);
+}
+
+.task-draft-section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-4);
+}
+
+.task-draft-section-head .field-label {
+  display: block;
+  margin-bottom: 2px;
+}
+
+.task-draft-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.task-draft-card {
+  padding: var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--surface-soft);
+}
+
+.task-draft-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-3);
+}
+
+.task-draft-head strong {
+  font-size: var(--text-sm);
+  color: var(--navy);
+}
+
+[data-theme="dark"] .task-draft-head strong {
+  color: var(--brass-light);
+}
+
+.task-draft-card .field-label {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.task-draft-card .field,
+.task-draft-card .checkbox-row {
+  margin-bottom: var(--sp-3);
+}
+
+.task-draft-card .form-row {
+  margin-bottom: var(--sp-3);
+}
+
+.task-draft-card .form-row .field {
+  margin-bottom: 0;
+}
+
+.task-draft-card .part-list {
+  margin-bottom: var(--sp-2);
+}
+
+.task-draft-card .part-add {
+  margin-bottom: 0;
+}
+
+.task-draft-card .part-row .field {
+  margin-bottom: 0;
+}
+
+.manual-task-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.manual-task-group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.manual-task-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 0 2px;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+}
+
+.manual-task-group-head .u-mono {
+  color: var(--navy);
+  font-weight: 600;
+}
+
+[data-theme="dark"] .manual-task-group-head .u-mono {
+  color: var(--brass-light);
+}
+
+.manual-task-group-count {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.task-draft-section-head .btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}

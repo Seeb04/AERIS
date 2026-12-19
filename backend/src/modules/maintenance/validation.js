@@ -18,6 +18,22 @@ const partRequirementSchema = z.object({
   requiredQty: z.number().int().min(1),
 });
 
+export const createTaskSchema = z
+  .object({
+    title: z.string().trim().min(2).max(160),
+    description: z.string().trim().max(2000).optional(),
+    durationMinutes: z.number().int().min(1).max(10080),
+    windowStart: optionalDate,
+    windowEnd: optionalDate,
+    bayRequired: z.boolean().optional(),
+    qualificationRequirements: z.array(qualificationRequirementSchema).optional(),
+    parts: z.array(partRequirementSchema).optional(),
+  })
+  .refine(
+    (value) => !value.windowStart || !value.windowEnd || value.windowEnd > value.windowStart,
+    { message: 'windowEnd must be after windowStart' },
+  );
+
 export const createWorkOrderSchema = z
   .object({
     clientId: objectIdSchema,
@@ -27,6 +43,7 @@ export const createWorkOrderSchema = z
     priority: z.enum(['low', 'normal', 'high', 'urgent']).optional(),
     requestedStart: optionalDate,
     requestedEnd: optionalDate,
+    tasks: z.array(createTaskSchema).max(20).optional(),
   })
   .refine(
     (value) =>
@@ -51,22 +68,6 @@ export const updateWorkOrderSchema = z
 export const workOrderStatusSchema = z.object({
   status: z.enum(WORK_ORDER_STATUSES),
 });
-
-export const createTaskSchema = z
-  .object({
-    title: z.string().trim().min(2).max(160),
-    description: z.string().trim().max(2000).optional(),
-    durationMinutes: z.number().int().min(1).max(10080),
-    windowStart: optionalDate,
-    windowEnd: optionalDate,
-    bayRequired: z.boolean().optional(),
-    qualificationRequirements: z.array(qualificationRequirementSchema).optional(),
-    parts: z.array(partRequirementSchema).optional(),
-  })
-  .refine(
-    (value) => !value.windowStart || !value.windowEnd || value.windowEnd > value.windowStart,
-    { message: 'windowEnd must be after windowStart' },
-  );
 
 export const updateTaskSchema = z
   .object({

@@ -47,27 +47,26 @@ test('login to reports through the complete maintenance workflow', async ({ page
   await dialog.getByLabel('Client').selectOption({ label: clientName });
   await dialog.getByLabel('Aircraft').selectOption({ label: `${registration} · ATR 72-600` });
   await dialog.getByLabel('Title').fill(workOrderTitle);
-  await dialog.getByRole('button', { name: 'Create work order' }).click();
-
-  await page.getByText(workOrderTitle).first().click();
-  await page.getByRole('button', { name: 'Open work order' }).click();
-  await page.getByRole('button', { name: 'Add task' }).click();
-  dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Task title').fill(taskTitle);
-  await dialog.getByLabel('Duration (minutes)').fill('60');  await dialog
+  await dialog.getByRole('button', { name: 'Add task' }).click();
+  const taskCard = dialog.locator('.task-draft-card').first();
+  await taskCard.getByLabel('Task title').fill(taskTitle);
+  await taskCard.getByLabel('Duration (minutes)').fill('60');
+  await taskCard
     .getByLabel('Qualification slots (name:count, comma separated)')
     .fill('General:1');
-  await dialog.getByRole('button', { name: 'Add part requirement' }).click();
-  const partSelect = dialog.getByLabel('Part 1', { exact: true });
+  await taskCard.getByRole('button', { name: 'Add part requirement' }).click();
+  const partSelect = taskCard.getByLabel('Task 1 part 1', { exact: true });
   const partValue = await partSelect
     .locator('option')
     .filter({ hasText: 'P-118' })
     .getAttribute('value');
   await partSelect.selectOption(partValue);
-  await dialog.getByLabel('Task title').fill(taskTitle);
-  await expect(dialog.getByLabel('Task title')).toHaveValue(taskTitle);
-  await dialog.getByRole('button', { name: 'Add task' }).click();
+  await expect(taskCard.getByLabel('Task title')).toHaveValue(taskTitle);
+  await dialog.getByRole('button', { name: 'Create work order' }).click();
+
+  await expect(page.getByRole('heading', { name: workOrderTitle })).toBeVisible();
   await expect(page.getByText(taskTitle)).toBeVisible();
+  await page.getByRole('button', { name: 'Open work order' }).click();
 
   // Schedule proposal and approval
   await openNav(page, 'MAINTENANCE', 'Scheduling');
@@ -80,7 +79,7 @@ test('login to reports through the complete maintenance workflow', async ({ page
   });
   await page.getByRole('button', { name: 'Approve' }).first().click();
 
-  await page.getByRole('tab', { name: 'Calendar' }).click();
+  await page.getByRole('tab', { name: 'Assign staff' }).click();
   await expect(page.getByText('Schedule calendar')).toBeVisible();
   await expect(page.locator('.calendar-day')).toHaveCount(7);
   await page.getByRole('button', { name: '3 days' }).click();
@@ -220,6 +219,7 @@ test('creates a manual technician assignment proposal from Resources', async ({ 
   await expect(page.getByText(/Proposal saved for Ayesha Khan/)).toBeVisible();
 
   await openNav(page, 'MAINTENANCE', 'Scheduling');
+  await page.getByRole('tab', { name: 'Proposals' }).click();
   await expect(page.getByText('Manual')).toBeVisible();
 });
 
@@ -307,7 +307,10 @@ test('scheduling capsules open task and conflict detail popups', async ({ page }
   await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible();
 
   await openNav(page, 'MAINTENANCE', 'Scheduling');
-  await page.getByRole('tab', { name: 'Calendar' }).click();
+  await expect(page.getByRole('tab', { name: 'Assign staff' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
 
   await page.locator('.capsule-task-button').first().click();
   let dialog = page.getByRole('dialog');
@@ -402,9 +405,12 @@ test('manual scheduling uses drag, confirmation, and cancelling a dragged bookin
   await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible();
 
   await openNav(page, 'MAINTENANCE', 'Scheduling');
-  await page.getByRole('tab', { name: 'Calendar' }).click();
+  await expect(page.getByRole('tab', { name: 'Assign staff' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
 
-  await expect(page.getByText('Manual scheduling')).toBeVisible();
+  await expect(page.getByText(/Pick an unscheduled task/)).toBeVisible();
   const manualTask = page.locator('.manual-task-item').first();
   await expect(manualTask).toBeVisible();
   await manualTask.evaluate((source, index) => {

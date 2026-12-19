@@ -151,6 +151,11 @@ describe('scheduling page', () => {
   it('lists proposals and approves one with its version', async () => {
     renderPage();
 
+    expect(screen.getByRole('tab', { name: 'Assign staff' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    fireEvent.click(screen.getByRole('tab', { name: 'Proposals' }));
     expect(await screen.findByText('SCH-DULE-1')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
 
@@ -185,8 +190,12 @@ describe('scheduling page', () => {
   it('renders the 3/7/30-day calendar from approved assignments', async () => {
     const { container } = renderPage();
 
-    await screen.findByText('SCH-DULE-1');
-    fireEvent.click(screen.getByRole('tab', { name: 'Calendar' }));
+    await screen.findByText(/Manual task/);
+    expect(screen.getByRole('tab', { name: 'Assign staff' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByText('WO-0001')).toBeInTheDocument();
 
     expect(screen.getByText('Schedule calendar')).toBeInTheDocument();
     expect(screen.getByText(/T-01/)).toBeInTheDocument();
@@ -202,8 +211,7 @@ describe('scheduling page', () => {
   it('opens a task detail popup from a calendar capsule', async () => {
     renderPage();
 
-    await screen.findByText('SCH-DULE-1');
-    fireEvent.click(screen.getByRole('tab', { name: 'Calendar' }));
+    await screen.findByText(/Manual task/);
     fireEvent.click(screen.getByRole('button', { name: /T-01/ }));
 
     const dialog = await screen.findByRole('dialog');
@@ -219,8 +227,7 @@ describe('scheduling page', () => {
   it('opens a separate conflict detail popup from the conflict indicator and list', async () => {
     renderPage();
 
-    await screen.findByText('SCH-DULE-1');
-    fireEvent.click(screen.getByRole('tab', { name: 'Calendar' }));
+    await screen.findByText(/Manual task/);
     fireEvent.click(
       screen.getByRole('button', {
         name: /Electrical: 0 of 1 available · booked by WO-0002/,
@@ -244,8 +251,6 @@ describe('scheduling page', () => {
   it('schedules an unscheduled task manually after confirming', async () => {
     renderPage();
 
-    await screen.findByText('SCH-DULE-1');
-    fireEvent.click(screen.getByRole('tab', { name: 'Calendar' }));
     expect(await screen.findByText('Manual task')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Schedule/ }));
@@ -278,8 +283,7 @@ describe('scheduling page', () => {
   it('asks for confirmation before moving a dragged booking', async () => {
     const { container } = renderPage();
 
-    await screen.findByText('SCH-DULE-1');
-    fireEvent.click(screen.getByRole('tab', { name: 'Calendar' }));
+    await screen.findByText(/Manual task/);
     const capsule = container.querySelector('.capsule.is-draggable');
     const days = container.querySelectorAll('.calendar-day');
     expect(capsule).not.toBeNull();

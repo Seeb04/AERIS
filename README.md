@@ -23,8 +23,6 @@ real aircraft maintenance.
 backend/                 Express API, domain modules, seed scripts
 frontend/                React application and browser tests
 solver/                  Python CSP / A* scheduler and pytest suite
-design-system/           Earlier visual variant
-design-system-livery/    Current AERIS visual reference
 scripts/                 Local MongoDB start/stop helpers
 ```
 
@@ -46,12 +44,12 @@ authority for access.
 ## Core workflows
 
 - Client and aircraft directory with maintenance activity derived from work orders.
-- Work orders, independently tracked tasks, prerequisites and resource-conflict warnings.
+- Work orders, independently tracked tasks, prerequisites and resource-conflict warnings; new work orders can include optional inline tasks and open straight to their detail page.
 - Resource availability, bookings, manual technician assignment and route-addressable records.
 - Inventory receipts, issues, reservations, releases and movement history.
 - Per-part purchase pricing: receipts reuse the part's stored price with an automatic quantity total, and issued parts are supplied to work orders at a 15% markup.
 - CSP schedule proposals with approval revalidation and A* repair proposals.
-- Manual scheduling and drag-to-reschedule on the calendar with confirmation, technician selection, bay selection and backend revalidation.
+- Task-first Assign staff flow with grouped pending tasks, manual scheduling and drag-to-reschedule on the calendar with confirmation, technician selection, bay selection and backend revalidation; Generate proposal stays available for bulk auto-scheduling.
 - Itemized invoices, issue snapshots, partial payments, balances and PDF downloads.
 - Maintenance, inventory, finance, workload and historical stock reporting.
 - Staff administration with technician links, audit history and self-lockout protection.

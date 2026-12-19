@@ -106,6 +106,77 @@ describe('work orders', () => {
     expect(list.body.data[0].clientId.displayName).toBe('Northstar Aviation');
   });
 
+  it('creates a work order with inline tasks and keeps task numbering going', async () => {
+    const { client, aircraft } = await seedAircraft();
+    const part = await Part.create({ sku: 'P-205', name: 'Seal Kit B' });
+
+    const response = await post('/api/v1/work-orders', {
+      clientId: client.id,
+      aircraftId: aircraft.id,
+      title: 'Inline task job',
+      priority: 'high',
+      tasks: [
+        {
+          title: 'Initial assessment',
+          durationMinutes: 60,
+          bayRequired: true,
+          qualificationRequirements: [{ qualification: 'Electrical', count: 1 }],
+          parts: [{ partId: part.id, requiredQty: 2 }],
+        },
+        {
+          title: 'Electrical inspection',
+          durationMinutes: 120,
+        },
+      ],
+    });
+
+    expect(response.status).toBe(201);
+    const orderId = response.body.data.id;
+    const tasks = await agent.get(`/api/v1/work-orders/${orderId}/tasks`);
+    expect(tasks.body.data).toHaveLength(2);
+    expect(tasks.body.data[0]).toMatchObject({
+      code: 'T-01',
+      title: 'Initial assessment',
+      durationMinutes: 60,
+      bayRequired: true,
+      status: 'pending',
+    });
+    expect(tasks.body.data[0].qualificationRequirements[0]).toMatchObject({
+      qualification: 'Electrical',
+      count: 1,
+    });
+    expect(tasks.body.data[0].parts[0].partId.sku).toBe('P-205');
+    expect(tasks.body.data[1]).toMatchObject({ code: 'T-02', title: 'Electrical inspection' });
+
+    const added = await post(`/api/v1/work-orders/${orderId}/tasks`, {
+      title: 'Later task',
+      durationMinutes: 30,
+    });
+    expect(added.status).toBe(201);
+    expect(added.body.data.code).toBe('T-03');
+  });
+
+  it('rejects inline tasks referencing a missing part without creating the work order', async () => {
+    const { client, aircraft } = await seedAircraft();
+
+    const response = await post('/api/v1/work-orders', {
+      clientId: client.id,
+      aircraftId: aircraft.id,
+      title: 'Bad part job',
+      tasks: [
+        {
+          title: 'Initial assessment',
+          durationMinutes: 60,
+          parts: [{ partId: '000000000000000000000000', requiredQty: 1 }],
+        },
+      ],
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('INVALID_REFERENCE');
+    expect(await WorkOrder.countDocuments({})).toBe(0);
+  });
+
   it('rejects an aircraft that does not belong to the selected client', async () => {
     const { aircraft } = await seedAircraft();
     const other = await Client.create({ type: 'organization', displayName: 'Indus Charter' });

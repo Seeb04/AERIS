@@ -710,7 +710,7 @@ function ManualScheduleModal({ request, onClose, onDone }) {
 }
 
 export default function SchedulingPage() {
-  const [tab, setTab] = useState('Proposals');
+  const [tab, setTab] = useState('Assign staff');
   const [range, setRange] = useState(7);
   const [generating, setGenerating] = useState(false);
   const [repairing, setRepairing] = useState(null);
@@ -814,6 +814,22 @@ export default function SchedulingPage() {
     () => pendingTasks.filter((task) => !assignedTaskIds.has(String(task.id))),
     [pendingTasks, assignedTaskIds],
   );
+
+  const manualTaskGroups = useMemo(() => {
+    const groups = new Map();
+    for (const task of manualTasks) {
+      const key = String(task.workOrderId?.id ?? task.workOrderId ?? 'unassigned');
+      const group = groups.get(key) ?? {
+        key,
+        code: task.workOrderId?.code ?? 'Work order',
+        title: task.workOrderId?.title ?? '',
+        tasks: [],
+      };
+      group.tasks.push(task);
+      groups.set(key, group);
+    }
+    return [...groups.values()].sort((left, right) => left.code.localeCompare(right.code));
+  }, [manualTasks]);
 
   const calendarStart = startOfDay(
     calendarEntries.length
@@ -962,7 +978,7 @@ export default function SchedulingPage() {
       <PageHeader
         breadcrumb="Maintenance / Scheduling"
         title="Scheduling"
-        context="Proposals require manager review; the backend revalidates before approval"
+        context="Assign staff to pending tasks, or use Generate proposal for a bulk auto-suggestion. Bookings are revalidated on confirm."
         actions={
           <button type="button" className="btn btn-primary" onClick={() => setGenerating(true)}>
             Generate proposal
@@ -1002,7 +1018,7 @@ export default function SchedulingPage() {
       </div>
 
       <Tabs
-        items={['Proposals', 'Calendar', 'Approved', 'Conflicts']}
+        items={['Assign staff', 'Proposals', 'Approved', 'Conflicts']}
         active={tab}
         onChange={setTab}
       />
@@ -1024,50 +1040,61 @@ export default function SchedulingPage() {
           </Alert>
         ) : null}
 
-        {status === 'ready' && tab === 'Calendar' ? (
+        {status === 'ready' && tab === 'Assign staff' ? (
           <>
             <div className="manual-palette scroll-panel scroll-panel-sm">
               <SectionHeader
-                title="Manual scheduling"
-                hint="Drag an unscheduled task onto a day, or drag a booking to move it. Every drop asks for confirmation."
+                title="Assign staff"
+                hint="Pick an unscheduled task, drag it onto a day, or use Schedule… to choose time, technicians and bay. Every assignment asks for confirmation."
               />
               {manualTasks.length === 0 ? (
                 <EmptyState title="No unscheduled tasks">
                   Every pending task already has an active assignment.
                 </EmptyState>
               ) : (
-                <div className="manual-task-list">
-                  {manualTasks.map((task) => (
-                    <div
-                      key={task.id}
-                      className="manual-task-item"
-                      draggable
-                      onDragStart={(event) =>
-                        startDrag(event, { kind: 'manual', taskId: task.id })
-                      }
-                    >
-                      <div className="manual-task-main">
-                        <span className="manual-task-code u-mono">
-                          {task.workOrderId?.code ?? 'WO'} / {task.code}
-                        </span>
-                        <span className="manual-task-title">{task.title}</span>
-                        <span className="manual-task-meta">
-                          {task.durationMinutes} min
-                          {task.qualificationRequirements?.length
-                            ? ` · ${task.qualificationRequirements
-                                .map((item) => `${item.count} × ${item.qualification}`)
-                                .join(', ')}`
-                            : ''}
-                          {task.bayRequired ? ' · bay required' : ''}
+                <div className="manual-task-groups">
+                  {manualTaskGroups.map((group) => (
+                    <div key={group.key} className="manual-task-group">
+                      <div className="manual-task-group-head">
+                        <span className="u-mono">{group.code}</span>
+                        {group.title ? <span>{group.title}</span> : null}
+                        <span className="manual-task-group-count">
+                          {group.tasks.length} task{group.tasks.length === 1 ? '' : 's'}
                         </span>
                       </div>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-small"
-                        onClick={() => openManual(task)}
-                      >
-                        Schedule…
-                      </button>
+                      <div className="manual-task-list">
+                        {group.tasks.map((task) => (
+                          <div
+                            key={task.id}
+                            className="manual-task-item"
+                            draggable
+                            onDragStart={(event) =>
+                              startDrag(event, { kind: 'manual', taskId: task.id })
+                            }
+                          >
+                            <div className="manual-task-main">
+                              <span className="manual-task-code u-mono">{task.code}</span>
+                              <span className="manual-task-title">{task.title}</span>
+                              <span className="manual-task-meta">
+                                {task.durationMinutes} min
+                                {task.qualificationRequirements?.length
+                                  ? ` · ${task.qualificationRequirements
+                                      .map((item) => `${item.count} × ${item.qualification}`)
+                                      .join(', ')}`
+                                  : ''}
+                                {task.bayRequired ? ' · bay required' : ''}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-small"
+                              onClick={() => openManual(task)}
+                            >
+                              Schedule…
+                            </button>
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -1366,7 +1393,10 @@ export default function SchedulingPage() {
         open={generating}
         workOrders={workOrders}
         onClose={() => setGenerating(false)}
-        onDone={reload}
+        onDone={() => {
+          setTab('Proposals');
+          return reload();
+        }}
       />
       <RepairModal
         key={repairing?.id ?? 'repair-none'}

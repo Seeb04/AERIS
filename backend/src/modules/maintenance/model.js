@@ -37,12 +37,12 @@ const counterSchema = new Schema({
   seq: { type: Number, default: 0 },
 });
 
-export async function nextSequence(key) {
-  const counter = await Counter.findOneAndUpdate(
-    { key },
-    { $inc: { seq: 1 } },
-    { upsert: true, new: true },
-  );
+export async function nextSequence(key, session) {
+  const options = { upsert: true, new: true };
+  if (session) {
+    options.session = session;
+  }
+  const counter = await Counter.findOneAndUpdate({ key }, { $inc: { seq: 1 } }, options);
   return counter.seq;
 }
 

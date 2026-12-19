@@ -83,6 +83,28 @@ function parseQualifications(value) {
     .filter((item) => item.qualification && Number.isFinite(item.count) && item.count > 0);
 }
 
+function buildTaskPayload(form, requirements) {
+  const payload = {
+    title: form.title,
+    durationMinutes: Number(form.durationMinutes),
+    bayRequired: Boolean(form.bayRequired),
+  };
+  const qualifications = parseQualifications(form.qualifications);
+  if (qualifications.length) {
+    payload.qualificationRequirements = qualifications;
+  }
+  const selectedParts = requirements
+    .filter((requirement) => requirement.partId)
+    .map((requirement) => ({
+      partId: requirement.partId,
+      requiredQty: Number(requirement.quantity),
+    }));
+  if (selectedParts.length) {
+    payload.parts = selectedParts;
+  }
+  return payload;
+}
+
 function TaskView({ id, onBack }) {
   const role = useViewerRole();
   const canWrite = canManageRecords(role);
@@ -330,25 +352,7 @@ function AddTaskModal({ open, onClose, workOrderId, onCreated, parts = [] }) {
     setSaving(true);
     setError(null);
     try {
-      const payload = {
-        title: form.title,
-        durationMinutes: Number(form.durationMinutes),
-        bayRequired: form.bayRequired,
-      };
-      const qualifications = parseQualifications(form.qualifications);
-      if (qualifications.length) {
-        payload.qualificationRequirements = qualifications;
-      }
-      const selectedParts = requirements
-        .filter((requirement) => requirement.partId)
-        .map((requirement) => ({
-          partId: requirement.partId,
-          requiredQty: Number(requirement.quantity),
-        }));
-      if (selectedParts.length) {
-        payload.parts = selectedParts;
-      }
-      await api.workOrders.addTask(workOrderId, payload);
+      await api.workOrders.addTask(workOrderId, buildTaskPayload(form, requirements));
       setForm({ title: '', durationMinutes: '60', qualifications: '', bayRequired: false });
       setRequirements([]);
       onClose();
@@ -761,10 +765,161 @@ function WorkOrderView({ id, onBack, parts }) {
   );
 }
 
-function CreateWorkOrderModal({ open, onClose, refs, onCreated }) {
+function emptyInlineTask() {
+  return {
+    title: '',
+    durationMinutes: '60',
+    qualifications: '',
+    bayRequired: false,
+    requirements: [],
+  };
+}
+
+function InlineTaskCard({ index, task, parts, onChange, onRemove }) {
+  const updateRequirement = (requirementIndex, patch) => {
+    onChange({
+      requirements: task.requirements.map((requirement, position) =>
+        position === requirementIndex ? { ...requirement, ...patch } : requirement,
+      ),
+    });
+  };
+
+  const idPrefix = `wo-task-${index}`;
+  return (
+    <div className="task-draft-card">
+      <div className="task-draft-head">
+        <strong>Task {index + 1}</strong>
+        <button
+          type="button"
+          className="link-button"
+          aria-label={`Remove task ${index + 1}`}
+          onClick={onRemove}
+        >
+          Remove
+        </button>
+      </div>
+
+      <div className="form-row">
+        <div>
+          <label className="field-label" htmlFor={`${idPrefix}-title`}>
+            Task title
+          </label>
+          <input
+            id={`${idPrefix}-title`}
+            className="field"
+            value={task.title}
+            onChange={(event) => onChange({ title: event.target.value })}
+            required
+          />
+        </div>
+        <div>
+          <label className="field-label" htmlFor={`${idPrefix}-duration`}>
+            Duration (minutes)
+          </label>
+          <input
+            id={`${idPrefix}-duration`}
+            className="field u-tabular"
+            type="number"
+            min="1"
+            value={task.durationMinutes}
+            onChange={(event) => onChange({ durationMinutes: event.target.value })}
+            required
+          />
+        </div>
+      </div>
+
+      <label className="field-label" htmlFor={`${idPrefix}-qualifications`}>
+        Qualification slots (name:count, comma separated)
+      </label>
+      <input
+        id={`${idPrefix}-qualifications`}
+        className="field"
+        placeholder="Electrical:1, General:2"
+        value={task.qualifications}
+        onChange={(event) => onChange({ qualifications: event.target.value })}
+      />
+
+      <label className="checkbox-row" htmlFor={`${idPrefix}-bay`}>
+        <input
+          id={`${idPrefix}-bay`}
+          type="checkbox"
+          checked={task.bayRequired}
+          onChange={(event) => onChange({ bayRequired: event.target.checked })}
+        />
+        Requires a maintenance bay
+      </label>
+
+      <label className="field-label">Parts requirements</label>
+      <div className="part-list">
+        {task.requirements.map((requirement, requirementIndex) => (
+          <div className="part-row" key={requirementIndex}>
+            <select
+              className="field"
+              value={requirement.partId}
+              aria-label={`Task ${index + 1} part ${requirementIndex + 1}`}
+              onChange={(event) =>
+                updateRequirement(requirementIndex, { partId: event.target.value })
+              }
+            >
+              <option value="">Select a part</option>
+              {parts.map((part) => (
+                <option key={part.id} value={part.id}>
+                  {part.sku} / {part.name}
+                </option>
+              ))}
+            </select>
+            <input
+              className="field u-tabular"
+              type="number"
+              min="1"
+              value={requirement.quantity}
+              aria-label={`Quantity for task ${index + 1} part ${requirementIndex + 1}`}
+              onChange={(event) =>
+                updateRequirement(requirementIndex, { quantity: event.target.value })
+              }
+            />
+            <button
+              type="button"
+              className="line-remove"
+              aria-label={`Remove part ${requirementIndex + 1} from task ${index + 1}`}
+              onClick={() =>
+                onChange({
+                  requirements: task.requirements.filter(
+                    (_, position) => position !== requirementIndex,
+                  ),
+                })
+              }
+            >
+              ×
+            </button>
+          </div>
+        ))}
+      </div>
+      {parts.length === 0 ? (
+        <p className="section-hint">No catalog parts are recorded yet.</p>
+      ) : (
+        <button
+          type="button"
+          className="link-button part-add"
+          aria-label={`Add part requirement for task ${index + 1}`}
+          onClick={() =>
+            onChange({
+              requirements: [...task.requirements, { partId: '', quantity: '1' }],
+            })
+          }
+        >
+          Add part requirement
+        </button>
+      )}
+    </div>
+  );
+}
+
+function CreateWorkOrderModal({ open, onClose, refs, parts = [], onCreated }) {
   const clients = refs?.[0] ?? [];
   const aircraft = refs?.[1] ?? [];
   const [form, setForm] = useState({ clientId: '', aircraftId: '', title: '', priority: 'normal' });
+  const [tasks, setTasks] = useState([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
 
@@ -776,20 +931,32 @@ function CreateWorkOrderModal({ open, onClose, refs, onCreated }) {
     [aircraft, form.clientId],
   );
 
+  const updateTask = (index, patch) => {
+    setTasks((current) =>
+      current.map((task, position) =>
+        position === index ? { ...task, ...patch } : task,
+      ),
+    );
+  };
+
   const submit = async (event) => {
     event.preventDefault();
     setSaving(true);
     setError(null);
     try {
-      await api.workOrders.create({
+      const created = await api.workOrders.create({
         clientId: form.clientId,
         aircraftId: form.aircraftId,
         title: form.title,
         priority: form.priority,
+        ...(tasks.length
+          ? { tasks: tasks.map((task) => buildTaskPayload(task, task.requirements)) }
+          : {}),
       });
       setForm({ clientId: '', aircraftId: '', title: '', priority: 'normal' });
+      setTasks([]);
       onClose();
-      await onCreated();
+      await onCreated(created);
     } catch (failure) {
       setError(failure.message);
     } finally {
@@ -862,6 +1029,42 @@ function CreateWorkOrderModal({ open, onClose, refs, onCreated }) {
           <option value="high">High</option>
           <option value="urgent">Urgent</option>
         </select>
+
+        <div className="task-draft-section">
+          <div className="task-draft-section-head">
+            <div>
+              <span className="field-label">Tasks (optional)</span>
+              <p className="field-hint">
+                Add initial tasks now, or leave empty and add them on the work order later.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setTasks((current) => [...current, emptyInlineTask()])}
+            >
+              Add task
+            </button>
+          </div>
+          {tasks.length === 0 ? (
+            <p className="field-hint">No tasks added yet.</p>
+          ) : (
+            <div className="task-draft-list">
+              {tasks.map((task, index) => (
+                <InlineTaskCard
+                  key={index}
+                  index={index}
+                  task={task}
+                  parts={parts}
+                  onChange={(patch) => updateTask(index, patch)}
+                  onRemove={() =>
+                    setTasks((current) => current.filter((_, position) => position !== index))
+                  }
+                />
+              ))}
+            </div>
+          )}
+        </div>
 
         {error ? <p className="form-error">{error}</p> : null}
 
@@ -1027,7 +1230,11 @@ export default function WorkOrdersPage() {
         open={creating}
         onClose={() => setCreating(false)}
         refs={refs.data}
-        onCreated={list.reload}
+        parts={partsCatalog.data ?? []}
+        onCreated={(created) => {
+          list.reload();
+          navigate(`/work-orders/${created.id}`);
+        }}
       />
     </div>
   );
