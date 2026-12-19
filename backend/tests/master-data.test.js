@@ -326,6 +326,25 @@ describe('parts', () => {
     expect(updated.body.data.defaultBillingPriceMinor).toBe(575000);
   });
 
+  it('paginates parts and reports the total', async () => {
+    for (let index = 0; index < 3; index += 1) {
+      const header = await token();
+      await agent
+        .post('/api/v1/parts')
+        .set('x-csrf-token', header)
+        .send({ sku: `P-91${index}`, name: `Paged Part ${index}` });
+    }
+
+    const first = await agent.get('/api/v1/parts?limit=2');
+    expect(first.status).toBe(200);
+    expect(first.body.data).toHaveLength(2);
+    expect(first.body.meta.total).toBe(3);
+
+    const second = await agent.get('/api/v1/parts?limit=2&offset=2');
+    expect(second.body.data).toHaveLength(1);
+    expect(second.body.meta.total).toBe(3);
+  });
+
   it('keeps stock out of the part update endpoint', async () => {
     let header = await token();
     const created = await agent

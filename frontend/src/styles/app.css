@@ -2965,3 +2965,11 @@ textarea {
   flex-shrink: 0;
   white-space: nowrap;
 }
+
+.load-more {
+  display: flex;
+  justify-content: center;
+  padding-top: var(--sp-4);
+  margin-top: var(--sp-3);
+  border-top: 1px solid var(--line-soft);
+}

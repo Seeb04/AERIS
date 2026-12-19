@@ -17,7 +17,7 @@ function withDerivedPricing(input, { creating = false } = {}) {
   return rest;
 }
 
-export async function listParts({ search, condition, includeArchived } = {}) {
+function partsFilter({ search, condition, includeArchived } = {}) {
   const filter = {};
   if (!includeArchived) {
     filter.isArchived = false;
@@ -35,7 +35,18 @@ export async function listParts({ search, condition, includeArchived } = {}) {
   } else if (condition === 'in') {
     filter.$expr = { $gt: ['$onHandQty', '$reorderThreshold'] };
   }
-  return Part.find(filter).sort({ name: 1 }).limit(200);
+  return filter;
+}
+
+export async function listParts({ limit = 200, offset = 0, ...query } = {}) {
+  return Part.find(partsFilter(query))
+    .sort({ name: 1 })
+    .skip(offset)
+    .limit(limit);
+}
+
+export async function countParts(query = {}) {
+  return Part.countDocuments(partsFilter(query));
 }
 
 export async function createPart(input) {

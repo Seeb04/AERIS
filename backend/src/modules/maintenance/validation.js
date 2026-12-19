@@ -98,6 +98,8 @@ export const listWorkOrdersQuerySchema = z.object({
   status: z.enum(WORK_ORDER_STATUSES).optional(),
   aircraftId: objectIdSchema.optional(),
   clientId: objectIdSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(1000).optional(),
+  offset: z.coerce.number().int().min(0).optional(),
 });
 
 export const workOrderAvailabilityQuerySchema = z.object({

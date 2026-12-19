@@ -27,11 +27,12 @@ async function loadCsrfToken() {
 }
 
 async function request(path, options = {}) {
-  const method = (options.method ?? 'GET').toUpperCase();
+  const { raw = false, ...init } = options;
+  const method = (init.method ?? 'GET').toUpperCase();
   const stateChanging = !['GET', 'HEAD', 'OPTIONS'].includes(method);
   const headers = {
     'Content-Type': 'application/json',
-    ...(options.headers ?? {}),
+    ...(init.headers ?? {}),
   };
 
   if (stateChanging) {
@@ -42,7 +43,7 @@ async function request(path, options = {}) {
   try {
     response = await fetch(`${API_BASE}${path}`, {
       credentials: 'include',
-      ...options,
+      ...init,
       headers,
     });
   } catch {
@@ -65,7 +66,7 @@ async function request(path, options = {}) {
       payload?.error?.details,
     );
   }
-  return payload?.data ?? payload;
+  return raw ? payload : (payload?.data ?? payload);
 }
 
 export const api = {
@@ -102,6 +103,7 @@ export const api = {
   },
   parts: {
     list: (params) => request(`/parts${query(params)}`),
+    listPage: (params) => request(`/parts${query(params)}`, { raw: true }),
     create: (payload) => request('/parts', { method: 'POST', body: JSON.stringify(payload) }),
     update: (id, payload) =>
       request(`/parts/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
@@ -206,6 +208,7 @@ export const api = {
   },
   workOrders: {
     list: (params) => request(`/work-orders${query(params)}`),
+    listPage: (params) => request(`/work-orders${query(params)}`, { raw: true }),
     get: (id) => request(`/work-orders/${id}`),
     availability: (id) => request(`/work-orders/${id}/availability`),
     availabilityBatch: (ids) =>

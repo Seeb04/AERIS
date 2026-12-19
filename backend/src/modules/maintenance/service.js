@@ -161,7 +161,7 @@ export async function createWorkOrder(input, actor, request) {
   return getWorkOrder(workOrderId);
 }
 
-export async function listWorkOrders({ search, status, aircraftId, clientId } = {}) {
+function workOrdersFilter({ search, status, aircraftId, clientId } = {}) {
   const filter = {};
   if (status) {
     filter.status = status;
@@ -176,12 +176,22 @@ export async function listWorkOrders({ search, status, aircraftId, clientId } = 
     const pattern = { $regex: escapeRegex(search), $options: 'i' };
     filter.$or = [{ code: pattern }, { title: pattern }, { description: pattern }];
   }
+  return filter;
+}
+
+export async function countWorkOrders(query = {}) {
+  return WorkOrder.countDocuments(workOrdersFilter(query));
+}
+
+export async function listWorkOrders({ limit = 200, offset = 0, ...query } = {}) {
+  const filter = workOrdersFilter(query);
 
   const orders = await WorkOrder.find(filter)
     .populate('clientId', 'displayName type')
     .populate('aircraftId', 'registration model manufacturer')
     .sort({ createdAt: -1 })
-    .limit(200);
+    .skip(offset)
+    .limit(limit);
 
   const counts = await Task.aggregate([
     { $match: { workOrderId: { $in: orders.map((order) => order._id) } } },

@@ -105,8 +105,12 @@ beforeEach(() => {
       if (target.includes('/work-orders/wo1')) {
         return reply(order);
       }
-      if (target.endsWith('/work-orders')) {
-        return reply([order]);
+      if (/\/work-orders(\?|$)/.test(target)) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({ data: [order], meta: { count: 1, total: 201 } }),
+        });
       }
       if (target.includes('/clients')) {
         return reply([{ id: 'c1', displayName: 'Northstar Aviation' }]);
@@ -252,6 +256,22 @@ describe('work orders page', () => {
     expect(await screen.findByText('Maintenance tasks')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Inline job' })).toBeInTheDocument();
     expect(screen.getByText('Hydraulic check')).toBeInTheDocument();
+  });
+
+  it('shows the work order total and loads more', async () => {
+    renderPage();
+
+    await screen.findByText('WO-0001');
+    fireEvent.click(
+      screen.getByRole('button', { name: /Load more work orders \(200 remaining\)/ }),
+    );
+
+    await waitFor(() => {
+      const call = calls.find(
+        (item) => item.url.includes('/work-orders?') && item.url.includes('limit=400'),
+      );
+      expect(call).toBeDefined();
+    });
   });
 
   it('opens a task directly from its URL and returns to the work order', async () => {

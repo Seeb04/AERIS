@@ -2,10 +2,14 @@ import * as service from './service.js';
 import * as transactions from './transactions.js';
 
 export async function list(request, response) {
-  const parts = await service.listParts(request.validatedQuery ?? {});
+  const query = request.validatedQuery ?? {};
+  const [parts, total] = await Promise.all([
+    service.listParts(query),
+    service.countParts(query),
+  ]);
   response.json({
     data: parts.map((part) => part.toJSON()),
-    meta: { count: parts.length },
+    meta: { count: parts.length, total },
   });
 }
 

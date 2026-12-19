@@ -430,18 +430,21 @@ export default function InventoryPage() {
   });
   const [partSaving, setPartSaving] = useState(false);
   const [selectedPart, setSelectedPart] = useState(null);
+  const [partsPageSize, setPartsPageSize] = useState(200);
 
   const { status, data, error, reload } = useResource(
     () =>
       Promise.all([
-        api.parts.list(),
+        api.parts.listPage({ limit: partsPageSize }),
         api.inventory.demand(),
         api.inventory.movements({ limit: 50 }),
       ]),
-    [],
+    [partsPageSize],
   );
 
-  const parts = data?.[0] ?? [];
+  const partsPayload = data?.[0] ?? {};
+  const parts = partsPayload.data ?? [];
+  const partsTotal = partsPayload.meta?.total ?? parts.length;
   const demand = data?.[1] ?? [];
   const movements = data?.[2] ?? [];
   const needle = query.trim().toLowerCase();
@@ -801,7 +804,9 @@ export default function InventoryPage() {
       <Card className="summary-strip">
         <div>
           <span className="summary-label">Catalog items</span>
-          <span className="summary-value u-tabular">{parts.length}</span>
+          <span className="summary-value u-tabular">
+            {parts.length < partsTotal ? `${parts.length} of ${partsTotal}` : partsTotal}
+          </span>
         </div>
         <div>
           <span className="summary-label">Reserved units</span>
@@ -929,6 +934,18 @@ export default function InventoryPage() {
               rows={filteredParts}
             />
           )
+        ) : null}
+
+        {status === 'ready' && tab === 'Parts Catalog' && parts.length < partsTotal ? (
+          <div className="load-more">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setPartsPageSize((size) => size + 200)}
+            >
+              Load more parts ({partsTotal - parts.length} remaining)
+            </button>
+          </div>
         ) : null}
 
         {status === 'ready' && tab === 'Demand & Reservations' ? (

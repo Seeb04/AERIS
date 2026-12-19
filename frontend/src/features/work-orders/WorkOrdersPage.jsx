@@ -1086,18 +1086,22 @@ export default function WorkOrdersPage() {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('All');
   const [creating, setCreating] = useState(false);
+  const [pageSize, setPageSize] = useState(200);
 
   const list = useResource(
     () =>
-      api.workOrders.list({
+      api.workOrders.listPage({
         search: query.trim() || undefined,
         status: filter === 'All' ? undefined : filter,
+        limit: pageSize,
       }),
-    [query, filter],
+    [query, filter, pageSize],
   );
   const refs = useResource(() => Promise.all([api.clients.list(), api.aircraft.list()]), []);
   const partsCatalog = useResource(() => api.parts.list(), []);
-  const listedKey = (list.data ?? []).map((row) => row.id).join(',');
+  const orders = list.data?.data ?? [];
+  const ordersTotal = list.data?.meta?.total ?? orders.length;
+  const listedKey = orders.map((row) => row.id).join(',');
   const availability = useResource(
     () =>
       listedKey
@@ -1125,7 +1129,6 @@ export default function WorkOrdersPage() {
     );
   }
 
-  const orders = list.data ?? [];
   const alertByOrder = new Map(
     (availability.data ?? []).map((row) => [String(row.workOrderId), row]),
   );
@@ -1220,6 +1223,18 @@ export default function WorkOrdersPage() {
               ))}
             </div>
           )
+        ) : null}
+
+        {list.status === 'ready' && orders.length < ordersTotal ? (
+          <div className="load-more">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setPageSize((size) => size + 200)}
+            >
+              Load more work orders ({ordersTotal - orders.length} remaining)
+            </button>
+          </div>
         ) : null}
       </Card>
 

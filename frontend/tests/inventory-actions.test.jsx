@@ -60,7 +60,11 @@ beforeEach(() => {
         return reply({ part, task: {}, movement: {} });
       }
       if (target.includes('/parts')) {
-        return reply([part]);
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({ data: [part], meta: { count: 1, total: 401 } }),
+        });
       }
       if (target.includes('/inventory/demand')) {
         return reply([demandRow]);
@@ -108,6 +112,21 @@ describe('inventory transactions', () => {
       const body = JSON.parse(call.body);
       expect(body).toMatchObject({ quantity: 4 });
       expect(body.unitCostMinor).toBeUndefined();
+    });
+  });
+
+  it('shows the catalog total and loads more parts', async () => {
+    renderPage();
+
+    await screen.findByText('Seal Kit B');
+    expect(screen.getByText('1 of 401')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Load more parts \(400 remaining\)/ }));
+
+    await waitFor(() => {
+      const call = calls.find(
+        (item) => item.url.includes('/parts?') && item.url.includes('limit=400'),
+      );
+      expect(call).toBeDefined();
     });
   });
 

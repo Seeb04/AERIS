@@ -66,7 +66,7 @@ beforeEach(() => {
       if (target.includes('/work-orders/wo1')) {
         return reply(order);
       }
-      if (target.endsWith('/work-orders')) {
+      if (/\/work-orders(\?|$)/.test(target)) {
         return reply([order]);
       }
       if (target.includes('/clients')) {

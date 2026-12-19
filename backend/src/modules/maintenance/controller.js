@@ -2,8 +2,12 @@ import { AppError } from '../../shared/errors/app-error.js';
 import * as service from './service.js';
 
 export async function listWorkOrders(request, response) {
-  const orders = await service.listWorkOrders(request.validatedQuery ?? {});
-  response.json({ data: orders, meta: { count: orders.length } });
+  const query = request.validatedQuery ?? {};
+  const [orders, total] = await Promise.all([
+    service.listWorkOrders(query),
+    service.countWorkOrders(query),
+  ]);
+  response.json({ data: orders, meta: { count: orders.length, total } });
 }
 
 export async function createWorkOrder(request, response) {

@@ -206,6 +206,24 @@ describe('work orders', () => {
     expect(response.body.error.code).toBe('CLIENT_AIRCRAFT_MISMATCH');
   });
 
+  it('paginates work orders and reports the total', async () => {
+    const { client, aircraft } = await seedAircraft();
+    await WorkOrder.create([
+      { code: 'WO-1001', clientId: client.id, aircraftId: aircraft.id, title: 'First' },
+      { code: 'WO-1002', clientId: client.id, aircraftId: aircraft.id, title: 'Second' },
+      { code: 'WO-1003', clientId: client.id, aircraftId: aircraft.id, title: 'Third' },
+    ]);
+
+    const first = await agent.get('/api/v1/work-orders?limit=2');
+    expect(first.status).toBe(200);
+    expect(first.body.data).toHaveLength(2);
+    expect(first.body.meta.total).toBe(3);
+
+    const second = await agent.get('/api/v1/work-orders?limit=2&offset=2');
+    expect(second.body.data).toHaveLength(1);
+    expect(second.body.meta.total).toBe(3);
+  });
+
   it('rejects an invalid work order payload', async () => {
     const response = await post('/api/v1/work-orders', { title: 'x' });
     expect(response.status).toBe(400);

@@ -9,6 +9,7 @@ const booleanQuery = z
 
 const quantity = z.number().int().min(0);
 const price = z.number().int().min(0);
+const page = z.coerce.number().int().min(0).optional();
 
 export const createPartSchema = z.object({
   sku: z
@@ -39,6 +40,8 @@ export const listPartsQuerySchema = z.object({
   search: z.string().trim().max(120).optional(),
   condition: z.enum(['low', 'out', 'in']).optional(),
   includeArchived: booleanQuery,
+  limit: z.coerce.number().int().min(1).max(1000).optional(),
+  offset: page,
 });
 
 export const receiptSchema = z.object({
