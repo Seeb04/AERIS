@@ -18,7 +18,7 @@ export default defineConfig({
       cwd: '../backend',
       env: { PORT: '4100' },
       url: 'http://localhost:4100/api/v1/health',
-      reuseExistingServer: true,
+      reuseExistingServer: false,
       timeout: 120_000,
     },
     {
