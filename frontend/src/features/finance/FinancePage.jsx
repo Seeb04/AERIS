@@ -527,7 +527,9 @@ export default function FinancePage() {
             className={`counter counter-${TONES[key]} ${filter === key ? 'is-active' : ''}`.trim()}
             onClick={() => setFilter(filter === key ? 'All' : key)}
           >
-            <span className="counter-value u-tabular">{counts[key]}</span>
+            <span className="counter-value u-tabular">
+              {status === 'ready' ? counts[key] : '–'}
+            </span>
             <span className="counter-label">{LABELS[key]}</span>
           </button>
         ))}

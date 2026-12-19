@@ -681,13 +681,6 @@ export default function ClientsPage() {
                   ),
                 },
                 {
-                  key: 'recordId',
-                  label: 'Record ID',
-                  render: (row) => (
-                    <span className="u-mono">{String(row.id).slice(-6).toUpperCase()}</span>
-                  ),
-                },
-                {
                   key: 'aircraftCount',
                   label: 'Aircraft',
                   align: 'right',
@@ -705,7 +698,6 @@ export default function ClientsPage() {
                 },
                 { key: 'contactName', label: 'Contact', render: (row) => row.contactName ?? '—' },
                 { key: 'email', label: 'Email', render: (row) => row.email ?? '—' },
-                { key: 'phone', label: 'Phone', render: (row) => row.phone ?? '—' },
                 {
                   key: 'ongoing',
                   label: 'Ongoing work',
