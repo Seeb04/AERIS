@@ -289,6 +289,30 @@ describe('tasks and prerequisites', () => {
     expect(await TaskBooking.countDocuments({ taskId })).toBe(0);
   });
 
+  it('refuses to edit parts while reserved stock is attached', async () => {
+    const { workOrder } = await createWorkOrder();
+    const part = await Part.create({ sku: 'P-610', name: 'Piston', onHandQty: 5 });
+    const task = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Piston task',
+      durationMinutes: 60,
+      parts: [{ partId: part.id, requiredQty: 2 }],
+    });
+    const taskId = task.body.data.id;
+    await post('/api/v1/inventory/reservations', {
+      partId: part.id,
+      quantity: 2,
+      workOrderId: workOrder.id,
+      taskId,
+    });
+
+    const response = await patch(`/api/v1/tasks/${taskId}`, {
+      parts: [{ partId: part.id, requiredQty: 1 }],
+    });
+
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe('TASK_PARTS_IN_USE');
+  });
+
   it('creates sequential task codes with requirements', async () => {
     const { workOrder } = await createWorkOrder();
     const part = await Part.create({ sku: 'P-205', name: 'Seal Kit B' });

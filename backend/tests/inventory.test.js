@@ -133,6 +133,17 @@ describe('receipts and movements', () => {
 });
 
 describe('reservations', () => {
+  it('refuses to archive a part with reserved stock', async () => {
+    const { part } = await seedScenario({ onHand: 5, requiredQty: 3 });
+    await Part.updateOne({ _id: part.id }, { $set: { reservedQty: 2 } });
+
+    const response = await deliver(`/api/v1/parts/${part.id}/archive`, {});
+
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe('PART_RESERVED');
+    expect((await Part.findById(part.id)).isArchived).toBe(false);
+  });
+
   it('reserves and releases units against a task requirement', async () => {
     const { part, workOrder, task } = await seedScenario({ onHand: 5, requiredQty: 3 });
 
