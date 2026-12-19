@@ -298,6 +298,32 @@ describe('parts', () => {
     expect(updated.body.data.defaultBillingPriceMinor).toBe(575000);
   });
 
+  it('keeps stock out of the part update endpoint', async () => {
+    let header = await token();
+    const created = await agent
+      .post('/api/v1/parts')
+      .set('x-csrf-token', header)
+      .send({ sku: 'P-310', name: 'Stock Guard', onHandQty: 4 });
+    expect(created.status).toBe(201);
+    const partId = created.body.data.id;
+
+    header = await token();
+    const stockEdit = await agent
+      .patch(`/api/v1/parts/${partId}`)
+      .set('x-csrf-token', header)
+      .send({ onHandQty: 99 });
+    expect(stockEdit.status).toBe(400);
+    expect(stockEdit.body.error.code).toBe('VALIDATION_ERROR');
+
+    header = await token();
+    const nameEdit = await agent
+      .patch(`/api/v1/parts/${partId}`)
+      .set('x-csrf-token', header)
+      .send({ name: 'Stock Guard Renamed' });
+    expect(nameEdit.status).toBe(200);
+    expect(nameEdit.body.data.name).toBe('Stock Guard Renamed');
+  });
+
   it('rejects negative quantities and duplicate SKUs', async () => {
     let header = await token();
     const negative = await agent

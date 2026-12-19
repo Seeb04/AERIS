@@ -84,6 +84,17 @@ async function seedScenario({
 }
 
 describe('receipts and movements', () => {
+  it('rejects a receipt for an archived part', async () => {
+    const { part } = await seedScenario();
+    await Part.updateOne({ _id: part.id }, { $set: { isArchived: true } });
+
+    const response = await deliver(`/api/v1/parts/${part.id}/receipts`, { quantity: 1 });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('PART_ARCHIVED');
+    expect((await Part.findById(part.id)).onHandQty).toBe(5);
+  });
+
   it('receives stock using the stored part price and records order value', async () => {
     const { part } = await seedScenario({ onHand: 2, purchaseCostMinor: 125000 });
 

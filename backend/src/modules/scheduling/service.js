@@ -256,7 +256,7 @@ export async function approveSchedule(id, { version } = {}, actor, request) {
       ...new Set(taskDocs.map((task) => String(task.workOrderId))),
     ];
     await WorkOrder.updateMany(
-      { _id: { $in: workOrderIds }, status: 'open' },
+      { _id: { $in: workOrderIds }, status: { $nin: ['completed', 'cancelled'] } },
       { $set: { status: 'scheduled' } },
       { session },
     );

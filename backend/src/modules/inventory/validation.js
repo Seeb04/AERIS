@@ -29,6 +29,7 @@ export const createPartSchema = z.object({
 });
 
 export const updatePartSchema = createPartSchema
+  .omit({ onHandQty: true, reservedQty: true })
   .partial()
   .refine((value) => Object.keys(value).length > 0, {
     message: 'At least one field is required',

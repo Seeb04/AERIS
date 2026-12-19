@@ -296,8 +296,7 @@ describe('A* conflict repair', () => {
   });
 });
 
-describe('concurrent approvals', () => {
-  it('books a task in only one approved schedule when two approvals race', async () => {
+describe('concurrent approvals', () => {  it('books a task in only one approved schedule when two approvals race', async () => {
     const scenario = await seedScenario();
     const [first, second] = await Schedule.create([
       {
@@ -508,5 +507,21 @@ describe('manual scheduling and drag rescheduling', () => {
     expect(audits.map((item) => item.action)).toEqual(
       expect.arrayContaining(['schedule.manual_assign', 'schedule.reschedule']),
     );
+  });
+
+  it('moves a draft work order to scheduled when its task is assigned', async () => {
+    const scenario = await seedScenario();
+    await WorkOrder.updateOne({ _id: scenario.workOrder.id }, { $set: { status: 'draft' } });
+
+    const response = await deliver('/api/v1/schedules/manual-assignments', {
+      taskId: scenario.first.id,
+      technicianIds: [scenario.general.id],
+      startAt: '2026-12-14T06:00:00Z',
+      endAt: '2026-12-14T07:00:00Z',
+    });
+
+    expect(response.status).toBe(201);
+    const workOrder = await WorkOrder.findById(scenario.workOrder.id);
+    expect(workOrder.status).toBe('scheduled');
   });
 });

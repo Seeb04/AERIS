@@ -178,6 +178,20 @@ describe('work orders', () => {
     expect(await WorkOrder.countDocuments({})).toBe(0);
   });
 
+  it('rejects an archived aircraft for a new work order', async () => {
+    const { client, aircraft } = await seedAircraft();
+    await Aircraft.updateOne({ _id: aircraft.id }, { $set: { isArchived: true } });
+
+    const response = await post('/api/v1/work-orders', {
+      clientId: client.id,
+      aircraftId: aircraft.id,
+      title: 'Archived aircraft job',
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('INVALID_REFERENCE');
+  });
+
   it('rejects an aircraft that does not belong to the selected client', async () => {
     const { aircraft } = await seedAircraft();
     const other = await Client.create({ type: 'organization', displayName: 'Indus Charter' });
@@ -200,6 +214,37 @@ describe('work orders', () => {
 });
 
 describe('tasks and prerequisites', () => {
+  it('refuses to start or complete a task while a prerequisite is open', async () => {
+    const { workOrder } = await createWorkOrder();
+    const prerequisite = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Prerequisite task',
+      durationMinutes: 30,
+    });
+    const dependent = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Dependent task',
+      durationMinutes: 30,
+    });
+    const prerequisiteId = prerequisite.body.data.id;
+    const dependentId = dependent.body.data.id;
+
+    const linked = await post(`/api/v1/tasks/${dependentId}/prerequisites`, {
+      prerequisites: [prerequisiteId],
+    });
+    expect(linked.status).toBe(200);
+
+    let response = await post(`/api/v1/tasks/${dependentId}/status`, {
+      status: 'in_progress',
+    });
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe('PREREQUISITE_OPEN');
+
+    await post(`/api/v1/tasks/${prerequisiteId}/status`, { status: 'in_progress' });
+    await post(`/api/v1/tasks/${prerequisiteId}/status`, { status: 'completed' });
+
+    response = await post(`/api/v1/tasks/${dependentId}/status`, { status: 'in_progress' });
+    expect(response.status).toBe(200);
+  });
+
   it('releases reserved parts and bookings when a task is cancelled', async () => {
     const { workOrder } = await createWorkOrder();
     const part = await Part.create({ sku: 'P-500', name: 'Filter', onHandQty: 5 });

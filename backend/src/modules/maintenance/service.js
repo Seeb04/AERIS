@@ -117,6 +117,14 @@ export async function createWorkOrder(input, actor, request) {
     );
   }
 
+  if (aircraft.isArchived || client.isArchived) {
+    throw new AppError(
+      'INVALID_REFERENCE',
+      'The referenced client or aircraft is archived',
+      400,
+    );
+  }
+
   const { tasks = [], ...orderInput } = input;
   for (const taskInput of tasks) {
     await assertPartsExist(taskInput.parts);
@@ -346,6 +354,20 @@ export async function transitionTask(id, status, progressPercent, actor, request
         { cancelled: status === 'cancelled', actor, request },
         session,
       );
+    }
+
+    if (['in_progress', 'completed'].includes(status) && task.prerequisites?.length) {
+      const openPrerequisites = await Task.countDocuments({
+        _id: { $in: task.prerequisites },
+        status: { $nin: ['completed', 'cancelled'] },
+      }).session(session);
+      if (openPrerequisites > 0) {
+        throw new AppError(
+          'PREREQUISITE_OPEN',
+          'Finish the prerequisite tasks before starting or completing this one',
+          409,
+        );
+      }
     }
 
     if (status === 'in_progress') {

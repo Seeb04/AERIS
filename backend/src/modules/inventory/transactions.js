@@ -24,10 +24,7 @@ async function findActivePart(id, session) {
 
 export async function receiveParts(partId, { quantity, note }, actor, request) {
   return withTransaction(async (session) => {
-    const part = await Part.findById(partId).session(session);
-    if (!part) {
-      throw new AppError('PART_NOT_FOUND', 'The requested part does not exist', 404);
-    }
+    const part = await findActivePart(partId, session);
 
     // Stock receipts use the part's catalog purchase price. The client never
     // supplies a price, so ordering the same part always uses its stored price.
@@ -86,10 +83,7 @@ export async function issueParts(input, actor, request, options = {}) {
       );
     }
 
-    const part = await Part.findById(input.partId).session(session);
-    if (!part) {
-      throw new AppError('PART_NOT_FOUND', 'The requested part does not exist', 404);
-    }
+    const part = await findActivePart(input.partId, session);
     if (part.onHandQty < input.quantity) {
       throw new AppError(
         'INSUFFICIENT_STOCK',
@@ -192,10 +186,7 @@ export async function reserveWithinSession(input, session) {
       );
     }
 
-    const part = await Part.findById(input.partId).session(session);
-    if (!part) {
-      throw new AppError('PART_NOT_FOUND', 'The requested part does not exist', 404);
-    }
+    const part = await findActivePart(input.partId, session);
     const available = part.onHandQty - part.reservedQty;
     if (input.quantity > available) {
       throw new AppError(
@@ -275,10 +266,7 @@ export async function releaseWithinSession(input, session) {
       );
     }
 
-    const part = await Part.findById(input.partId).session(session);
-    if (!part) {
-      throw new AppError('PART_NOT_FOUND', 'The requested part does not exist', 404);
-    }
+    const part = await findActivePart(input.partId, session);
 
     part.reservedQty = Math.max(0, part.reservedQty - quantity);
     await part.save({ session });
