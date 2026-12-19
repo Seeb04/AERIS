@@ -9,6 +9,7 @@ import { Counter, Task, WorkOrder } from '../src/modules/maintenance/model.js';
 import { Resource } from '../src/modules/resources/model.js';
 import { Schedule } from '../src/modules/scheduling/model.js';
 import { TaskBooking } from '../src/modules/scheduling/claim-model.js';
+import { buildInitialSnapshot } from '../src/modules/scheduling/snapshot.js';
 
 import { csrf, login, seedUser, startTestApp } from './support/test-app.js';
 
@@ -310,6 +311,28 @@ describe('A* conflict repair', () => {
     });
     expect(repair.status).toBe(409);
     expect(repair.body.error.code).toBe('REPAIR_NOT_FOUND');
+  });
+});
+
+describe('solver snapshot', () => {
+  it('passes every pending task to the solver instead of silently capping', async () => {
+    const scenario = await seedScenario();
+    await Task.create(
+      Array.from({ length: 105 }, (_, index) => ({
+        code: `T-${String(index + 10).padStart(3, '0')}`,
+        workOrderId: scenario.workOrder.id,
+        title: `Bulk task ${index}`,
+        durationMinutes: 30,
+        status: 'pending',
+        windowStart: new Date(HORIZON.startAt),
+        windowEnd: new Date(HORIZON.endAt),
+        qualificationRequirements: [{ qualification: 'General', count: 1 }],
+      })),
+    );
+
+    const snapshot = await buildInitialSnapshot({ workOrderIds: [scenario.workOrder.id] });
+
+    expect(snapshot.tasks).toHaveLength(107);
   });
 });
 

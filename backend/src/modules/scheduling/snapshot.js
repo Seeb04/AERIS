@@ -114,7 +114,7 @@ export async function buildInitialSnapshot({ workOrderIds, horizon, slotMinutes 
   if (workOrderIds?.length) {
     filter.workOrderId = { $in: workOrderIds };
   }
-  const rawTasks = await Task.find(filter).limit(100);
+  const rawTasks = await Task.find(filter);
   const workOrders = await WorkOrder.find({
     _id: { $in: rawTasks.map((task) => task.workOrderId) },
     status: { $nin: ['completed', 'cancelled'] },
