@@ -198,8 +198,7 @@ describe('payments and balances', () => {
     expect(response.body.data.invoice.paymentStatus).toBe('paid');
 
     const payments = await agent.get('/api/v1/payments');
-    expect(payments.status).toBe(200);
-    expect(payments.body.data).toHaveLength(2);
+    expect(payments.status).toBe(200);    expect(payments.body.data).toHaveLength(2);
 
     const audits = await AuditLog.find({
       action: { $in: ['finance.invoice_issue', 'finance.payment_record'] },
@@ -218,6 +217,25 @@ describe('payments and balances', () => {
     expect(overdue.body.data).toHaveLength(1);
     expect(overdue.body.data[0].paymentStatus).toBe('overdue');
     expect(overdue.body.data[0].outstandingMinor).toBe(1000000);
+  });
+
+  it('does not let two concurrent payments overpay an invoice', async () => {
+    const { workOrder } = await seedWorkOrder();
+    const draft = await createDraft(workOrder.id, [LINE_LABOR]);
+    const invoiceId = draft.body.data.id;
+    await deliver(`/api/v1/invoices/${invoiceId}/issue`, {});
+
+    const header = await csrf(agent);
+    const pay = () =>
+      agent
+        .post(`/api/v1/invoices/${invoiceId}/payments`)
+        .set('x-csrf-token', header)
+        .send({ amountMinor: 1000000, method: 'cash' });
+    const results = await Promise.all([pay(), pay()]);
+
+    expect(results.map((result) => result.status).sort()).toEqual([201, 400]);
+    const stored = await Payment.find({ invoiceId });
+    expect(stored.reduce((sum, payment) => sum + payment.amountMinor, 0)).toBe(1000000);
   });
 });
 

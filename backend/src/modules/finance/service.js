@@ -262,6 +262,14 @@ export async function recordPayment(id, input, actor, request) {
       { session },
     );
 
+    // Touch the invoice so two concurrent payments conflict and one retries
+    // against the other's committed payment instead of both passing the check.
+    await Invoice.updateOne(
+      { _id: invoice._id },
+      { $set: { updatedAt: new Date() } },
+      { session },
+    );
+
     await recordAudit({
       actor,
       action: 'finance.payment_record',
