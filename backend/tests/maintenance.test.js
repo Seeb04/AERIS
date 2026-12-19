@@ -6,6 +6,7 @@ import { Part } from '../src/modules/inventory/model.js';
 import { Counter, Task, WorkOrder } from '../src/modules/maintenance/model.js';
 import { Resource } from '../src/modules/resources/model.js';
 import { Schedule } from '../src/modules/scheduling/model.js';
+import { TaskBooking } from '../src/modules/scheduling/claim-model.js';
 
 import { csrf, login, seedUser, startTestApp } from './support/test-app.js';
 
@@ -199,6 +200,50 @@ describe('work orders', () => {
 });
 
 describe('tasks and prerequisites', () => {
+  it('releases reserved parts and bookings when a task is cancelled', async () => {
+    const { workOrder } = await createWorkOrder();
+    const part = await Part.create({ sku: 'P-500', name: 'Filter', onHandQty: 5 });
+    const created = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Part task',
+      durationMinutes: 60,
+      parts: [{ partId: part.id, requiredQty: 2 }],
+    });
+    const taskId = created.body.data.id;
+
+    const reserved = await post('/api/v1/inventory/reservations', {
+      partId: part.id,
+      quantity: 2,
+      workOrderId: workOrder.id,
+      taskId,
+    });
+    expect(reserved.status).toBe(201);
+    expect((await Part.findById(part.id)).reservedQty).toBe(2);
+
+    const schedule = await Schedule.create({
+      kind: 'manual',
+      status: 'approved',
+      assignments: [
+        {
+          taskId,
+          startAt: new Date('2026-12-14T06:00:00Z'),
+          endAt: new Date('2026-12-14T07:00:00Z'),
+          status: 'approved',
+        },
+      ],
+    });
+    await TaskBooking.create({ taskId, scheduleId: schedule.id });
+
+    const cancelled = await post(`/api/v1/tasks/${taskId}/status`, { status: 'cancelled' });
+    expect(cancelled.status).toBe(200);
+
+    expect((await Part.findById(part.id)).reservedQty).toBe(0);
+    const storedTask = await Task.findById(taskId);
+    expect(storedTask.parts[0].reservedQty).toBe(0);
+    const storedSchedule = await Schedule.findById(schedule.id);
+    expect(storedSchedule.assignments[0].status).toBe('superseded');
+    expect(await TaskBooking.countDocuments({ taskId })).toBe(0);
+  });
+
   it('creates sequential task codes with requirements', async () => {
     const { workOrder } = await createWorkOrder();
     const part = await Part.create({ sku: 'P-205', name: 'Seal Kit B' });

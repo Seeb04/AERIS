@@ -25,6 +25,8 @@ export async function transitionWorkOrder(request, response) {
   const order = await service.transitionWorkOrder(
     request.validatedParams.id,
     request.body.status,
+    request.user,
+    request,
   );
   response.json({ data: order.toJSON() });
 }
@@ -86,6 +88,8 @@ export async function transitionTask(request, response) {
     request.validatedParams.id,
     status,
     progressPercent,
+    request.user,
+    request,
   );
   response.json({ data: task.toJSON() });
 }

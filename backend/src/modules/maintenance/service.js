@@ -2,8 +2,10 @@ import { withTransaction } from '../../shared/db/transaction.js';
 import { AppError } from '../../shared/errors/app-error.js';
 import { escapeRegex } from '../../shared/utils/regex.js';
 import { Aircraft, Client } from '../clients-aircraft/model.js';
+import { releaseWithinSession } from '../inventory/transactions.js';
 import { Part } from '../inventory/model.js';
 import { Schedule } from '../scheduling/model.js';
+import { releaseTaskClaims } from '../scheduling/service.js';
 import { listAvailability } from '../resources/service.js';
 
 import {
@@ -56,6 +58,45 @@ async function assertPartsExist(parts = []) {
   const found = await Part.find({ _id: { $in: ids } }).select('_id');
   if (found.length !== ids.length) {
     throw new AppError('INVALID_REFERENCE', 'A referenced part does not exist', 400);
+  }
+}
+
+async function settleTaskBookings(task, { cancelled, actor, request }, session) {
+  const schedules = await Schedule.find({
+    status: 'approved',
+    'assignments.taskId': task._id,
+  }).session(session);
+
+  for (const schedule of schedules) {
+    let touched = false;
+    for (const assignment of schedule.assignments) {
+      if (cancelled && String(assignment.taskId) === String(task._id)) {
+        assignment.status = 'superseded';
+        touched = true;
+      }
+    }
+    if (touched) {
+      await schedule.save({ session });
+    }
+  }
+
+  if (cancelled) {
+    await releaseTaskClaims([task._id], session);
+  }
+
+  for (const requirement of task.parts ?? []) {
+    if (requirement.reservedQty > 0) {
+      await releaseWithinSession(
+        {
+          taskId: task._id,
+          workOrderId: task.workOrderId,
+          partId: requirement.partId,
+          actor,
+          request,
+        },
+        session,
+      );
+    }
   }
 }
 
@@ -182,37 +223,51 @@ export async function updateWorkOrder(id, input) {
   return getWorkOrder(id);
 }
 
-export async function transitionWorkOrder(id, status) {
-  const workOrder = await getWorkOrder(id);
-  const allowed = WORK_ORDER_TRANSITIONS[workOrder.status] ?? [];
-  if (!allowed.includes(status)) {
-    throw new AppError(
-      'INVALID_TRANSITION',
-      `A work order cannot move from ${workOrder.status} to ${status}`,
-      400,
-    );
-  }
-
-  if (status === 'completed') {
-    const openTasks = await Task.countDocuments({
-      workOrderId: workOrder.id,
-      status: { $nin: ['completed', 'cancelled'] },
-    });
-    if (openTasks > 0) {
+export async function transitionWorkOrder(id, status, actor, request) {
+  await withTransaction(async (session) => {
+    const workOrder = await WorkOrder.findById(id).session(session);
+    if (!workOrder) {
+      throw new AppError('WORK_ORDER_NOT_FOUND', 'The requested work order does not exist', 404);
+    }
+    const allowed = WORK_ORDER_TRANSITIONS[workOrder.status] ?? [];
+    if (!allowed.includes(status)) {
       throw new AppError(
-        'WORK_ORDER_TASKS_OPEN',
-        'Every task must be completed or cancelled before the work order is completed',
+        'INVALID_TRANSITION',
+        `A work order cannot move from ${workOrder.status} to ${status}`,
         400,
       );
     }
-    workOrder.completedAt = new Date();
-  }
-  if (status === 'cancelled') {
-    workOrder.cancelledAt = new Date();
-  }
 
-  workOrder.status = status;
-  await workOrder.save();
+    if (status === 'completed') {
+      const openTasks = await Task.countDocuments({
+        workOrderId: workOrder.id,
+        status: { $nin: ['completed', 'cancelled'] },
+      }).session(session);
+      if (openTasks > 0) {
+        throw new AppError(
+          'WORK_ORDER_TASKS_OPEN',
+          'Every task must be completed or cancelled before the work order is completed',
+          400,
+        );
+      }
+      workOrder.completedAt = new Date();
+    }
+    if (status === 'cancelled') {
+      const tasks = await Task.find({
+        workOrderId: workOrder._id,
+        status: { $nin: ['completed', 'cancelled'] },
+      }).session(session);
+      for (const task of tasks) {
+        await settleTaskBookings(task, { cancelled: true, actor, request }, session);
+        task.status = 'cancelled';
+        await task.save({ session });
+      }
+      workOrder.cancelledAt = new Date();
+    }
+
+    workOrder.status = status;
+    await workOrder.save({ session });
+  });
   return getWorkOrder(id);
 }
 
@@ -270,29 +325,42 @@ export async function updateTask(id, input) {
   return getTask(id);
 }
 
-export async function transitionTask(id, status, progressPercent) {
-  const task = await getTask(id);
-  const allowed = TASK_TRANSITIONS[task.status] ?? [];
-  if (!allowed.includes(status)) {
-    throw new AppError(
-      'INVALID_TRANSITION',
-      `A task cannot move from ${task.status} to ${status}`,
-      400,
-    );
-  }
+export async function transitionTask(id, status, progressPercent, actor, request) {
+  await withTransaction(async (session) => {
+    const task = await Task.findById(id).session(session);
+    if (!task) {
+      throw new AppError('TASK_NOT_FOUND', 'The requested task does not exist', 404);
+    }
+    const allowed = TASK_TRANSITIONS[task.status] ?? [];
+    if (!allowed.includes(status)) {
+      throw new AppError(
+        'INVALID_TRANSITION',
+        `A task cannot move from ${task.status} to ${status}`,
+        400,
+      );
+    }
 
-  if (status === 'in_progress') {
-    task.startedAt = task.startedAt ?? new Date();
-    task.progressPercent = progressPercent ?? Math.max(task.progressPercent, 1);
-  } else if (status === 'completed') {
-    task.completedAt = new Date();
-    task.progressPercent = 100;
-  } else if (status === 'pending') {
-    task.progressPercent = 0;
-  }
+    if (status === 'completed' || status === 'cancelled') {
+      await settleTaskBookings(
+        task,
+        { cancelled: status === 'cancelled', actor, request },
+        session,
+      );
+    }
 
-  task.status = status;
-  await task.save();
+    if (status === 'in_progress') {
+      task.startedAt = task.startedAt ?? new Date();
+      task.progressPercent = progressPercent ?? Math.max(task.progressPercent, 1);
+    } else if (status === 'completed') {
+      task.completedAt = new Date();
+      task.progressPercent = 100;
+    } else if (status === 'pending') {
+      task.progressPercent = 0;
+    }
+
+    task.status = status;
+    await task.save({ session });
+  });
   return getTask(id);
 }
 
