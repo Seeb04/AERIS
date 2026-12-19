@@ -11,9 +11,38 @@ import { Task, WorkOrder } from '../maintenance/model.js';
 import { Resource } from '../resources/model.js';
 
 import { Schedule } from './model.js';
+import { TaskBooking } from './claim-model.js';
 import { revalidateSchedule } from './revalidation.js';
 import { buildInitialSnapshot, buildRepairSnapshot } from './snapshot.js';
 import { runSolver } from './solverClient.js';
+
+async function claimTasks(taskIds, scheduleId, session) {
+  if (!taskIds.length) {
+    return;
+  }
+  try {
+    await TaskBooking.create(
+      taskIds.map((taskId) => ({ taskId, scheduleId })),
+      { session, ordered: true },
+    );
+  } catch (error) {
+    if (error?.code === 11000 || error?.cause?.code === 11000) {
+      throw new AppError(
+        'TASK_ALREADY_BOOKED',
+        'This task is already booked in another approved schedule',
+        409,
+      );
+    }
+    throw error;
+  }
+}
+
+export async function releaseTaskClaims(taskIds, session) {
+  if (!taskIds?.length) {
+    return;
+  }
+  await TaskBooking.deleteMany({ taskId: { $in: taskIds } }, { session });
+}
 
 function solverAssignments(assignments) {
   return (assignments ?? []).map((assignment) => ({
@@ -115,6 +144,8 @@ export async function createProposal(input, actor, request) {
 }
 
 export async function approveSchedule(id, { version } = {}, actor, request) {
+  // The unique booking index must exist before the first approval claims a task.
+  await TaskBooking.init();
   await withTransaction(async (session) => {
     const schedule = await Schedule.findById(id).session(session);
     if (!schedule) {
@@ -181,6 +212,9 @@ export async function approveSchedule(id, { version } = {}, actor, request) {
       });
       await old.save({ session });
     }
+
+    await releaseTaskClaims(taskIds, session);
+    await claimTasks(taskIds, schedule.id, session);
 
     for (const assignment of schedule.assignments) {
       const task = await Task.findById(assignment.taskId).session(session);

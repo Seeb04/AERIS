@@ -8,6 +8,7 @@ import { Part } from '../src/modules/inventory/model.js';
 import { Counter, Task, WorkOrder } from '../src/modules/maintenance/model.js';
 import { Resource } from '../src/modules/resources/model.js';
 import { Schedule } from '../src/modules/scheduling/model.js';
+import { TaskBooking } from '../src/modules/scheduling/claim-model.js';
 
 import { csrf, login, seedUser, startTestApp } from './support/test-app.js';
 
@@ -35,6 +36,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await Promise.all([
     Schedule.deleteMany({}),
+    TaskBooking.deleteMany({}),
     Task.deleteMany({}),
     WorkOrder.deleteMany({}),
     Counter.deleteMany({}),
@@ -291,6 +293,57 @@ describe('A* conflict repair', () => {
     });
     expect(repair.status).toBe(409);
     expect(repair.body.error.code).toBe('REPAIR_NOT_FOUND');
+  });
+});
+
+describe('concurrent approvals', () => {
+  it('books a task in only one approved schedule when two approvals race', async () => {
+    const scenario = await seedScenario();
+    const [first, second] = await Schedule.create([
+      {
+        kind: 'initial',
+        status: 'proposed',
+        assignments: [
+          {
+            taskId: scenario.first.id,
+            startAt: new Date('2026-12-14T06:00:00Z'),
+            endAt: new Date('2026-12-14T07:00:00Z'),
+            technicianIds: [scenario.general.id],
+            status: 'proposed',
+          },
+        ],
+      },
+      {
+        kind: 'initial',
+        status: 'proposed',
+        assignments: [
+          {
+            taskId: scenario.first.id,
+            startAt: new Date('2026-12-14T07:00:00Z'),
+            endAt: new Date('2026-12-14T08:00:00Z'),
+            technicianIds: [scenario.general.id],
+            status: 'proposed',
+          },
+        ],
+      },
+    ]);
+
+    const header = await csrf(agent);
+    const approve = (id) =>
+      agent
+        .post(`/api/v1/schedules/${id}/approve`)
+        .set('x-csrf-token', header)
+        .send({ version: 1 });
+    const results = await Promise.all([approve(first.id), approve(second.id)]);
+
+    expect(results.every((result) => [200, 409].includes(result.status))).toBe(true);
+    expect(results.some((result) => result.status === 200)).toBe(true);
+    const approved = await Schedule.find({
+      status: 'approved',
+      'assignments.taskId': scenario.first.id,
+    });
+    expect(approved).toHaveLength(1);
+    expect(await TaskBooking.countDocuments({ taskId: scenario.first.id })).toBe(1);
   });
 });
 
