@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { createApp } from '../src/app.js';
 import { AuditLog, User } from '../src/modules/administration/model.js';
+import { LoginAttempt } from '../src/modules/authentication/attempt-model.js';
 import { resetLoginThrottle } from '../src/shared/middleware/login-throttle.js';
 import { hashPassword } from '../src/shared/security/password.js';
 
@@ -43,7 +44,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await User.deleteMany({});
   await AuditLog.deleteMany({});
-  resetLoginThrottle();
+  await resetLoginThrottle();
 });
 
 async function seedUser(overrides = {}) {
@@ -128,7 +129,7 @@ describe('authentication', () => {
     expect(response.body.error.code).toBe('INVALID_CREDENTIALS');
   });
 
-  it('throttles repeated failed logins for the same account', async () => {
+  it('throttles repeated failed logins for the same account and persists the lockout', async () => {
     await seedUser();
     const agent = request.agent(app);
 
@@ -141,9 +142,35 @@ describe('authentication', () => {
     expect(blocked.status).toBe(429);
     expect(blocked.body.error.code).toBe('TOO_MANY_ATTEMPTS');
 
-    resetLoginThrottle();
+    // The lockout lives in MongoDB, so it survives a process restart.
+    const stored = await LoginAttempt.findOne({ count: { $gte: 5 } });
+    expect(stored).not.toBeNull();
+    expect(stored.resetAt.getTime()).toBeGreaterThan(Date.now());
+
+    await resetLoginThrottle();
     const afterReset = await login(agent);
     expect(afterReset.status).toBe(200);
+  });
+
+  it('clears the attempt counter after a successful login', async () => {
+    await seedUser();
+    const agent = request.agent(app);
+
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      await login(agent, EMAIL, 'definitely-wrong');
+    }
+    expect(await LoginAttempt.countDocuments({ count: 4 })).toBe(1);
+
+    const success = await login(agent);
+    expect(success.status).toBe(200);
+
+    // A fresh run of four failures still does not lock the account.
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const response = await login(agent, EMAIL, 'definitely-wrong');
+      expect(response.status).toBe(401);
+    }
+    const stillAllowed = await login(agent);
+    expect(stillAllowed.status).toBe(200);
   });
 
   it('requires authentication before returning the current user', async () => {

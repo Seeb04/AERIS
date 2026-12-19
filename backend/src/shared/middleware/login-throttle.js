@@ -1,46 +1,69 @@
 import { AppError } from '../errors/app-error.js';
+import { LoginAttempt } from '../../modules/authentication/attempt-model.js';
 
 const WINDOW_MS = 15 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
-
-const attempts = new Map();
 
 function keyFor(request) {
   const email = String(request.body?.email ?? '').trim().toLowerCase();
   return `${request.ip}:${email}`;
 }
 
-export function loginThrottle(request, response, next) {
-  const key = keyFor(request);
-  const now = Date.now();
-  const entry = attempts.get(key);
-
-  if (entry && entry.resetAt <= now) {
-    attempts.delete(key);
-  } else if (entry && entry.count >= MAX_ATTEMPTS) {
-    response.set('Retry-After', String(Math.ceil((entry.resetAt - now) / 1000)));
-    return next(
-      new AppError(
-        'TOO_MANY_ATTEMPTS',
-        'Too many failed sign-in attempts; wait a few minutes and try again',
-        429,
-      ),
-    );
-  }
-
-  response.on('finish', () => {
-    if (response.statusCode === 401) {
-      const current = attempts.get(key) ?? { count: 0, resetAt: now + WINDOW_MS };
-      current.count += 1;
-      attempts.set(key, current);
-    } else if (response.statusCode === 200) {
-      attempts.delete(key);
-    }
-  });
-
-  return next();
+function windowEnd(now) {
+  return new Date(now.getTime() + WINDOW_MS);
 }
 
-export function resetLoginThrottle() {
-  attempts.clear();
+async function countAttempt(key, now) {
+  const update = {
+    $inc: { count: 1 },
+    $setOnInsert: { resetAt: windowEnd(now) },
+  };
+  try {
+    await LoginAttempt.findOneAndUpdate({ key }, update, { upsert: true });
+  } catch (error) {
+    // Two first attempts at once can race the upsert; the document exists after that.
+    if (error?.code !== 11000) {
+      throw error;
+    }
+    await LoginAttempt.findOneAndUpdate({ key }, { $inc: { count: 1 } });
+  }
+}
+
+export async function loginThrottle(request, response, next) {
+  try {
+    const key = keyFor(request);
+    const now = new Date();
+    const entry = await LoginAttempt.findOne({ key });
+
+    if (entry && entry.resetAt <= now) {
+      await LoginAttempt.deleteOne({ _id: entry._id });
+    } else if (entry && entry.count >= MAX_ATTEMPTS) {
+      response.set('Retry-After', String(Math.ceil((entry.resetAt - now) / 1000)));
+      return next(
+        new AppError(
+          'TOO_MANY_ATTEMPTS',
+          'Too many failed sign-in attempts; wait a few minutes and try again',
+          429,
+        ),
+      );
+    }
+
+    // Count the attempt before the password check so concurrent tries cannot
+    // all pass the limit check first.
+    await countAttempt(key, now);
+
+    response.on('finish', () => {
+      if (response.statusCode === 200) {
+        LoginAttempt.deleteOne({ key }).catch(() => {});
+      }
+    });
+
+    return next();
+  } catch (error) {
+    return next(error);
+  }
+}
+
+export async function resetLoginThrottle() {
+  await LoginAttempt.deleteMany({});
 }
