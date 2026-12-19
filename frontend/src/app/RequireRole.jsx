@@ -1,4 +1,4 @@
-import { Link, Outlet } from 'react-router-dom';
+import { Link, Navigate, Outlet } from 'react-router-dom';
 
 import { useAuth } from '../shared/auth.jsx';
 import { HOME_BY_ROLE } from './navigation.js';
@@ -11,7 +11,7 @@ export default function RequireRole({ roles, children }) {
     return <p className="loading-line">Checking access…</p>;
   }
   if (auth.status === 'anonymous') {
-    return <Link to="/login">Sign in</Link>;
+    return <Navigate to="/login" replace />;
   }
   if (!roles.includes(auth.user.role)) {
     const home = HOME_BY_ROLE[auth.user.role] ?? '/';

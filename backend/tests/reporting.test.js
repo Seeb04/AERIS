@@ -256,6 +256,32 @@ describe('reporting endpoints', () => {
     });
   });
 
+  it('counts an assignment that overlaps the range even if it starts earlier', async () => {
+    await seedReports();
+
+    const response = await agent
+      .get('/api/v1/reports/workload')
+      .query({ from: '2026-12-14T04:00:00Z', to: '2026-12-14T06:00:00Z' });
+
+    expect(response.status).toBe(200);
+    expect(response.body.data.rows[0]).toMatchObject({
+      name: 'Ayesha Khan',
+      hours: 2,
+    });
+  });
+
+  it('includes the whole selected end day', async () => {
+    await seedReports();
+    const today = new Date().toISOString().slice(0, 10);
+
+    const response = await agent.get('/api/v1/reports/maintenance').query({ to: today });
+
+    expect(response.status).toBe(200);
+    expect(response.body.data.history.map((row) => row.code)).toEqual(
+      expect.arrayContaining(['WO-0001', 'WO-0002']),
+    );
+  });
+
   it('denies a technician access to reports', async () => {
     await seedUser({ name: 'Tech User', email: 'tech@aeris.test', role: 'technician' });
     const technician = request.agent(context.app);

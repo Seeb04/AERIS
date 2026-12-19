@@ -327,6 +327,16 @@ export async function updateTask(id, input) {
   if (['completed', 'cancelled'].includes(task.status)) {
     throw new AppError('TASK_CLOSED', 'A completed or cancelled task cannot be edited', 400);
   }
+  const partsInUse = (task.parts ?? []).some(
+    (item) => item.reservedQty > 0 || item.issuedQty > 0,
+  );
+  if (input.parts && partsInUse) {
+    throw new AppError(
+      'TASK_PARTS_IN_USE',
+      'Parts already reserved or issued cannot be edited; release them first',
+      409,
+    );
+  }
   await assertPartsExist(input.parts);
   Object.assign(task, input);
   await task.save();

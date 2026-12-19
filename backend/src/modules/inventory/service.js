@@ -66,6 +66,13 @@ export async function updatePart(id, input) {
 
 export async function archivePart(id) {
   const part = await getPart(id);
+  if (part.reservedQty > 0) {
+    throw new AppError(
+      'PART_RESERVED',
+      'This part still has reserved stock; release it before archiving',
+      409,
+    );
+  }
   part.isArchived = true;
   await part.save();
   return part;

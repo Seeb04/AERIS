@@ -19,6 +19,24 @@ const BREADCRUMBS = {
   '/administration': 'Administration',
 };
 
+function topbarCrumb(pathname) {
+  if (BREADCRUMBS[pathname]) {
+    return BREADCRUMBS[pathname];
+  }
+  const match = Object.entries(BREADCRUMBS)
+    .filter(([path]) => path !== '/' && pathname.startsWith(path))
+    .sort((left, right) => right[0].length - left[0].length)[0];
+  return match?.[1] ?? 'AERIS';
+}
+
+function todayLabel() {
+  return new Date().toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
 export default function AppShell() {
   const location = useLocation();
   const health = useHealth();
@@ -122,7 +140,7 @@ export default function AppShell() {
 
       <div className="main">
         <header className="topbar">
-          <div className="topbar-crumb">{BREADCRUMBS[location.pathname] ?? 'AERIS'}</div>
+          <div className="topbar-crumb">{topbarCrumb(location.pathname)}</div>
           <div className="topbar-right">
             <ThemeToggle />
             <span className={`api-chip api-${health.status}`}>
@@ -133,7 +151,7 @@ export default function AppShell() {
                   ? 'API offline'
                   : 'Checking API'}
             </span>
-            <span className="topbar-date u-mono">14 Dec 2026</span>
+            <span className="topbar-date u-mono">{todayLabel()}</span>
           </div>
         </header>
 

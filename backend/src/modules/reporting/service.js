@@ -320,7 +320,8 @@ export async function workloadReport({ from, to } = {}) {
     { $unwind: '$assignments' },
     {
       $match: {
-        'assignments.startAt': { $gte: start, $lte: end },
+        'assignments.startAt': { $lt: end },
+        'assignments.endAt': { $gt: start },
       },
     },
     { $unwind: '$assignments.technicianIds' },

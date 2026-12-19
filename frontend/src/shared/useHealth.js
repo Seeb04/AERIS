@@ -7,20 +7,24 @@ export function useHealth() {
 
   useEffect(() => {
     let active = true;
-    api
-      .health()
-      .then((data) => {
-        if (active) {
-          setState({ status: 'online', database: data.database });
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setState({ status: 'offline', database: null });
-        }
-      });
+    const check = () =>
+      api
+        .health()
+        .then((data) => {
+          if (active) {
+            setState({ status: 'online', database: data.database });
+          }
+        })
+        .catch(() => {
+          if (active) {
+            setState({ status: 'offline', database: null });
+          }
+        });
+    check();
+    const timer = setInterval(check, 30_000);
     return () => {
       active = false;
+      clearInterval(timer);
     };
   }, []);
 

@@ -316,4 +316,17 @@ describe('staff directory filters', () => {
     expect(response.body.data).toHaveLength(1);
     expect(response.body.data[0].email).toBe('tech-filter@aeris.test');
   });
+
+  it('treats regex characters in the search as literal text', async () => {
+    await seedUser();
+    await seedUser({ name: 'A.B Tech', email: 'ab@aeris.test', role: 'technician' });
+    await seedUser({ name: 'AXB Tech', email: 'axb@aeris.test', role: 'technician' });
+    const admin = request.agent(app);
+    await login(admin);
+
+    const response = await admin.get('/api/v1/users?search=A.B');
+
+    expect(response.status).toBe(200);
+    expect(response.body.data.map((user) => user.name)).toEqual(['A.B Tech']);
+  });
 });

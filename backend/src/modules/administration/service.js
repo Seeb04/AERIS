@@ -1,4 +1,5 @@
 import { AppError } from '../../shared/errors/app-error.js';
+import { escapeRegex } from '../../shared/utils/regex.js';
 import { hashPassword } from '../../shared/security/password.js';
 
 import { recordAudit } from './audit.js';
@@ -40,10 +41,8 @@ export async function listUsers({ search, role, status } = {}) {
     filter.status = status;
   }
   if (search) {
-    filter.$or = [
-      { name: { $regex: search, $options: 'i' } },
-      { email: { $regex: search, $options: 'i' } },
-    ];
+    const pattern = { $regex: escapeRegex(search), $options: 'i' };
+    filter.$or = [{ name: pattern }, { email: pattern }];
   }
   return User.find(filter).sort({ name: 1 }).limit(200);
 }

@@ -40,7 +40,7 @@ export const recordPaymentSchema = z.object({
 
 export const listInvoicesQuerySchema = z.object({
   status: z
-    .enum(['draft', 'issued', 'void', 'unpaid', 'partially_paid', 'paid', 'overdue'])
+    .enum(['draft', 'issued', 'unpaid', 'partially_paid', 'paid', 'overdue'])
     .optional(),
   clientId: objectIdSchema.optional(),
   workOrderId: objectIdSchema.optional(),
