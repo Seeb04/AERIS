@@ -725,7 +725,7 @@ export default function SchedulingPage() {
   const { status, data, error, reload } = useResource(
     () =>
       Promise.all([
-        api.schedules.list(),
+        api.schedules.list({ status: 'approved,proposed' }),
         api.workOrders.list({ status: 'open' }),
         api.tasks.list({ status: 'pending' }),
       ]),

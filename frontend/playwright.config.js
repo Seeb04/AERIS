@@ -8,7 +8,7 @@ export default defineConfig({
   workers: 1,
   reporter: 'list',
   use: {
-    baseURL: 'http://localhost:5173',
+    baseURL: 'http://localhost:5174',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
@@ -16,14 +16,16 @@ export default defineConfig({
     {
       command: 'npm run dev:memory',
       cwd: '../backend',
-      url: 'http://localhost:4000/api/v1/health',
+      env: { PORT: '4100' },
+      url: 'http://localhost:4100/api/v1/health',
       reuseExistingServer: true,
       timeout: 120_000,
     },
     {
-      command: 'npm run dev',
+      command: 'npm run dev -- --port 5174',
       cwd: '.',
-      url: 'http://localhost:5173',
+      env: { VITE_API_PROXY: 'http://localhost:4100' },
+      url: 'http://localhost:5174',
       reuseExistingServer: true,
       timeout: 120_000,
     },

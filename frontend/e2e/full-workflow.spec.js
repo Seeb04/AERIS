@@ -208,9 +208,12 @@ test('creates a manual technician assignment proposal from Resources', async ({ 
 
   let dialog = page.getByRole('dialog');
   const taskSelect = dialog.getByLabel('Pending task');
+  await expect(
+    taskSelect.locator('option').filter({ hasText: 'T-02' }),
+  ).toHaveCount(0);
   const taskValue = await taskSelect
     .locator('option')
-    .filter({ hasText: 'T-02' })
+    .filter({ hasText: 'T-04' })
     .getAttribute('value');
   await taskSelect.selectOption(taskValue);
   await dialog.getByLabel('Activity category').selectOption({ label: 'Inspection · General' });

@@ -62,7 +62,7 @@ export default function DashboardPage() {
         api.reports.dashboard(),
         api.workOrders.list(),
         api.inventory.demand(),
-        api.schedules.list(),
+        api.schedules.list({ status: 'approved,proposed' }),
         api.reports.maintenance(),
         api.reports.inventory(),
       ]),

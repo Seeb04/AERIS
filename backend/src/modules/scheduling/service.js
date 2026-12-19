@@ -83,7 +83,7 @@ export async function getSchedule(id) {
 export async function listSchedules({ status, kind, taskId } = {}) {
   const filter = {};
   if (status) {
-    filter.status = status;
+    filter.status = Array.isArray(status) ? { $in: status } : status;
   }
   if (kind) {
     filter.kind = kind;
@@ -178,6 +178,7 @@ export async function approveSchedule(id, { version } = {}, actor, request) {
 
     const taskIds = [...new Set(schedule.assignments.map((assignment) => String(assignment.taskId)))];
     const taskDocs = await Task.find({ _id: { $in: taskIds } }).session(session);
+    const taskMap = new Map(taskDocs.map((task) => [String(task._id), task]));
 
     const previous = await Schedule.find({
       status: 'approved',
@@ -190,7 +191,7 @@ export async function approveSchedule(id, { version } = {}, actor, request) {
         if (!taskIds.includes(String(assignment.taskId))) {
           continue;
         }
-        const task = await Task.findById(assignment.taskId).session(session);
+        const task = taskMap.get(String(assignment.taskId));
         for (const requirement of task?.parts ?? []) {
           if (requirement.reservedQty > 0) {
             await releaseWithinSession(
@@ -216,8 +217,12 @@ export async function approveSchedule(id, { version } = {}, actor, request) {
     await releaseTaskClaims(taskIds, session);
     await claimTasks(taskIds, schedule.id, session);
 
+    // Reload tasks: the supersede loop above may have released their reservations.
+    const freshTasks = await Task.find({ _id: { $in: taskIds } }).session(session);
+    const freshTaskMap = new Map(freshTasks.map((task) => [String(task._id), task]));
+
     for (const assignment of schedule.assignments) {
-      const task = await Task.findById(assignment.taskId).session(session);
+      const task = freshTaskMap.get(String(assignment.taskId));
       for (const requirement of task?.parts ?? []) {
         const remaining =
           requirement.requiredQty - requirement.reservedQty - requirement.issuedQty;
@@ -361,6 +366,18 @@ export async function createManualProposal(input, actor, request) {
   }
   if (['completed', 'cancelled'].includes(task.status)) {
     throw new AppError('TASK_CLOSED', 'A completed or cancelled task cannot be assigned', 400);
+  }
+
+  const slots = (task.qualificationRequirements ?? []).reduce(
+    (sum, item) => sum + item.count,
+    0,
+  );
+  if (slots > 1) {
+    throw new AppError(
+      'MULTI_SLOT_TASK',
+      'This task needs more than one technician; schedule it from Scheduling → Assign staff',
+      400,
+    );
   }
 
   const technician = await Resource.findOne({

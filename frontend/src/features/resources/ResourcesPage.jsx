@@ -376,6 +376,13 @@ export default function ResourcesPage() {
       !category.qualification ||
       (preview?.qualifications ?? []).includes(category.qualification),
   );
+  const singleSlotTasks = pendingTasks.filter(
+    (task) =>
+      (task.qualificationRequirements ?? []).reduce(
+        (sum, item) => sum + item.count,
+        0,
+      ) <= 1,
+  );
 
   const saveManualProposal = async (event) => {
     event.preventDefault();
@@ -911,12 +918,18 @@ export default function ResourcesPage() {
               required
             >
               <option value="">Select a task</option>
-              {pendingTasks.map((task) => (
+              {singleSlotTasks.map((task) => (
                 <option key={task.id} value={task.id}>
                   {task.workOrderId?.code ?? 'WO'} / {task.code} · {task.title}
                 </option>
               ))}
             </select>
+            {singleSlotTasks.length < pendingTasks.length ? (
+              <p className="card-footnote">
+                Tasks needing more than one technician are scheduled from Scheduling →
+                Assign staff.
+              </p>
+            ) : null}
 
             <label className="field-label" htmlFor="manual-activity">
               Activity category

@@ -46,7 +46,17 @@ export const repairSchema = z.object({
 });
 
 export const listSchedulesQuerySchema = z.object({
-  status: z.enum(['proposed', 'approved', 'rejected', 'superseded']).optional(),
+  status: z
+    .string()
+    .trim()
+    .transform((value) =>
+      value
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean),
+    )
+    .pipe(z.array(z.enum(['proposed', 'approved', 'rejected', 'superseded'])).min(1))
+    .optional(),
   kind: z.enum(['initial', 'repair', 'manual']).optional(),
   taskId: objectIdSchema.optional(),
 });

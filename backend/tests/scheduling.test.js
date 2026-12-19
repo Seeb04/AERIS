@@ -220,6 +220,23 @@ describe('schedule proposals and approval', () => {
     expect(detail.status).toBe(200);
     expect(detail.body.data.assignments[0].taskId.code).toMatch(/^T-0/);
   });
+
+  it('filters schedules by several statuses at once', async () => {
+    const scenario = await seedScenario();
+    await propose(scenario.workOrder.id);
+    await Schedule.create([
+      { kind: 'initial', status: 'approved', assignments: [] },
+      { kind: 'initial', status: 'rejected', assignments: [] },
+    ]);
+
+    const list = await agent.get('/api/v1/schedules?status=proposed,rejected');
+
+    expect(list.status).toBe(200);
+    expect(list.body.data.map((row) => row.status).sort()).toEqual([
+      'proposed',
+      'rejected',
+    ]);
+  });
 });
 
 describe('A* conflict repair', () => {
@@ -439,6 +456,33 @@ describe('manual technician assignment', () => {
     });
     expect(response.status).toBe(409);
     expect(response.body.error.code).toBe('TECHNICIAN_CONFLICT');
+  });
+
+  it('sends multi-technician tasks to Assign staff', async () => {
+    const scenario = await seedScenario();
+    const category = await ActivityCategory.create({ name: 'Two-person activity' });
+    const multi = await Task.create({
+      code: 'T-09',
+      workOrderId: scenario.workOrder.id,
+      title: 'Two-person job',
+      durationMinutes: 60,
+      status: 'pending',
+      qualificationRequirements: [
+        { qualification: 'General', count: 1 },
+        { qualification: 'Electrical', count: 1 },
+      ],
+    });
+
+    const response = await deliver('/api/v1/schedules/manual-proposals', {
+      taskId: multi.id,
+      technicianId: scenario.general.id,
+      activityCategoryId: category.id,
+      startAt: '2026-12-14T06:00:00Z',
+      endAt: '2026-12-14T07:00:00Z',
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('MULTI_SLOT_TASK');
   });
 });
 
