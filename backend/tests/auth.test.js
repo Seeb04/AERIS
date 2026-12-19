@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { createApp } from '../src/app.js';
 import { AuditLog, User } from '../src/modules/administration/model.js';
+import { resetLoginThrottle } from '../src/shared/middleware/login-throttle.js';
 import { hashPassword } from '../src/shared/security/password.js';
 
 const PASSWORD = 'Correct-Horse-9';
@@ -42,6 +43,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await User.deleteMany({});
   await AuditLog.deleteMany({});
+  resetLoginThrottle();
 });
 
 async function seedUser(overrides = {}) {
@@ -124,6 +126,24 @@ describe('authentication', () => {
     const response = await login(agent);
     expect(response.status).toBe(401);
     expect(response.body.error.code).toBe('INVALID_CREDENTIALS');
+  });
+
+  it('throttles repeated failed logins for the same account', async () => {
+    await seedUser();
+    const agent = request.agent(app);
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const response = await login(agent, EMAIL, 'definitely-wrong');
+      expect(response.status).toBe(401);
+    }
+
+    const blocked = await login(agent);
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.error.code).toBe('TOO_MANY_ATTEMPTS');
+
+    resetLoginThrottle();
+    const afterReset = await login(agent);
+    expect(afterReset.status).toBe(200);
   });
 
   it('requires authentication before returning the current user', async () => {
