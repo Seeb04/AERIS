@@ -1,9 +1,10 @@
 import pytest
+from datetime import timedelta
 
 from aeris_solver.contracts import ContractError, parse_request
 from aeris_solver.csp import solve_csp
 
-from helpers import make_request, task, tech
+from helpers import HORIZON_START, assignment, make_request, task, tech
 
 
 def test_unknown_prerequisite_is_rejected():
@@ -38,6 +39,19 @@ def test_repair_requires_affected_tasks():
         mode="repair",
     )
     with pytest.raises(ContractError, match="affectedTaskIds"):
+        parse_request(data)
+
+
+def test_duplicate_existing_approved_assignments_are_rejected():
+    duplicate = assignment(
+        "T1",
+        ("tech-1",),
+        HORIZON_START,
+        HORIZON_START + timedelta(hours=1),
+    )
+    data = make_request(tasks=[task("T1")], technicians=[tech("tech-1")])
+    data["existingApprovedAssignments"] = [duplicate, dict(duplicate)]
+    with pytest.raises(ContractError, match="duplicate existing approved assignment"):
         parse_request(data)
 
 

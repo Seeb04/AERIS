@@ -11,7 +11,17 @@ function dateLabel(value) {
   if (!value) {
     return '—';
   }
-  return new Date(value).toISOString().slice(0, 10);
+  return new Date(value).toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+// A row must grow with a wrapped description, otherwise the next line is
+// drawn on top of it.
+export function lineRowHeight(doc, description, width) {
+  return Math.max(16, doc.heightOfString(String(description ?? ''), { width }) + 6);
 }
 
 export function buildInvoicePdf(invoice, payments = []) {
@@ -90,13 +100,16 @@ export function buildInvoicePdf(invoice, payments = []) {
     drawHeader();
 
     for (const line of invoice.lines ?? []) {
-      if (y > 700) {
+      doc.font('Helvetica').fontSize(9);
+      const rowHeight = lineRowHeight(doc, line.description, columns[1].width);
+      if (y + rowHeight > 730) {
         doc.addPage();
         y = 50;
         drawHeader();
+        doc.font('Helvetica').fontSize(9);
       }
       y += 8;
-      doc.font('Helvetica').fontSize(9).fillColor('#0b0b0b');
+      doc.fillColor('#0b0b0b');
       doc.text(line.lineType, columns[0].x, y, { width: columns[0].width });
       doc.text(line.description, columns[1].x, y, { width: columns[1].width });
       doc.text(String(line.quantity), columns[2].x, y, {
@@ -111,7 +124,7 @@ export function buildInvoicePdf(invoice, payments = []) {
         width: columns[4].width,
         align: 'right',
       });
-      y += 16;
+      y += rowHeight;
     }
 
     y += 4;

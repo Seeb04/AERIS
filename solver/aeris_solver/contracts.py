@@ -448,6 +448,10 @@ def parse_request(data: Any) -> Request:
         raise ContractError("existingApprovedAssignments must be a list")
     for index, raw in enumerate(existing_raw):
         assignment = parse_assignment(raw, f"existingApprovedAssignments[{index}]")
+        if assignment.task_id in existing_assignments:
+            raise ContractError(
+                f"duplicate existing approved assignment for {assignment.task_id}"
+            )
         existing_assignments[assignment.task_id] = assignment
 
     limits_raw = data.get("limits") or {}

@@ -1,9 +1,11 @@
 import request from 'supertest';
+import PDFDocument from 'pdfkit';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { AuditLog } from '../src/modules/administration/model.js';
 import { Aircraft, Client } from '../src/modules/clients-aircraft/model.js';
 import { Invoice, Payment } from '../src/modules/finance/model.js';
+import { lineRowHeight } from '../src/modules/finance/pdf.js';
 import { Part } from '../src/modules/inventory/model.js';
 import { Counter, Task, WorkOrder } from '../src/modules/maintenance/model.js';
 
@@ -275,6 +277,14 @@ function binaryParser(response, callback) {
 }
 
 describe('invoice PDF', () => {
+  it('grows an invoice row when its description wraps', () => {
+    const doc = new PDFDocument();
+    doc.font('Helvetica').fontSize(9);
+
+    expect(lineRowHeight(doc, 'Short', 230)).toBeLessThan(18);
+    expect(lineRowHeight(doc, 'Long part description '.repeat(8), 230)).toBeGreaterThan(30);
+  });
+
   it('serves a PDF only for an issued invoice', async () => {
     const { workOrder } = await seedWorkOrder();
     const draft = await createDraft(workOrder.id);
