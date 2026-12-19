@@ -24,9 +24,6 @@ function paymentStatus(invoice, paidMinor) {
   if (invoice.status === 'draft') {
     return 'draft';
   }
-  if (invoice.status === 'void') {
-    return 'void';
-  }
   const outstanding = Math.max(0, invoice.totalMinor - paidMinor);
   if (outstanding === 0) {
     return 'paid';
@@ -128,7 +125,7 @@ export async function getInvoice(id) {
 
 export async function listInvoices({ status, clientId, workOrderId, search } = {}) {
   const filter = {};
-  const storedStatuses = ['draft', 'issued', 'void'];
+  const storedStatuses = ['draft', 'issued'];
   if (status && storedStatuses.includes(status)) {
     filter.status = status;
   } else if (status) {

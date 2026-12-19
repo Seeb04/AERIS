@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
 import { api } from '../../shared/api.js';
+import { money } from '../../shared/format.js';
 import { useResource } from '../../shared/useResource.js';
 import {
   Alert,
@@ -21,7 +22,6 @@ const TONES = {
   partially_paid: 'partial',
   paid: 'paid',
   overdue: 'overdue',
-  void: 'draft',
 };
 
 const LABELS = {
@@ -30,14 +30,9 @@ const LABELS = {
   partially_paid: 'Partially paid',
   paid: 'Paid',
   overdue: 'Overdue',
-  void: 'Void',
 };
 
 const COUNTERS = ['paid', 'unpaid', 'partially_paid', 'overdue'];
-
-function money(minor, currency = 'PKR') {
-  return `${currency} ${(minor / 100).toLocaleString('en-PK')}`;
-}
 
 function formatDate(value) {
   if (!value) {

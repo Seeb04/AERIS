@@ -4,7 +4,7 @@ import { toJSONTransform } from '../clients-aircraft/model.js';
 
 const { Schema } = mongoose;
 
-export const INVOICE_STATUSES = ['draft', 'issued', 'void'];
+export const INVOICE_STATUSES = ['draft', 'issued'];
 export const PAYMENT_METHODS = ['cash', 'bank_transfer', 'card', 'cheque', 'other'];
 
 const lineSchema = new Schema(

@@ -3,8 +3,8 @@ import { Link } from 'react-router-dom';
 
 import { api } from '../../shared/api.js';
 import { useViewerRole } from '../../shared/auth.jsx';
-import { canManageInventory } from '../../shared/permissions.js';
-import { useResource } from '../../shared/useResource.js';
+import { money } from '../../shared/format.js';
+import { canManageInventory } from '../../shared/permissions.js';import { useResource } from '../../shared/useResource.js';
 import {
   Alert,
   Card,
@@ -59,10 +59,6 @@ function formatWhen(value) {
     hour: '2-digit',
     minute: '2-digit',
   });
-}
-
-function moneyMinor(value) {
-  return `PKR ${((value ?? 0) / 100).toLocaleString('en-PK')}`;
 }
 
 const SUPPLY_MARKUP_PERCENT = 15;
@@ -147,11 +143,11 @@ function ReceiveModal({ part, onClose, onDone }) {
         <div className="price-summary" aria-live="polite">
           <div>
             <span className="summary-label">Unit purchase price</span>
-            <span className="summary-value u-tabular">{moneyMinor(unitPurchaseMinor)}</span>
+            <span className="summary-value u-tabular">{money(unitPurchaseMinor)}</span>
           </div>
           <div>
             <span className="summary-label">Order total</span>
-            <span className="summary-value u-tabular">{moneyMinor(orderTotalMinor)}</span>
+            <span className="summary-value u-tabular">{money(orderTotalMinor)}</span>
           </div>
         </div>
 
@@ -245,15 +241,15 @@ function StockActionModal({ action, onClose, onDone }) {
           <div className="price-summary" aria-live="polite">
             <div>
               <span className="summary-label">Purchase cost</span>
-              <span className="summary-value u-tabular">{moneyMinor(unitPurchaseMinor)}</span>
+              <span className="summary-value u-tabular">{money(unitPurchaseMinor)}</span>
             </div>
             <div>
               <span className="summary-label">Supply price (+{SUPPLY_MARKUP_PERCENT}%)</span>
-              <span className="summary-value u-tabular">{moneyMinor(unitSupplyMinor)}</span>
+              <span className="summary-value u-tabular">{money(unitSupplyMinor)}</span>
             </div>
             <div>
               <span className="summary-label">Work-order charge</span>
-              <span className="summary-value u-tabular">{moneyMinor(supplyTotalMinor)}</span>
+              <span className="summary-value u-tabular">{money(supplyTotalMinor)}</span>
             </div>
           </div>
         ) : (
@@ -386,12 +382,12 @@ function CreatePartModal({ open, onClose, onDone }) {
         <div className="price-summary" aria-live="polite">
           <div>
             <span className="summary-label">Purchase price</span>
-            <span className="summary-value u-tabular">{moneyMinor(minorFromInput(form.price))}</span>
+            <span className="summary-value u-tabular">{money(minorFromInput(form.price))}</span>
           </div>
           <div>
             <span className="summary-label">Supply price (+{SUPPLY_MARKUP_PERCENT}%)</span>
             <span className="summary-value u-tabular">
-              {moneyMinor(supplyPriceMinor(minorFromInput(form.price)))}
+              {money(supplyPriceMinor(minorFromInput(form.price)))}
             </span>
           </div>
         </div>
@@ -574,13 +570,13 @@ export default function InventoryPage() {
           <div>
             <span className="summary-label">Purchase price</span>
             <span className="summary-value u-tabular">
-              {moneyMinor(selectedPart.purchaseCostMinor)}
+              {money(selectedPart.purchaseCostMinor)}
             </span>
           </div>
           <div>
             <span className="summary-label">Supply price (+{SUPPLY_MARKUP_PERCENT}%)</span>
             <span className="summary-value u-tabular">
-              {moneyMinor(supplyPriceMinor(selectedPart.purchaseCostMinor))}
+              {money(supplyPriceMinor(selectedPart.purchaseCostMinor))}
             </span>
           </div>
         </Card>
@@ -721,7 +717,7 @@ export default function InventoryPage() {
                   align: 'right',
                   render: (row) => {
                     const value = movementUnitPriceMinor(row);
-                    return value == null ? '—' : moneyMinor(value);
+                    return value == null ? '—' : money(value);
                   },
                 },
                 {
@@ -730,7 +726,7 @@ export default function InventoryPage() {
                   align: 'right',
                   render: (row) => {
                     const value = movementTotalMinor(row);
-                    return value == null ? '—' : moneyMinor(value);
+                    return value == null ? '—' : money(value);
                   },
                 },
                 { key: 'balanceAfter', label: 'On hand after', align: 'right' },
@@ -875,13 +871,13 @@ export default function InventoryPage() {
                   key: 'purchasePrice',
                   label: 'Purchase price',
                   align: 'right',
-                  render: (row) => moneyMinor(row.purchaseCostMinor),
+                  render: (row) => money(row.purchaseCostMinor),
                 },
                 {
                   key: 'supplyPrice',
                   label: `Supply price (+${SUPPLY_MARKUP_PERCENT}%)`,
                   align: 'right',
-                  render: (row) => moneyMinor(supplyPriceMinor(row.purchaseCostMinor)),
+                  render: (row) => money(supplyPriceMinor(row.purchaseCostMinor)),
                 },
                 { key: 'onHandQty', label: 'On hand', align: 'right' },
                 { key: 'reservedQty', label: 'Reserved', align: 'right' },
@@ -1058,7 +1054,7 @@ export default function InventoryPage() {
                   align: 'right',
                   render: (row) => {
                     const value = movementUnitPriceMinor(row);
-                    return value == null ? '—' : moneyMinor(value);
+                    return value == null ? '—' : money(value);
                   },
                 },
                 {
@@ -1067,7 +1063,7 @@ export default function InventoryPage() {
                   align: 'right',
                   render: (row) => {
                     const value = movementTotalMinor(row);
-                    return value == null ? '—' : moneyMinor(value);
+                    return value == null ? '—' : money(value);
                   },
                 },
                 { key: 'balanceAfter', label: 'On hand after', align: 'right' },
@@ -1170,13 +1166,13 @@ export default function InventoryPage() {
               <div>
                 <span className="summary-label">Purchase price</span>
                 <span className="summary-value u-tabular">
-                  {moneyMinor(minorFromInput(partEdit.purchaseCost))}
+                  {money(minorFromInput(partEdit.purchaseCost))}
                 </span>
               </div>
               <div>
                 <span className="summary-label">Supply price (+{SUPPLY_MARKUP_PERCENT}%)</span>
                 <span className="summary-value u-tabular">
-                  {moneyMinor(supplyPriceMinor(minorFromInput(partEdit.purchaseCost)))}
+                  {money(supplyPriceMinor(minorFromInput(partEdit.purchaseCost)))}
                 </span>
               </div>
             </div>

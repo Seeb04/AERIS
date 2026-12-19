@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { api } from '../../shared/api.js';
+import { money } from '../../shared/format.js';
 import { useResource } from '../../shared/useResource.js';
 import {
   Alert,
@@ -15,10 +16,6 @@ import {
 } from '../../shared/ui.jsx';
 
 const CATEGORIES = ['Maintenance', 'Inventory', 'Finance', 'Resource Workload'];
-
-function money(minor) {
-  return `PKR ${(minor / 100).toLocaleString('en-PK')}`;
-}
 
 function formatWhen(value) {
   if (!value) {

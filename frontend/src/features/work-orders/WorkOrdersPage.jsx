@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 
 import { api } from '../../shared/api.js';
 import { useViewerRole } from '../../shared/auth.jsx';
+import { money } from '../../shared/format.js';
 import {
   canAdvanceTask,
   canManageRecords,
@@ -58,10 +59,6 @@ function formatWhen(value) {
 }
 
 const SUPPLY_MARKUP_PERCENT = 15;
-
-function moneyMinor(value) {
-  return `PKR ${((value ?? 0) / 100).toLocaleString('en-PK')}`;
-}
 
 function supplyPriceMinor(part) {
   const purchaseCostMinor = part?.purchaseCostMinor ?? 0;
@@ -716,13 +713,13 @@ function WorkOrderView({ id, onBack, parts }) {
                   key: 'unitPriceMinor',
                   label: `Supply price (+${SUPPLY_MARKUP_PERCENT}%)`,
                   align: 'right',
-                  render: (row) => moneyMinor(row.unitPriceMinor),
+                  render: (row) => money(row.unitPriceMinor),
                 },
                 {
                   key: 'issuedValueMinor',
                   label: 'Issued charge',
                   align: 'right',
-                  render: (row) => moneyMinor(row.issuedValueMinor),
+                  render: (row) => money(row.issuedValueMinor),
                 },
               ]}
               rows={partRows}
