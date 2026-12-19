@@ -201,8 +201,7 @@ describe('resources', () => {
     expect(qualifications.body.data).toEqual(['Electrical', 'General']);
   });
 
-  it('rejects a duplicate resource code and deactivates a resource', async () => {
-    let header = await token();
+  it('rejects a duplicate resource code and deactivates a resource', async () => {    let header = await token();
     const created = await agent
       .post('/api/v1/resources')
       .set('x-csrf-token', header)
@@ -227,6 +226,35 @@ describe('resources', () => {
     expect(active.body.data).toHaveLength(0);
     const all = await agent.get('/api/v1/resources?type=technician&includeInactive=true');
     expect(all.body.data).toHaveLength(1);
+  });
+
+  it('refuses to deactivate a resource with upcoming bookings', async () => {
+    const header = await token();
+    const created = await agent
+      .post('/api/v1/resources')
+      .set('x-csrf-token', header)
+      .send({ type: 'technician', code: 'TEC-77', name: 'Booked Tech' });
+
+    await Schedule.create({
+      kind: 'manual',
+      status: 'approved',
+      assignments: [
+        {
+          taskId: '000000000000000000000001',
+          startAt: new Date(Date.now() + 60 * 60 * 1000),
+          endAt: new Date(Date.now() + 2 * 60 * 60 * 1000),
+          technicianIds: [created.body.data.id],
+          status: 'approved',
+        },
+      ],
+    });
+
+    const nextHeader = await token();
+    const blocked = await agent
+      .post(`/api/v1/resources/${created.body.data.id}/deactivate`)
+      .set('x-csrf-token', nextHeader);
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.error.code).toBe('RESOURCE_BOOKED');
   });
 });
 

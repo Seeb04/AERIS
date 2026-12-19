@@ -51,6 +51,15 @@ const openWorkOrder = {
   aircraftId: { id: 'a1', registration: 'PK-ABC' },
 };
 
+const completedWorkOrder = {
+  id: 'wo9',
+  code: 'WO-0009',
+  title: 'Closed job',
+  status: 'completed',
+  taskCount: 0,
+  aircraftId: { id: 'a1', registration: 'PK-ABC' },
+};
+
 const pendingTask = {
   id: 't3',
   code: 'T-03',
@@ -128,7 +137,7 @@ beforeEach(() => {
         ]);
       }
       if (target.includes('/work-orders')) {
-        return reply([openWorkOrder]);
+        return reply([openWorkOrder, completedWorkOrder]);
       }
       return reply([]);
     }),
@@ -173,6 +182,9 @@ describe('scheduling page', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Generate proposal' }));
     expect(await screen.findByRole('heading', { name: 'Generate proposal' })).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText(/WO-0001/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/WO-0009/)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('checkbox'));
     const buttons = screen.getAllByRole('button', { name: 'Generate proposal' });

@@ -152,24 +152,27 @@ function GenerateModal({ open, workOrders, onClose, onDone }) {
         </p>
 
         <div className="check-list">
-          {workOrders.length === 0 ? (
-            <p className="loading-line">No open work orders are available.</p>
+          {workOrders.filter((order) => !['completed', 'cancelled'].includes(order.status))
+            .length === 0 ? (
+            <p className="loading-line">No work orders are waiting for scheduling.</p>
           ) : (
-            workOrders.map((order) => (
-              <label className="checkbox-row" key={order.id}>
-                <input
-                  type="checkbox"
-                  checked={selected.includes(order.id)}
-                  onChange={() => toggle(order.id)}
-                />
-                <span>
-                  <span className="u-mono">{order.code}</span> · {order.title}
-                  <span className="check-list-meta">
-                    {order.aircraftId?.registration} · {order.taskCount} tasks
+            workOrders
+              .filter((order) => !['completed', 'cancelled'].includes(order.status))
+              .map((order) => (
+                <label className="checkbox-row" key={order.id}>
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(order.id)}
+                    onChange={() => toggle(order.id)}
+                  />
+                  <span>
+                    <span className="u-mono">{order.code}</span> · {order.title}
+                    <span className="check-list-meta">
+                      {order.aircraftId?.registration} · {order.taskCount} tasks
+                    </span>
                   </span>
-                </span>
-              </label>
-            ))
+                </label>
+              ))
           )}
         </div>
 
@@ -726,7 +729,7 @@ export default function SchedulingPage() {
     () =>
       Promise.all([
         api.schedules.list({ status: 'approved,proposed' }),
-        api.workOrders.list({ status: 'open' }),
+        api.workOrders.list(),
         api.tasks.list({ status: 'pending' }),
       ]),
     [],

@@ -49,6 +49,22 @@ export async function updateResource(id, input) {
 
 export async function deactivateResource(id) {
   const resource = await getResource(id);
+  const upcoming = await Schedule.exists({
+    status: { $in: ['approved', 'proposed'] },
+    assignments: {
+      $elemMatch: {
+        endAt: { $gt: new Date() },
+        $or: [{ technicianIds: resource._id }, { bayId: resource._id }],
+      },
+    },
+  });
+  if (upcoming) {
+    throw new AppError(
+      'RESOURCE_BOOKED',
+      'This resource still has upcoming bookings; reschedule or cancel them first',
+      409,
+    );
+  }
   resource.isActive = false;
   await resource.save();
   return resource;
