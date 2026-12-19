@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 
 import { api } from '../../shared/api.js';
 import { useResource } from '../../shared/useResource.js';
@@ -110,9 +111,12 @@ export default function MyTasksPage() {
                   key: 'task',
                   label: 'Task',
                   render: (row) => (
-                    <span>
+                    <Link
+                      className="link-button"
+                      to={`/work-orders/${row.workOrderId?.id ?? row.workOrderId}/tasks/${row.id}`}
+                    >
                       <span className="u-mono">{row.code}</span> · {row.title}
-                    </span>
+                    </Link>
                   ),
                 },
                 {

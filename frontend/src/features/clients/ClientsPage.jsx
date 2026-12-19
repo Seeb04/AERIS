@@ -715,9 +715,20 @@ export default function ClientsPage() {
                         String(order.clientId?.id ?? order.clientId) === String(row.id) &&
                         ongoingStatuses.includes(order.status),
                     );
-                    return orders.length
-                      ? `${orders[0].code}${orders.length > 1 ? ` +${orders.length - 1}` : ''}`
-                      : '—';
+                    if (!orders.length) {
+                      return '—';
+                    }
+                    return (
+                      <span>
+                        <Link
+                          className="link-button u-mono"
+                          to={`/work-orders/${orders[0].id}`}
+                        >
+                          {orders[0].code}
+                        </Link>
+                        {orders.length > 1 ? ` +${orders.length - 1}` : ''}
+                      </span>
+                    );
                   },
                 },
                 {

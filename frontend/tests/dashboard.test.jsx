@@ -39,14 +39,25 @@ beforeEach(() => {
             assignments: [
               {
                 taskId: {
+                  id: 't0',
+                  code: 'T-00',
+                  title: 'Old completed inspection',
+                  status: 'completed',
+                  workOrderId: 'wo1',
+                },
+                startAt: new Date(Date.now() - 48 * 3600 * 1000).toISOString(),
+                endAt: new Date(Date.now() - 47 * 3600 * 1000).toISOString(),
+              },
+              {
+                taskId: {
                   id: 't1',
                   code: 'T-01',
                   title: 'Electrical inspection',
                   status: 'scheduled',
                   workOrderId: 'wo1',
                 },
-                startAt: '2026-12-14T03:00:00Z',
-                endAt: '2026-12-14T04:00:00Z',
+                startAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+                endAt: new Date(Date.now() + 25 * 3600 * 1000).toISOString(),
               },
             ],
             unscheduled: [{ taskId: { code: 'T-03' }, reason: 'No feasible slot' }],
@@ -86,7 +97,7 @@ describe('dashboard', () => {
 
     expect(await screen.findByText('WO-1001')).toBeInTheDocument();
     expect(screen.getByText('Electrical inspection')).toBeInTheDocument();
-    expect(screen.getByText(/14 Dec/)).toBeInTheDocument();
+    expect(screen.queryByText('Old completed inspection')).not.toBeInTheDocument();
     expect(screen.getByText('Open work orders')).toBeInTheDocument();
     expect(screen.getByText('4')).toBeInTheDocument();
     expect(screen.getByText('PKR 31,000')).toBeInTheDocument();

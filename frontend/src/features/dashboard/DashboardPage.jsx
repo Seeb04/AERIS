@@ -102,6 +102,13 @@ export default function DashboardPage() {
     .filter((schedule) => schedule.status === 'approved')
     .flatMap((schedule) => schedule.assignments ?? [])
     .filter((assignment) => assignment.taskId)
+    .filter((assignment) => {
+      const endAt = new Date(assignment.endAt ?? assignment.startAt).getTime();
+      return (
+        endAt >= Date.now() &&
+        !['completed', 'cancelled'].includes(assignment.taskId.status)
+      );
+    })
     .sort((left, right) => new Date(left.startAt) - new Date(right.startAt))
     .slice(0, 4)
     .map((assignment) => {
@@ -205,7 +212,7 @@ export default function DashboardPage() {
             <MetricCard
               label="Open work orders"
               value={dashboard?.cards?.openWorkOrders ?? 0}
-              hint={`${money(dashboard?.finance?.outstanding ?? 0)} outstanding`}
+              hint="Open, scheduled or in progress"
               onChart={() => openChart('workOrders', 'Work orders by status')}
             />
             <MetricCard

@@ -853,7 +853,7 @@ export default function InventoryPage() {
           ) : (
             <DataTable
               columns={[
-                { key: 'sku', label: 'SKU', render: (row) => <span className="u-mono">{row.sku}</span> },
+                { key: 'sku', label: 'SKU', render: (row) => <span className="u-mono cell-nowrap">{row.sku}</span> },
                 {
                   key: 'name',
                   label: 'Part',
@@ -868,11 +868,6 @@ export default function InventoryPage() {
                   ),
                 },
                 {
-                  key: 'storageLocation',
-                  label: 'Location',
-                  render: (row) => row.storageLocation ?? '—',
-                },
-                {
                   key: 'purchasePrice',
                   label: 'Purchase price',
                   align: 'right',
@@ -885,7 +880,6 @@ export default function InventoryPage() {
                   render: (row) => money(supplyPriceMinor(row.purchaseCostMinor)),
                 },
                 { key: 'onHandQty', label: 'On hand', align: 'right' },
-                { key: 'reservedQty', label: 'Reserved', align: 'right' },
                 { key: 'availableQty', label: 'Available', align: 'right' },
                 {
                   key: 'condition',

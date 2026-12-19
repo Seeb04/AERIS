@@ -284,7 +284,7 @@ export default function ResourcesPage() {
   const [availabilityFilter, setAvailabilityFilter] = useState('');
   const [windowStart, setWindowStart] = useState(() => localInput(new Date()));
   const [windowEnd, setWindowEnd] = useState(() =>
-    localInput(new Date(Date.now() + 4 * 60 * 60 * 1000)),
+    localInput(new Date(Date.now() + 60 * 60 * 1000)),
   );
   const [creating, setCreating] = useState(false);
   const [preview, setPreview] = useState(null);

@@ -22,7 +22,7 @@ export default defineConfig({
       timeout: 120_000,
     },
     {
-      command: 'npm run dev -- --port 5174',
+      command: 'npm run dev -- --port 5174 --bypass-lock',
       cwd: '.',
       env: { VITE_API_PROXY: 'http://localhost:4100' },
       url: 'http://localhost:5174',
