@@ -7,6 +7,7 @@ import { AuthProvider } from './shared/auth.jsx';
 import { applyTheme, getInitialTheme } from './shared/theme.js';
 import './styles/tokens.css';
 import './styles/app.css';
+import './styles/operations.css';
 
 applyTheme(getInitialTheme());
 

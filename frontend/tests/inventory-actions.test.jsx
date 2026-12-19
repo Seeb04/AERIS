@@ -98,6 +98,7 @@ describe('inventory transactions', () => {
 
     expect(await screen.findByRole('heading', { name: 'Receive Seal Kit B' })).toBeInTheDocument();
     const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('On hand after')).toBeInTheDocument();
     expect(within(dialog).queryByLabelText(/Unit purchase cost/i)).not.toBeInTheDocument();
     expect(within(dialog).getAllByText('PKR 1,000')).toHaveLength(2);
 

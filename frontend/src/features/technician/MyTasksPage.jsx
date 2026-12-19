@@ -28,6 +28,24 @@ const LABELS = {
   cancelled: 'Cancelled',
 };
 
+const STATUS_ORDER = { in_progress: 0, scheduled: 1, pending: 2, completed: 3, cancelled: 4 };
+
+function sortForQueue(tasks) {
+  return [...tasks].sort((left, right) => {
+    const byStatus = (STATUS_ORDER[left.status] ?? 9) - (STATUS_ORDER[right.status] ?? 9);
+    if (byStatus !== 0) {
+      return byStatus;
+    }
+    const leftStart = left.assignment?.startAt
+      ? new Date(left.assignment.startAt).getTime()
+      : Number.MAX_SAFE_INTEGER;
+    const rightStart = right.assignment?.startAt
+      ? new Date(right.assignment.startAt).getTime()
+      : Number.MAX_SAFE_INTEGER;
+    return leftStart - rightStart;
+  });
+}
+
 function formatWhen(value) {
   if (!value) {
     return '—';
@@ -48,7 +66,7 @@ export default function MyTasksPage() {
     [],
   );
 
-  const tasks = data ?? [];
+  const tasks = sortForQueue(data ?? []);
 
   const transition = async (task, next) => {
     setBusyId(task.id);
@@ -122,10 +140,20 @@ export default function MyTasksPage() {
                 {
                   key: 'window',
                   label: 'Scheduled',
-                  render: (row) =>
-                    row.assignment
-                      ? `${formatWhen(row.assignment.startAt)} → ${formatWhen(row.assignment.endAt)}`
-                      : '—',
+                  render: (row) => {
+                    if (!row.assignment) {
+                      return '—';
+                    }
+                    const overdue =
+                      row.assignment.endAt < new Date().toISOString() &&
+                      !['completed', 'cancelled'].includes(row.status);
+                    return (
+                      <span className="queue-window">
+                        {formatWhen(row.assignment.startAt)} → {formatWhen(row.assignment.endAt)}
+                        {overdue ? <StatusTag tone="overdue">Overdue</StatusTag> : null}
+                      </span>
+                    );
+                  },
                 },
                 {
                   key: 'status',

@@ -212,6 +212,27 @@ afterEach(() => {
 });
 
 describe('clients page', () => {
+  it('can include archived clients in the directory', async () => {
+    render(
+      <MemoryRouter>
+        <ClientsPage />
+      </MemoryRouter>,
+    );
+
+    await screen.findByText('Northstar Aviation');
+    expect(
+      calls.some((item) => item.url.includes('/clients?includeArchived=true')),
+    ).toBe(false);
+
+    fireEvent.click(screen.getByLabelText('Show archived'));
+
+    await waitFor(() => {
+      expect(
+        calls.some((item) => item.url.includes('/clients?includeArchived=true')),
+      ).toBe(true);
+    });
+  });
+
   it('renders clients from the API and switches to aircraft', async () => {
     render(
       <MemoryRouter>
@@ -242,6 +263,23 @@ describe('resources page', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Bays' }));
     expect(await screen.findByText('Bay 1')).toBeInTheDocument();
     expect(screen.getByText('Hangar A')).toBeInTheDocument();
+  });
+
+  it('keeps the page usable when the availability window is cleared', async () => {
+    render(
+      <MemoryRouter>
+        <ResourcesPage />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText(/2 matching resources/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Window start'), { target: { value: '' } });
+
+    expect(
+      await screen.findByText('Enter a window start and end to check availability.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Could not load resources/)).not.toBeInTheDocument();
   });
 
   it('filters resources by availability and reports the match count', async () => {

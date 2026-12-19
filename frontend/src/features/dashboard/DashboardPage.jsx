@@ -1,31 +1,21 @@
 import { Link } from 'react-router-dom';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import { api } from '../../shared/api.js';
 import { money } from '../../shared/format.js';
 import { useResource } from '../../shared/useResource.js';
-import {
-  Alert,
-  Card,
-  Chart,
-  EmptyState,
-  FlightStrip,
-  MetricCard,
-  Modal,
-  PageHeader,
-  SectionHeader,
-} from '../../shared/ui.jsx';
+import { Alert, Chart, EmptyState, Modal, PageHeader } from '../../shared/ui.jsx';
 
-const TONES = {
-  draft: 'draft',
-  open: 'requested',
-  scheduled: 'proposed',
-  in_progress: 'progress',
-  completed: 'approved',
-  cancelled: 'draft',
+const STATUS_COLORS = {
+  draft: 'var(--muted)',
+  open: 'var(--blue)',
+  scheduled: 'var(--brass)',
+  in_progress: 'var(--amber)',
+  completed: 'var(--green)',
+  cancelled: 'var(--muted-2)',
 };
 
-const LABELS = {
+const STATUS_LABELS = {
   draft: 'Draft',
   open: 'Open',
   scheduled: 'Scheduled',
@@ -34,21 +24,45 @@ const LABELS = {
   cancelled: 'Cancelled',
 };
 
-function formatWindow(startAt, endAt) {
-  if (!startAt) {
-    return '—';
+function startOfWeek(value) {
+  const date = new Date(value);
+  const day = (date.getDay() + 6) % 7;
+  date.setHours(0, 0, 0, 0);
+  date.setDate(date.getDate() - day);
+  return date;
+}
+
+function addDays(value, days) {
+  const date = new Date(value);
+  date.setDate(date.getDate() + days);
+  return date;
+}
+
+function sameDay(left, right) {
+  return (
+    left.getFullYear() === right.getFullYear() &&
+    left.getMonth() === right.getMonth() &&
+    left.getDate() === right.getDate()
+  );
+}
+
+function shortDay(value) {
+  return new Date(value).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+}
+
+function shortTime(value) {
+  return new Date(value).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+}
+
+function windowLabel(startAt, endAt) {
+  return `${shortDay(startAt)} · ${shortTime(startAt)}–${shortTime(endAt)}`;
+}
+
+function percent(value, total) {
+  if (!total) {
+    return 0;
   }
-  const start = new Date(startAt);
-  const end = endAt ? new Date(endAt) : null;
-  const day = start.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
-  const time = start.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-  if (!end) {
-    return `${day} · ${time}`;
-  }
-  return `${day} · ${time}–${end.toLocaleTimeString('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-  })}`;
+  return Math.round((value / total) * 100);
 }
 
 export default function DashboardPage() {
@@ -62,6 +76,7 @@ export default function DashboardPage() {
         api.schedules.list({ status: 'approved,proposed' }),
         api.reports.maintenance(),
         api.reports.inventory(),
+        api.reports.workload(),
       ]),
     [],
   );
@@ -72,6 +87,7 @@ export default function DashboardPage() {
   const schedules = data?.[3] ?? [];
   const maintenance = data?.[4];
   const inventory = data?.[5];
+  const workload = data?.[6];
 
   const openChart = (key, label) => {
     if (key === 'workOrders') {
@@ -80,109 +96,115 @@ export default function DashboardPage() {
         series: (maintenance?.workOrders ?? []).map((row) => row.count),
         labels: (maintenance?.workOrders ?? []).map((row) => row.status),
       });
-    } else if (key === 'tasks') {
+    } else {
       setChart({
         label,
         series: (maintenance?.tasks ?? []).map((row) => row.count),
         labels: (maintenance?.tasks ?? []).map((row) => row.status),
       });
-    } else if (key === 'schedules') {
-      const approved = schedules.filter((row) => row.status === 'approved').length;
-      const proposed = schedules.filter((row) => row.status === 'proposed').length;
-      setChart({ label, series: [approved, proposed], labels: ['approved', 'proposed'] });
-    } else {
-      setChart({
-        label,
-        series: (inventory?.lowStock ?? []).map((row) => row.onHandQty),
-        labels: (inventory?.lowStock ?? []).map((row) => row.sku),
-      });
     }
   };
-  const upcoming = schedules
-    .filter((schedule) => schedule.status === 'approved')
-    .flatMap((schedule) => schedule.assignments ?? [])
-    .filter((assignment) => assignment.taskId)
-    .filter((assignment) => {
-      const endAt = new Date(assignment.endAt ?? assignment.startAt).getTime();
-      return (
-        endAt >= Date.now() &&
-        !['completed', 'cancelled'].includes(assignment.taskId.status)
-      );
-    })
-    .sort((left, right) => new Date(left.startAt) - new Date(right.startAt))
-    .slice(0, 4)
-    .map((assignment) => {
-      const orderId =
-        assignment.taskId.workOrderId?.id ?? assignment.taskId.workOrderId;
-      const order = workOrders.find((row) => String(row.id) === String(orderId));
-      return {
-        id: `${assignment.taskId.id ?? assignment.taskId.code}-${assignment.startAt}`,
-        code: order?.code ?? 'WO',
-        title: assignment.taskId.title,
-        meta: `${order?.aircraftId?.registration ?? '—'} · ${order?.clientId?.displayName ?? '—'}`,
-        time: formatWindow(assignment.startAt, assignment.endAt),
-        status: LABELS[assignment.taskId.status] ?? assignment.taskId.status,
-        tone: TONES[assignment.taskId.status] ?? 'requested',
-      };
-    });
 
-  const shortages = demand
-    .filter((row) => row.shortage)
-    .slice(0, 3)
-    .map((row) => ({
-      tone: 'conflict',
-      title: `${row.sku} shortage`,
-      body: `${row.workOrderCode} / ${row.taskCode} needs ${row.unresolvedQty}, with ${row.availableQty} available.`,
-      to: '/inventory',
-      link: 'Open inventory',
-    }));
+  const finance = dashboard?.finance ?? {};
+  const proposed = schedules.filter((schedule) => schedule.status === 'proposed');
+  const assignments = schedules.flatMap((schedule) => schedule.assignments ?? []);
+  const unscheduledItems = schedules.flatMap((schedule) =>
+    (schedule.unscheduled ?? []).map((item) => ({ ...item, schedule })),
+  );
 
-  const unscheduled = schedules
-    .flatMap((schedule) =>
-      (schedule.unscheduled ?? []).map((item) => ({
-        tone: 'conflict',
-        title: `${item.taskId?.code ?? 'Task'} is unscheduled`,
-        body: item.reason,
-        to: '/scheduling',
-        link: 'Open scheduling',
-      })),
+  const upcoming = assignments
+    .filter(
+      (assignment) =>
+        assignment.taskId &&
+        new Date(assignment.endAt ?? assignment.startAt).getTime() >= Date.now() &&
+        !['completed', 'cancelled'].includes(assignment.taskId.status),
     )
-    .slice(0, 3);
+    .sort((left, right) => new Date(left.startAt) - new Date(right.startAt));
 
-  const overdue =
-    dashboard?.finance?.overdue > 0
-      ? [
-          {
-            tone: 'info',
-            title: 'Overdue invoices',
-            body: `${money(dashboard.finance.overdue)} is past its due date.`,
-            to: '/finance',
-            link: 'Open finance',
-          },
-        ]
-      : [];
+  const workOrderById = new Map(
+    workOrders.map((order) => [String(order.id), order]),
+  );
+  const workOrderCode = (assignment) => {
+    const id =
+      assignment.taskId?.workOrderId?.id ?? assignment.taskId?.workOrderId ?? null;
+    return workOrderById.get(String(id))?.code ?? 'WO';
+  };
 
-  const lowStock =
-    dashboard?.cards?.lowStockParts > 0
-      ? [
-          {
-            tone: 'info',
-            title: 'Low-stock parts',
-            body: `${dashboard.cards.lowStockParts} part(s) are at or below the reorder point.`,
-            to: '/inventory',
-            link: 'Open inventory',
-          },
-        ]
-      : [];
+  const attention = useMemo(() => {
+    const items = [];
+    for (const row of demand.filter((item) => item.shortage).slice(0, 2)) {
+      items.push({
+        key: `shortage-${row.taskId}-${row.partId}`,
+        icon: 'ST',
+        tone: 'red',
+        title: `${row.sku} shortage blocks ${row.workOrderCode} / ${row.taskCode}`,
+        detail: `Needs ${row.unresolvedQty}, ${row.availableQty} available`,
+        sev: 'Shortage',
+        action: 'Receive',
+        to: '/inventory',
+      });
+    }
+    for (const item of unscheduledItems.slice(0, 2)) {
+      items.push({
+        key: `unscheduled-${item.taskId?.id ?? item.taskId}-${items.length}`,
+        icon: 'SC',
+        tone: 'amber',
+        title: `${item.taskId?.code ?? 'Task'} has no feasible slot`,
+        detail: item.reason ?? 'Inside its requested window',
+        sev: 'Conflict',
+        action: 'Assign',
+        to: '/scheduling',
+      });
+    }
+    if ((finance.overdue ?? 0) > 0) {
+      items.push({
+        key: 'overdue',
+        icon: 'IN',
+        tone: 'red',
+        title: 'Issued invoices are past due',
+        detail: `${money(finance.overdue)} overdue`,
+        sev: 'Overdue',
+        action: 'Open finance',
+        to: '/finance',
+      });
+    }
+    if (proposed.length) {
+      items.push({
+        key: 'approval',
+        icon: 'AP',
+        tone: 'amber',
+        title: `${proposed.length} schedule proposal${proposed.length === 1 ? '' : 's'} waiting`,
+        detail: 'Review before it reserves parts',
+        sev: 'Approval',
+        action: 'Review',
+        to: '/scheduling',
+      });
+    }
+    return items;
+  }, [demand, unscheduledItems, finance.overdue, proposed.length]);
 
-  const alerts = [...shortages, ...unscheduled, ...overdue, ...lowStock].slice(0, 5);
+  const moneyTotal = finance.invoiced ?? 0;
+  const overdue = Math.max(0, Math.min(finance.overdue ?? 0, finance.outstanding ?? 0));
+  const notDue = Math.max(0, (finance.outstanding ?? 0) - overdue);
+
+  const pipeline = (maintenance?.workOrders ?? []).filter((row) => row.count > 0);
+  const pipelineTotal = pipeline.reduce((sum, row) => sum + row.count, 0);
+  const bookedOrders = new Set(assignments.map((a) => String(a.taskId?.workOrderId?.id ?? a.taskId?.workOrderId ?? ''))).size;
+
+  const weekStart = startOfWeek(new Date());
+  const weekDays = Array.from({ length: 7 }, (_, index) => addDays(weekStart, index));
+  const bookingsOn = (day) =>
+    assignments.filter((assignment) => sameDay(new Date(assignment.startAt), day)).length;
+
+  const loadRows = (workload?.rows ?? []).slice(0, 4);
+  const maxHours = Math.max(1, ...loadRows.map((row) => row.hours ?? 0));
 
   return (
     <div className="page">
       <PageHeader
         breadcrumb="Dashboard"
         title="Operations overview"
-        context="Live operational snapshot from the AERIS records"
+        context="Everything the shop needs today, in one place"
         actions={
           <Link className="btn btn-primary" to="/scheduling">
             Generate schedule
@@ -208,109 +230,241 @@ export default function DashboardPage() {
 
       {status === 'ready' ? (
         <>
-          <div className="metric-grid">
-            <MetricCard
-              label="Open work orders"
-              value={dashboard?.cards?.openWorkOrders ?? 0}
-              hint="Open, scheduled or in progress"
-              onChart={() => openChart('workOrders', 'Work orders by status')}
-            />
-            <MetricCard
-              label="Tasks awaiting slot"
-              value={dashboard?.cards?.pendingTasks ?? 0}
-              hint="Pending scheduling"
-              onChart={() => openChart('tasks', 'Tasks by status')}
-            />
-            <MetricCard
-              label="Approved schedules"
-              value={dashboard?.cards?.activeSchedules ?? 0}
-              hint="Active task allocations"
-              onChart={() => openChart('schedules', 'Schedules by state')}
-            />
-            <MetricCard
-              label="Low-stock parts"
-              value={dashboard?.cards?.lowStockParts ?? 0}
-              hint="At or below reorder point"
-              onChart={() => openChart('lowStock', 'Low-stock on-hand')}
-            />
+          <div className="ops-tiles">
+            <div className="ops-tile">
+              <span className="ops-tile-label">Open work orders</span>
+              <span className="ops-tile-value">{dashboard?.cards?.openWorkOrders ?? 0}</span>
+              <span className="ops-tile-hint">Open, scheduled or in progress</span>
+            </div>
+            <div className="ops-tile is-warning">
+              <span className="ops-tile-label">Unscheduled tasks</span>
+              <span className="ops-tile-value">{dashboard?.cards?.pendingTasks ?? 0}</span>
+              <span className="ops-tile-hint">Waiting for a slot</span>
+            </div>
+            <div className="ops-tile is-warning">
+              <span className="ops-tile-label">Approvals waiting</span>
+              <span className="ops-tile-value">{proposed.length}</span>
+              <span className="ops-tile-hint">Proposals to review</span>
+            </div>
+            <div className={`ops-tile ${overdue > 0 ? 'is-danger' : ''}`.trim()}>
+              <span className="ops-tile-label">Outstanding</span>
+              <span className="ops-tile-value">{money(finance.outstanding ?? 0)}</span>
+              <span className="ops-tile-hint">
+                {overdue > 0 ? `${money(overdue)} overdue` : 'Nothing overdue'}
+              </span>
+            </div>
           </div>
 
-          <Card className="summary-strip">
-            <div>
-              <span className="summary-label">Invoiced</span>
-              <span className="summary-value u-tabular">{money(dashboard?.finance?.invoiced ?? 0)}</span>
-            </div>
-            <div>
-              <span className="summary-label">Collected</span>
-              <span className="summary-value u-tabular">{money(dashboard?.finance?.received ?? 0)}</span>
-            </div>
-            <div>
-              <span className="summary-label">Outstanding</span>
-              <span className="summary-value u-tabular">{money(dashboard?.finance?.outstanding ?? 0)}</span>
-            </div>
-            <div>
-              <span className="summary-label">Overdue</span>
-              <span className="summary-value u-tabular">{money(dashboard?.finance?.overdue ?? 0)}</span>
-            </div>
-          </Card>
+          <div className="ops-grid">
+            <section className="ops-panel ops-attention">
+              <div className="ops-panel-head">
+                <h3>Needs attention</h3>
+                <Link className="ops-link" to="/scheduling">
+                  Open scheduling →
+                </Link>
+              </div>
+              {attention.length === 0 ? (
+                <EmptyState title="Nothing needs attention">
+                  No shortages, unscheduled tasks or overdue balances are recorded.
+                </EmptyState>
+              ) : (
+                attention.map((item) => (
+                  <div className="ops-att-row" key={item.key}>
+                    <span className={`ops-att-icon tone-${item.tone}`}>{item.icon}</span>
+                    <div className="ops-att-main">
+                      <strong>{item.title}</strong>
+                      <span>{item.detail}</span>
+                    </div>
+                    <span className={`ops-sev tone-${item.tone}`}>{item.sev}</span>
+                    <Link className="ops-att-action" to={item.to}>
+                      {item.action}
+                    </Link>
+                  </div>
+                ))
+              )}
+            </section>
 
-          <div className="dashboard-split dashboard-split-top">
-            <Card>
-              <SectionHeader
-                title="Upcoming maintenance"
-                hint="Approved task bookings in schedule order"
-                action={
-                  <Link className="link-button" to="/scheduling">
-                    View schedule
-                  </Link>
-                }
-              />
+            <section className="ops-panel">
+              <div className="ops-panel-head">
+                <h3>Money</h3>
+                <Link className="ops-link" to="/finance">
+                  Open finance →
+                </Link>
+              </div>
+              <p className="ops-money-big">{money(finance.outstanding ?? 0)}</p>
+              <p className="ops-money-sub">outstanding of {money(moneyTotal)} invoiced</p>
+              <div className="ops-money-stack">
+                <i
+                  style={{
+                    width: `${percent(finance.received ?? 0, moneyTotal)}%`,
+                    background: 'var(--green)',
+                  }}
+                />
+                <i
+                  style={{
+                    width: `${percent(notDue, moneyTotal)}%`,
+                    background: 'var(--slate)',
+                  }}
+                />
+                <i
+                  style={{
+                    width: `${percent(overdue, moneyTotal)}%`,
+                    background: 'var(--red)',
+                  }}
+                />
+              </div>
+              <div className="ops-money-rows">
+                <div>
+                  <span><i style={{ background: 'var(--green)' }} />Collected</span>
+                  <b>{money(finance.received ?? 0)}</b>
+                </div>
+                <div>
+                  <span><i style={{ background: 'var(--slate)' }} />Outstanding, not due</span>
+                  <b>{money(notDue)}</b>
+                </div>
+                <div>
+                  <span><i style={{ background: 'var(--red)' }} />Overdue</span>
+                  <b>{money(overdue)}</b>
+                </div>
+              </div>
+            </section>
+
+            <section className="ops-panel">
+              <div className="ops-panel-head">
+                <h3>Stock warnings</h3>
+                <Link className="ops-link" to="/inventory">
+                  Open inventory →
+                </Link>
+              </div>
+              {(inventory?.lowStock ?? []).length === 0 ? (
+                <p className="ops-empty">Stock levels are healthy.</p>
+              ) : (
+                (inventory?.lowStock ?? []).slice(0, 5).map((row) => (
+                  <div className="ops-stock-row" key={row.id}>
+                    <div>
+                      <strong>{row.name}</strong>
+                      <span>{row.sku} · {row.onHandQty} on hand · reorder at {row.reorderThreshold}</span>
+                    </div>
+                    <span className={`ops-sev tone-${row.onHandQty <= 0 ? 'red' : 'amber'}`}>
+                      {row.onHandQty <= 0 ? 'Out' : 'Low'}
+                    </span>
+                  </div>
+                ))
+              )}
+            </section>
+
+            <section className="ops-panel">
+              <div className="ops-panel-head">
+                <h3>Work order pipeline</h3>
+                <button
+                  type="button"
+                  className="ops-link"
+                  onClick={() => openChart('workOrders', 'Work orders by status')}
+                >
+                  View chart
+                </button>
+              </div>
+              {pipelineTotal === 0 ? (
+                <p className="ops-empty">No work orders recorded.</p>
+              ) : (
+                <>
+                  <div className="ops-pipe-bar">
+                    {pipeline.map((row) => (
+                      <i
+                        key={row.status}
+                        style={{
+                          width: `${percent(row.count, pipelineTotal)}%`,
+                          background: STATUS_COLORS[row.status] ?? 'var(--muted)',
+                        }}
+                      >
+                        {row.count}
+                      </i>
+                    ))}
+                  </div>
+                  <div className="ops-pipe-legend">
+                    {pipeline.map((row) => (
+                      <div key={row.status}>
+                        <i style={{ background: STATUS_COLORS[row.status] ?? 'var(--muted)' }} />
+                        {STATUS_LABELS[row.status] ?? row.status}
+                        <b>{row.count}</b>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="ops-pipe-note">
+                    {bookedOrders} work order{bookedOrders === 1 ? '' : 's'} already booked ·{' '}
+                    {workOrders.length} in the register
+                  </div>
+                </>
+              )}
+            </section>
+
+            <section className="ops-panel">
+              <div className="ops-panel-head">
+                <h3>This week</h3>
+                <Link className="ops-link" to="/scheduling">
+                  Open calendar →
+                </Link>
+              </div>
+              <div className="ops-week">
+                {weekDays.map((day) => (
+                  <div
+                    className={`ops-day ${sameDay(day, new Date()) ? 'is-today' : ''}`.trim()}
+                    key={day.toISOString()}
+                  >
+                    <span>{day.toLocaleDateString('en-GB', { weekday: 'short' }).toUpperCase()}</span>
+                    <b>{day.getDate()}</b>
+                    <em>{bookingsOn(day)}</em>
+                  </div>
+                ))}
+              </div>
+              <div className="ops-panel-head">
+                <h3>Technician load</h3>
+                <Link className="ops-link" to="/resources">
+                  Open resources →
+                </Link>
+              </div>
+              {loadRows.length === 0 ? (
+                <p className="ops-empty">No assigned hours in this period.</p>
+              ) : (
+                loadRows.map((row) => (
+                  <div className="ops-load" key={row.technicianId ?? row.code ?? row.name}>
+                    <span>{row.name ?? 'Technician'}</span>
+                    <div className="ops-load-bar">
+                      <i style={{ width: `${percent(row.hours ?? 0, maxHours)}%` }} />
+                    </div>
+                    <b>{row.hours ?? 0}h</b>
+                  </div>
+                ))
+              )}
+            </section>
+
+            <section className="ops-panel">
+              <div className="ops-panel-head">
+                <h3>Next bookings</h3>
+                <Link className="ops-link" to="/scheduling">
+                  View schedule
+                </Link>
+              </div>
               {upcoming.length === 0 ? (
                 <EmptyState title="Nothing scheduled right now">
                   Generate a proposal from the Scheduling page to allocate pending work.
                 </EmptyState>
               ) : (
-                <div className="strip-list">
-                  {upcoming.map((task) => (
-                    <FlightStrip
-                      key={task.id}
-                      code={task.code}
-                      title={task.title}
-                      meta={task.meta}
-                      time={task.time}
-                      status={task.status}
-                      tone={task.tone}
-                    />
-                  ))}
-                </div>
+                upcoming.slice(0, 5).map((assignment) => (
+                  <div
+                    className="ops-next-row"
+                    key={`${assignment.taskId?.id ?? assignment.taskId?.code}-${assignment.startAt}`}
+                  >
+                    <span>{windowLabel(assignment.startAt, assignment.endAt)}</span>
+                    <strong>{assignment.taskId?.title}</strong>
+                    <em>
+                      {workOrderCode(assignment)}
+                      {assignment.bayId?.code ? ` · ${assignment.bayId.code}` : ''}
+                    </em>
+                  </div>
+                ))
               )}
-            </Card>
-
-            <Card>
-              <SectionHeader title="Needs attention" hint="Recorded shortages, conflicts and overdue balances" />
-              {alerts.length === 0 ? (
-                <EmptyState title="Nothing needs attention">
-                  No shortages, unscheduled tasks or overdue balances are recorded.
-                </EmptyState>
-              ) : (
-                <div className="alert-list">
-                  {alerts.map((item, index) => (
-                    <Alert
-                      key={`${item.title}-${index}`}
-                      tone={item.tone === 'info' ? 'info' : 'conflict'}
-                      title={item.title}
-                      action={
-                        <Link className="link-button" to={item.to}>
-                          {item.link}
-                        </Link>
-                      }
-                    >
-                      {item.body}
-                    </Alert>
-                  ))}
-                </div>
-              )}
-            </Card>
+            </section>
           </div>
         </>
       ) : null}

@@ -134,6 +134,26 @@ export default function ReportsPage() {
     [finance, needle],
   );
 
+  const matches = (values) =>
+    values.filter(Boolean).join(' ').toLowerCase().includes(needle);
+
+  const consumptionRows = useMemo(
+    () => (inventory?.consumption ?? []).filter((row) => matches([row.sku, row.name])),
+    [inventory, needle],
+  );
+  const lowStockRows = useMemo(
+    () => (inventory?.lowStock ?? []).filter((row) => matches([row.sku, row.name])),
+    [inventory, needle],
+  );
+  const historicalRows = useMemo(
+    () => (inventory?.historicalStock ?? []).filter((row) => matches([row.sku, row.name])),
+    [inventory, needle],
+  );
+  const workloadRows = useMemo(
+    () => (workload?.rows ?? []).filter((row) => matches([row.name, row.code])),
+    [workload, needle],
+  );
+
   const chart = useMemo(() => {
     if (category === 'Finance') {
       return {
@@ -497,7 +517,7 @@ export default function ReportsPage() {
                   title="Historical stock at period end"
                   hint="Last recorded movement at or before the report end; never today's balance"
                 />
-                {(inventory?.historicalStock ?? []).length === 0 ? (
+                {(historicalRows ?? []).length === 0 ? (
                   <EmptyState title="No stock movements in this period">
                     Set a later end date or record a receipt or issue.
                   </EmptyState>
@@ -523,14 +543,14 @@ export default function ReportsPage() {
                         render: (row) => formatWhen(row.lastMovementAt),
                       },
                     ]}
-                    rows={inventory.historicalStock}
+                    rows={historicalRows}
                   />
                 )}
 
                 <div className="detail-split">
                 <div>
                   <SectionHeader title="Consumption by part" />
-                  {(inventory?.consumption ?? []).length === 0 ? (
+                  {consumptionRows.length === 0 ? (
                     <EmptyState title="No parts issued yet" />
                   ) : (
                     <DataTable
@@ -539,13 +559,13 @@ export default function ReportsPage() {
                         { key: 'name', label: 'Part' },
                         { key: 'quantity', label: 'Issued', align: 'right' },
                       ]}
-                      rows={inventory.consumption}
+                      rows={consumptionRows}
                     />
                   )}
                 </div>
                 <div>
                   <SectionHeader title="Below reorder threshold" />
-                  {(inventory?.lowStock ?? []).length === 0 ? (
+                  {lowStockRows.length === 0 ? (
                     <EmptyState title="Stock levels are healthy" />
                   ) : (
                     <DataTable
@@ -555,7 +575,7 @@ export default function ReportsPage() {
                         { key: 'onHandQty', label: 'On hand', align: 'right' },
                         { key: 'reorderThreshold', label: 'Threshold', align: 'right' },
                       ]}
-                      rows={inventory.lowStock}
+                      rows={lowStockRows}
                     />
                   )}
                 </div>
@@ -574,7 +594,7 @@ export default function ReportsPage() {
                     { key: 'minutes', label: 'Minutes', align: 'right' },
                     { key: 'hours', label: 'Hours', align: 'right' },
                   ]}
-                  rows={workload.rows}
+                  rows={workloadRows}
                 />
               )
             ) : null}

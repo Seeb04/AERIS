@@ -120,6 +120,17 @@ describe('administration page', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Activity History' }));
     expect(await screen.findByText('schedule.approve')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByPlaceholderText('Search activity by action, role or record'), {
+      target: { value: 'no-such-action' },
+    });
+    expect(screen.queryByText('schedule.approve')).not.toBeInTheDocument();
+    expect(screen.getByText('No activity matches')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByPlaceholderText('Search activity by action, role or record'), {
+      target: { value: 'schedule' },
+    });
+    expect(await screen.findByText('schedule.approve')).toBeInTheDocument();
   });
 
   it('filters staff and edits a role with access settings', async () => {

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
 import { api } from '../../shared/api.js';
 import { useViewerRole } from '../../shared/auth.jsx';
@@ -118,8 +118,15 @@ function TaskView({ id, onBack }) {
   const availabilityInfo = (availability.data?.tasks ?? []).find(
     (item) => String(item.taskId) === String(task?.id),
   );
+  const relatedTasks = useResource(
+    () => (workOrderId ? api.workOrders.tasks(workOrderId) : Promise.resolve([])),
+    [workOrderId],
+  );
+  const schedules = useResource(() => api.schedules.list({ taskId: id }), [id]);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState(null);
+  const [prerequisiteId, setPrerequisiteId] = useState('');
+  const [prereqSaving, setPrereqSaving] = useState(false);
 
   const transition = async (next) => {
     setBusy(true);
@@ -131,6 +138,19 @@ function TaskView({ id, onBack }) {
       setActionError(failure.message);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const savePrerequisites = async (nextIds) => {
+    setPrereqSaving(true);
+    setActionError(null);
+    try {
+      await api.tasks.setPrerequisites(id, nextIds);
+      await reload();
+    } catch (failure) {
+      setActionError(failure.message);
+    } finally {
+      setPrereqSaving(false);
     }
   };
 
@@ -195,9 +215,72 @@ function TaskView({ id, onBack }) {
             <div>
               <dt>Prerequisites</dt>
               <dd>
-                {task.prerequisites?.length
-                  ? task.prerequisites.map((item) => item.code).join(', ')
-                  : 'None'}
+                {task.prerequisites?.length ? (
+                  <span className="prereq-chips">
+                    {task.prerequisites.map((item) => (
+                      <span className="prereq-chip" key={item.id ?? item.code}>
+                        <span className="u-mono">{item.code}</span>
+                        {canWrite && !['completed', 'cancelled'].includes(task.status) ? (
+                          <button
+                            type="button"
+                            aria-label={`Remove prerequisite ${item.code}`}
+                            disabled={prereqSaving}
+                            onClick={() =>
+                              savePrerequisites(
+                                task.prerequisites
+                                  .map((row) => String(row.id))
+                                  .filter((value) => value !== String(item.id)),
+                              )
+                            }
+                          >
+                            ×
+                          </button>
+                        ) : null}
+                      </span>
+                    ))}
+                  </span>
+                ) : (
+                  'None'
+                )}
+                {canWrite && !['completed', 'cancelled'].includes(task.status) ? (
+                  <span className="prereq-add">
+                    <select
+                      className="field"
+                      aria-label="Add prerequisite"
+                      value={prerequisiteId}
+                      onChange={(event) => setPrerequisiteId(event.target.value)}
+                    >
+                      <option value="">Add prerequisite…</option>
+                      {(relatedTasks.data ?? [])
+                        .filter(
+                          (item) =>
+                            String(item.id) !== String(id) &&
+                            !(task.prerequisites ?? []).some(
+                              (row) => String(row.id) === String(item.id),
+                            ),
+                        )
+                        .map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.code} · {item.title}
+                          </option>
+                        ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-small"
+                      disabled={!prerequisiteId || prereqSaving}
+                      onClick={() => {
+                        savePrerequisites([
+                          ...(task.prerequisites ?? []).map((row) => String(row.id)),
+                          prerequisiteId,
+                        ]);
+                        setPrerequisiteId('');
+                      }}
+                    >
+                      Add
+                    </button>
+                  </span>
+                ) : null}
               </dd>
             </div>
             <div>
@@ -327,6 +410,76 @@ function TaskView({ id, onBack }) {
             Resource checks and approved assignments are produced by the Scheduling layer. A
             requirement here is not a booking.
           </p>
+        </Card>
+
+        <Card>
+          <SectionHeader
+            title="Booking"
+            hint="Approved schedule assignment for this task"
+            action={
+              <Link className="link-button" to="/scheduling">
+                Open scheduling
+              </Link>
+            }
+          />
+          {schedules.status === 'ready' ? (
+            (() => {
+              const booking = (schedules.data ?? [])
+                .flatMap((schedule) =>
+                  (schedule.assignments ?? [])
+                    .filter(
+                      (assignment) =>
+                        String(assignment.taskId?.id ?? assignment.taskId) === String(id),
+                    )
+                    .map((assignment) => ({ ...assignment, schedule })),
+                )
+                .at(0);
+              if (!booking) {
+                return (
+                  <p className="card-footnote">
+                    This task is not booked yet. Assign staff and a time from Scheduling.
+                  </p>
+                );
+              }
+              return (
+                <dl className="detail-list">
+                  <div>
+                    <dt>Window</dt>
+                    <dd className="u-mono">
+                      {formatWhen(booking.startAt)} → {formatWhen(booking.endAt)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Technicians</dt>
+                    <dd>
+                      {(booking.technicianIds ?? [])
+                        .map((tech) => tech.name ?? tech.code)
+                        .join(', ') || 'None'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Bay</dt>
+                    <dd>{booking.bayId?.code ?? 'None'}</dd>
+                  </div>
+                  <div>
+                    <dt>Schedule</dt>
+                    <dd>
+                      <span className="u-mono">
+                        {String(booking.schedule.id).slice(-6).toUpperCase()}
+                      </span>{' '}
+                      <StatusTag
+                        tone={booking.schedule.status === 'approved' ? 'approved' : 'proposed'}
+                      >
+                        {booking.schedule.status}
+                      </StatusTag>
+                    </dd>
+                  </div>
+                </dl>
+              );
+            })()
+          ) : (
+            <p className="loading-line">Checking recorded bookings…</p>
+          )}
         </Card>
       </div>
     </div>
@@ -526,6 +679,9 @@ function WorkOrderView({ id, onBack, parts }) {
 
   const [order, tasks, availability] = data;
   const completed = tasks.filter((task) => task.status === 'completed').length;
+  const openTasks = tasks.filter(
+    (task) => !['completed', 'cancelled'].includes(task.status),
+  ).length;
   const availabilityByTask = new Map(
     (availability?.tasks ?? []).map((item) => [String(item.taskId), item]),
   );
@@ -545,6 +701,10 @@ function WorkOrderView({ id, onBack, parts }) {
         issuedValueMinor: Math.round(unitPriceMinor * requirement.issuedQty),
       };
     }),
+  );
+  const issuedChargeTotal = partRows.reduce(
+    (sum, row) => sum + row.issuedValueMinor,
+    0,
   );
 
   const activityRows = tasks
@@ -634,7 +794,15 @@ function WorkOrderView({ id, onBack, parts }) {
           </button>
         ) : null}
         {canWrite && ['scheduled', 'in_progress'].includes(order.status) ? (
-          <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => transition('completed')}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={busy || openTasks > 0}
+            title={
+              openTasks > 0 ? 'Finish or cancel every task before completing' : undefined
+            }
+            onClick={() => transition('completed')}
+          >
             Complete work order
           </button>
         ) : null}
@@ -644,6 +812,13 @@ function WorkOrderView({ id, onBack, parts }) {
           </button>
         ) : null}
       </div>
+
+      {canWrite && ['scheduled', 'in_progress'].includes(order.status) && openTasks > 0 ? (
+        <p className="section-hint">
+          {openTasks} task{openTasks === 1 ? ' is' : 's are'} still open before the work order
+          can be completed.
+        </p>
+      ) : null}
 
       <Tabs items={['Tasks', 'Parts', 'Activity']} active={tab} onChange={setTab} />
 
@@ -701,29 +876,35 @@ function WorkOrderView({ id, onBack, parts }) {
               Tasks on this work order do not currently require catalog parts.
             </EmptyState>
           ) : (
-            <DataTable
-              columns={[
-                { key: 'taskCode', label: 'Task', render: (row) => <span className="u-mono">{row.taskCode}</span> },
-                { key: 'sku', label: 'SKU', render: (row) => <span className="u-mono">{row.sku}</span> },
-                { key: 'name', label: 'Part' },
-                { key: 'required', label: 'Required', align: 'right' },
-                { key: 'reserved', label: 'Reserved', align: 'right' },
-                { key: 'issued', label: 'Issued', align: 'right' },
-                {
-                  key: 'unitPriceMinor',
-                  label: `Supply price (+${SUPPLY_MARKUP_PERCENT}%)`,
-                  align: 'right',
-                  render: (row) => money(row.unitPriceMinor),
-                },
-                {
-                  key: 'issuedValueMinor',
-                  label: 'Issued charge',
-                  align: 'right',
-                  render: (row) => money(row.issuedValueMinor),
-                },
-              ]}
-              rows={partRows}
-            />
+            <>
+              <p className="section-hint">
+                Issued charge total {money(issuedChargeTotal)} - the amount Finance will
+                suggest for this work order's parts.
+              </p>
+              <DataTable
+                columns={[
+                  { key: 'taskCode', label: 'Task', render: (row) => <span className="u-mono">{row.taskCode}</span> },
+                  { key: 'sku', label: 'SKU', render: (row) => <span className="u-mono">{row.sku}</span> },
+                  { key: 'name', label: 'Part' },
+                  { key: 'required', label: 'Required', align: 'right' },
+                  { key: 'reserved', label: 'Reserved', align: 'right' },
+                  { key: 'issued', label: 'Issued', align: 'right' },
+                  {
+                    key: 'unitPriceMinor',
+                    label: `Supply price (+${SUPPLY_MARKUP_PERCENT}%)`,
+                    align: 'right',
+                    render: (row) => money(row.unitPriceMinor),
+                  },
+                  {
+                    key: 'issuedValueMinor',
+                    label: 'Issued charge',
+                    align: 'right',
+                    render: (row) => money(row.issuedValueMinor),
+                  },
+                ]}
+                rows={partRows}
+              />
+            </>
           )
         ) : (
           activityRows.length === 0 ? (
@@ -1083,10 +1264,23 @@ export default function WorkOrdersPage() {
   const canWrite = canManageRecords(role);
   const navigate = useNavigate();
   const { workOrderId, taskId } = useParams();
-  const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState('All');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const query = searchParams.get('q') ?? '';
+  const filter = searchParams.get('status') ?? 'All';
   const [creating, setCreating] = useState(false);
   const [pageSize, setPageSize] = useState(200);
+
+  const updateListParams = (patch) => {
+    const next = new URLSearchParams(searchParams);
+    for (const [key, value] of Object.entries(patch)) {
+      if (!value || value === 'All') {
+        next.delete(key);
+      } else {
+        next.set(key, value);
+      }
+    }
+    setSearchParams(next, { replace: true });
+  };
 
   const list = useResource(
     () =>
@@ -1168,7 +1362,7 @@ export default function WorkOrdersPage() {
           className="field search"
           placeholder="Search by ID, title or description"
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => updateListParams({ q: event.target.value })}
         />
         <div className="filter-row">
           {filters.map((item) => (
@@ -1176,13 +1370,20 @@ export default function WorkOrdersPage() {
               key={item}
               type="button"
               className={`chip ${filter === item ? 'is-active' : ''}`.trim()}
-              onClick={() => setFilter(item)}
+              onClick={() => updateListParams({ status: item })}
             >
               {item === 'All' ? 'All' : LABELS[item]}
             </button>
           ))}
         </div>
       </div>
+
+      {list.status === 'ready' ? (
+        <p className="section-hint list-count">
+          Showing {orders.length} of {ordersTotal} work order{ordersTotal === 1 ? '' : 's'}
+          {query ? ` matching “${query}”` : ''}
+        </p>
+      ) : null}
 
       <Card>
         {list.status === 'loading' ? <p className="loading-line">Loading work orders…</p> : null}

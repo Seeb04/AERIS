@@ -305,15 +305,21 @@ export default function ResourcesPage() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState(null);
 
+  const windowReady =
+    Boolean(windowStart && windowEnd) &&
+    !Number.isNaN(new Date(windowStart).getTime()) &&
+    !Number.isNaN(new Date(windowEnd).getTime());
   const { status, data, error, reload } = useResource(
     () =>
       Promise.all([
         api.reference.qualifications(),
-        api.resources.availability({
-          startAt: new Date(windowStart).toISOString(),
-          endAt: new Date(windowEnd).toISOString(),
-          qualification: qualification || undefined,
-        }),
+        windowReady
+          ? api.resources.availability({
+              startAt: new Date(windowStart).toISOString(),
+              endAt: new Date(windowEnd).toISOString(),
+              qualification: qualification || undefined,
+            })
+          : Promise.resolve([]),
         api.tasks.list({ status: 'pending' }),
         api.reference.activityCategories(),
       ]),
@@ -536,8 +542,9 @@ export default function ResourcesPage() {
       </div>
 
       <p className="card-footnote">
-        {filtered.length} matching resource{filtered.length === 1 ? '' : 's'} for the selected
-        window. Free means no recorded booking, not an unconditional guarantee.
+        {windowReady
+          ? `${filtered.length} matching resource${filtered.length === 1 ? '' : 's'} for the selected window. Free means no recorded booking, not an unconditional guarantee.`
+          : 'Enter a window start and end to check availability.'}
       </p>
 
       <Tabs items={['Technicians', 'Bays']} active={tab} onChange={setTab} />

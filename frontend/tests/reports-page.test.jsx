@@ -209,4 +209,23 @@ describe('reports filters and maintenance history', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show chart' }));
     expect(screen.queryByText('Chart hidden')).not.toBeInTheDocument();
   });
+
+  it('applies the record search to the inventory tables', async () => {
+    renderPage();
+
+    await screen.findAllByText('Northstar Aviation');
+    fireEvent.click(screen.getByRole('button', { name: 'Inventory' }));
+    expect((await screen.findAllByText('Seal Kit B')).length).toBeGreaterThan(0);
+
+    fireEvent.change(screen.getByPlaceholderText('Search source records'), {
+      target: { value: 'zzz-no-match' },
+    });
+    expect(screen.queryByText('Seal Kit B')).not.toBeInTheDocument();
+    expect(screen.getByText('No parts issued yet')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByPlaceholderText('Search source records'), {
+      target: { value: 'P-205' },
+    });
+    expect((await screen.findAllByText('Seal Kit B')).length).toBeGreaterThan(0);
+  });
 });

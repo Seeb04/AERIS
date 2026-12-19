@@ -32,7 +32,7 @@ const LABELS = {
   overdue: 'Overdue',
 };
 
-const COUNTERS = ['paid', 'unpaid', 'partially_paid', 'overdue'];
+const COUNTERS = ['draft', 'paid', 'unpaid', 'partially_paid', 'overdue'];
 
 function formatDate(value) {
   if (!value) {

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
 import { api } from '../../shared/api.js';
@@ -259,6 +259,7 @@ export default function AdministrationPage() {
   const [busyId, setBusyId] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [userSearch, setUserSearch] = useState('');
+  const [auditQuery, setAuditQuery] = useState('');
   const [userRole, setUserRole] = useState('');
   const [userStatus, setUserStatus] = useState('');
   const [editing, setEditing] = useState(null);
@@ -300,6 +301,17 @@ export default function AdministrationPage() {
   const qualifications = data?.[2] ?? [];
   const categories = data?.[3] ?? [];
   const technicians = data?.[4] ?? [];
+
+  const filteredAuditLogs = useMemo(() => {
+    const needle = auditQuery.trim().toLowerCase();
+    return auditLogs.filter((row) =>
+      [row.action, row.actorRole, row.entityType, row.entityId]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(needle),
+    );
+  }, [auditLogs, auditQuery]);
 
   const staffDirectory = useResource(
     () => (userId ? api.users.list() : Promise.resolve([])),
@@ -657,26 +669,42 @@ export default function AdministrationPage() {
         ) : null}
 
         {status === 'ready' && tab === 'Activity History' ? (
-          auditLogs.length === 0 ? (
-            <EmptyState title="No administrative activity recorded" />
-          ) : (
-            <DataTable
-              columns={[
-                { key: 'createdAt', label: 'Recorded', render: (row) => formatDate(row.createdAt) },
-                { key: 'action', label: 'Action', render: (row) => <span className="u-mono">{row.action}</span> },
-                { key: 'actorRole', label: 'Actor role', render: (row) => row.actorRole ?? '—' },
-                { key: 'entityType', label: 'Entity', render: (row) => row.entityType ?? '—' },
-                {
-                  key: 'entityId',
-                  label: 'Record',
-                  render: (row) => (
-                    <span className="u-mono">{row.entityId ? String(row.entityId).slice(-6) : '—'}</span>
-                  ),
-                },
-              ]}
-              rows={auditLogs}
-            />
-          )
+          <>
+            <div className="toolbar">
+              <input
+                className="field search"
+                placeholder="Search activity by action, role or record"
+                value={auditQuery}
+                onChange={(event) => setAuditQuery(event.target.value)}
+              />
+            </div>
+            {filteredAuditLogs.length === 0 ? (
+              <EmptyState
+                title={
+                  auditLogs.length
+                    ? 'No activity matches'
+                    : 'No administrative activity recorded'
+                }
+              />
+            ) : (
+              <DataTable
+                columns={[
+                  { key: 'createdAt', label: 'Recorded', render: (row) => formatDate(row.createdAt) },
+                  { key: 'action', label: 'Action', render: (row) => <span className="u-mono">{row.action}</span> },
+                  { key: 'actorRole', label: 'Actor role', render: (row) => row.actorRole ?? '—' },
+                  { key: 'entityType', label: 'Entity', render: (row) => row.entityType ?? '—' },
+                  {
+                    key: 'entityId',
+                    label: 'Record',
+                    render: (row) => (
+                      <span className="u-mono">{row.entityId ? String(row.entityId).slice(-6) : '—'}</span>
+                    ),
+                  },
+                ]}
+                rows={filteredAuditLogs}
+              />
+            )}
+          </>
         ) : null}
       </Card>
         </>

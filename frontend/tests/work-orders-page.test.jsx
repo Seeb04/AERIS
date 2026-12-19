@@ -103,7 +103,7 @@ beforeEach(() => {
         return reply([task]);
       }
       if (target.includes('/work-orders/wo1')) {
-        return reply(order);
+        return reply({ ...order, status: 'scheduled' });
       }
       if (/\/work-orders(\?|$)/.test(target)) {
         return Promise.resolve({
@@ -274,11 +274,45 @@ describe('work orders page', () => {
     });
   });
 
+  it('blocks completing a work order until its tasks are closed', async () => {
+    renderPage('/work-orders/wo1');
+
+    expect(await screen.findByText('Maintenance tasks')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Complete work order' })).toBeDisabled();
+    expect(screen.getByText(/1 task is still open/)).toBeInTheDocument();
+  });
+
+  it('keeps the search and status filter in the URL', async () => {
+    renderPage('/work-orders?status=open');
+
+    await screen.findByText('WO-0001');
+    expect(
+      calls.some((call) => call.url.includes('status=open') && call.url.includes('/work-orders?')),
+    ).toBe(true);
+
+    fireEvent.change(screen.getByPlaceholderText('Search by ID, title or description'), {
+      target: { value: 'brake' },
+    });
+
+    await waitFor(() => {
+      expect(
+        calls.some(
+          (call) =>
+            call.url.includes('status=open') && call.url.includes('search=brake'),
+        ),
+      ).toBe(true);
+    });
+    expect(await screen.findByText(/Showing 1 of 201 work orders/)).toBeInTheDocument();
+  });
+
   it('opens a task directly from its URL and returns to the work order', async () => {
     renderPage('/work-orders/wo1/tasks/t1');
 
     expect(await screen.findByText('Task information')).toBeInTheDocument();
     expect(screen.getByText('Initial assessment')).toBeInTheDocument();
+    expect(await screen.findByText('Booking')).toBeInTheDocument();
+    expect(screen.getByText(/This task is not booked yet/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Add prerequisite')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '← Back to tasks' }));
     expect(await screen.findByText('Maintenance tasks')).toBeInTheDocument();

@@ -34,6 +34,18 @@ beforeEach(() => {
               endAt: '2026-12-14T04:00:00.000Z',
             },
           },
+          {
+            id: 't2',
+            code: 'T-02',
+            title: 'Urgent hydraulic repair',
+            status: 'in_progress',
+            progressPercent: 10,
+            workOrderId: { code: 'WO-0002', title: 'Other job' },
+            assignment: {
+              startAt: '2026-12-15T03:00:00.000Z',
+              endAt: '2026-12-15T04:00:00.000Z',
+            },
+          },
         ]);
       }
       if (target.includes('/tasks/t1/status')) {
@@ -58,6 +70,9 @@ describe('technician task view', () => {
 
     expect(await screen.findByText(/Electrical inspection/)).toBeInTheDocument();
     expect(screen.getByText('WO-0001')).toBeInTheDocument();
+
+    const rows = screen.getAllByRole('row').slice(1);
+    expect(rows[0]).toHaveTextContent('Urgent hydraulic repair');
 
     fireEvent.click(screen.getByRole('button', { name: 'Start' }));
 

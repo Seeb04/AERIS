@@ -1001,23 +1001,27 @@ export default function SchedulingPage() {
         </Alert>
       ) : null}
 
-      <div className="metric-grid metric-grid-4">
-        <article className="metric metric-compact">
-          <div className="metric-label"><span className="metric-square" />Approved schedules</div>
-          <div className="metric-value u-tabular">{approved.length}</div>
-        </article>
-        <article className="metric metric-compact">
-          <div className="metric-label"><span className="metric-square" />Proposals pending</div>
-          <div className="metric-value u-tabular">{proposed.length}</div>
-        </article>
-        <article className="metric metric-compact">
-          <div className="metric-label"><span className="metric-square" />Unscheduled tasks</div>
-          <div className="metric-value u-tabular">{conflicts.length}</div>
-        </article>
-        <article className="metric metric-compact">
-          <div className="metric-label"><span className="metric-square" />Last solver runtime</div>
-          <div className="metric-value u-tabular">{lastRuntime} ms</div>
-        </article>
+      <div className="ops-tiles">
+        <div className="ops-tile">
+          <span className="ops-tile-label">Approved schedules</span>
+          <span className="ops-tile-value">{approved.length}</span>
+          <span className="ops-tile-hint">Active allocations</span>
+        </div>
+        <div className="ops-tile is-warning">
+          <span className="ops-tile-label">Proposals pending</span>
+          <span className="ops-tile-value">{proposed.length}</span>
+          <span className="ops-tile-hint">Waiting for review</span>
+        </div>
+        <div className="ops-tile is-warning">
+          <span className="ops-tile-label">Unscheduled tasks</span>
+          <span className="ops-tile-value">{conflicts.length}</span>
+          <span className="ops-tile-hint">With recorded conflicts</span>
+        </div>
+        <div className="ops-tile">
+          <span className="ops-tile-label">Last solver runtime</span>
+          <span className="ops-tile-value">{lastRuntime} ms</span>
+          <span className="ops-tile-hint">Most recent proposal</span>
+        </div>
       </div>
 
       <Tabs

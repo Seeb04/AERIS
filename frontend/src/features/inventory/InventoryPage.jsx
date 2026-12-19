@@ -104,6 +104,7 @@ function ReceiveModal({ part, onClose, onDone }) {
   const quantityNumber = Math.max(0, Math.floor(Number(quantity) || 0));
   const unitPurchaseMinor = part.purchaseCostMinor ?? 0;
   const orderTotalMinor = unitPurchaseMinor * quantityNumber;
+  const onHandAfter = (part.onHandQty ?? 0) + quantityNumber;
 
   const submit = async (event) => {
     event.preventDefault();
@@ -148,6 +149,10 @@ function ReceiveModal({ part, onClose, onDone }) {
           <div>
             <span className="summary-label">Order total</span>
             <span className="summary-value u-tabular">{money(orderTotalMinor)}</span>
+          </div>
+          <div>
+            <span className="summary-label">On hand after</span>
+            <span className="summary-value u-tabular">{onHandAfter}</span>
           </div>
         </div>
 
@@ -644,6 +649,12 @@ export default function InventoryPage() {
                 { key: 'requiredQty', label: 'Required', align: 'right' },
                 { key: 'reservedQty', label: 'Reserved', align: 'right' },
                 { key: 'issuedQty', label: 'Issued', align: 'right' },
+                {
+                  key: 'billingPriceMinor',
+                  label: 'Supply price',
+                  align: 'right',
+                  render: (row) => money(row.billingPriceMinor),
+                },
                 { key: 'unresolvedQty', label: 'Unresolved', align: 'right' },
                 {
                   key: 'shortage',
@@ -979,6 +990,12 @@ export default function InventoryPage() {
                       {row.sku} · {row.partName}
                     </span>
                   ),
+                },
+                {
+                  key: 'billingPriceMinor',
+                  label: 'Supply price',
+                  align: 'right',
+                  render: (row) => money(row.billingPriceMinor),
                 },
                 {
                   key: 'demand',

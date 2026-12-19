@@ -100,14 +100,14 @@ describe('dashboard', () => {
     expect(screen.queryByText('Old completed inspection')).not.toBeInTheDocument();
     expect(screen.getByText('Open work orders')).toBeInTheDocument();
     expect(screen.getByText('4')).toBeInTheDocument();
-    expect(screen.getByText('PKR 31,000')).toBeInTheDocument();
-    expect(screen.getByText('P-205 shortage')).toBeInTheDocument();
-    expect(screen.getByText('T-03 is unscheduled')).toBeInTheDocument();
+    expect(screen.getAllByText('PKR 31,000').length).toBeGreaterThan(0);
+    expect(screen.getByText(/P-205 shortage/)).toBeInTheDocument();
+    expect(screen.getByText(/T-03 has no feasible slot/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'View schedule' })).toHaveAttribute(
       'href',
       '/scheduling',
     );
-    expect(screen.getByRole('link', { name: 'Open scheduling' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /Open scheduling/ })).toHaveAttribute(
       'href',
       '/scheduling',
     );

@@ -79,10 +79,16 @@ export default function ClientsPage() {
   const [archivingAircraft, setArchivingAircraft] = useState(null);
   const [archiveBusy, setArchiveBusy] = useState(false);
   const [archiveError, setArchiveError] = useState(null);
+  const [includeArchived, setIncludeArchived] = useState(false);
 
   const { status, data, error, reload } = useResource(
-    () => Promise.all([api.clients.list(), api.aircraft.list(), api.workOrders.list()]),
-    [],
+    () =>
+      Promise.all([
+        api.clients.list(includeArchived ? { includeArchived: true } : undefined),
+        api.aircraft.list(includeArchived ? { includeArchived: true } : undefined),
+        api.workOrders.list(),
+      ]),
+    [includeArchived],
   );
 
   const clients = data?.[0] ?? [];
@@ -646,6 +652,14 @@ export default function ClientsPage() {
           <option value="organization">Organization</option>
           <option value="individual">Individual</option>
         </select>
+        <label className="checkbox-row archived-toggle">
+          <input
+            type="checkbox"
+            checked={includeArchived}
+            onChange={(event) => setIncludeArchived(event.target.checked)}
+          />
+          Show archived
+        </label>
       </div>
 
       <Tabs items={['Clients', 'Aircraft']} active={tab} onChange={setTab} />

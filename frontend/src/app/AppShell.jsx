@@ -8,6 +8,7 @@ import { canSeeAdministration, canSeeDashboard, groupsForRole } from './navigati
 
 const BREADCRUMBS = {
   '/': 'Dashboard',
+  '/queue': 'Maintenance / Queue',
   '/my-tasks': 'Maintenance / My Tasks',
   '/work-orders': 'Maintenance / Work Orders',
   '/scheduling': 'Maintenance / Scheduling',

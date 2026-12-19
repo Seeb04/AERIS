@@ -12,6 +12,7 @@ const MANAGEMENT = [
 ];
 
 const MAINTENANCE = [
+  { to: '/queue', label: 'Queue' },
   { to: '/work-orders', label: 'Work Orders' },
   { to: '/scheduling', label: 'Scheduling' },
 ];
@@ -67,6 +68,7 @@ const ALL_ROLES = ['manager', 'admin', 'technician', 'inventory_finance'];
 
 export const ROUTE_ROLES = {
   dashboard: ['manager', 'admin'],
+  queue: ['manager', 'admin'],
   workOrders: ALL_ROLES,
   myTasks: ['technician'],
   scheduling: ['manager', 'admin'],

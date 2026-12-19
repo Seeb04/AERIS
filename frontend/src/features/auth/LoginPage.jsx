@@ -18,7 +18,7 @@ export default function LoginPage() {
     setBusy(true);
     setError(null);
     try {
-      const user = await signIn({ email, password });
+      const user = await signIn({ email: email.trim(), password });
       navigate(HOME_BY_ROLE[user.role] ?? '/');
     } catch (failure) {
       setError(failure.message);
@@ -66,6 +66,7 @@ export default function LoginPage() {
             className="field"
             type="email"
             autoComplete="username"
+            autoFocus
             value={email}
             onChange={(event) => setEmail(event.target.value)}
             required

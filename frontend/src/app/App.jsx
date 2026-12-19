@@ -9,6 +9,7 @@ import DashboardPage from '../features/dashboard/DashboardPage.jsx';
 import FinancePage from '../features/finance/FinancePage.jsx';
 import InventoryPage from '../features/inventory/InventoryPage.jsx';
 import LoginPage from '../features/auth/LoginPage.jsx';
+import QueuePage from '../features/queue/QueuePage.jsx';
 import ReportsPage from '../features/reports/ReportsPage.jsx';
 import ResourcesPage from '../features/resources/ResourcesPage.jsx';
 import SchedulingPage from '../features/scheduling/SchedulingPage.jsx';
@@ -25,6 +26,7 @@ export default function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route element={<AppShell />}>
         <Route index element={guard(ROUTE_ROLES.dashboard, <DashboardPage />)} />
+        <Route path="/queue" element={guard(ROUTE_ROLES.queue, <QueuePage />)} />
         <Route
           path="/work-orders"
           element={guard(ROUTE_ROLES.workOrders, <WorkOrdersPage />)}

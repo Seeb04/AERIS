@@ -145,6 +145,17 @@ describe('finance page', () => {
     });
   });
 
+  it('filters the register with the draft counter', async () => {
+    invoices = [issuedInvoice, draftInvoice];
+    renderPage();
+
+    expect(await screen.findByText('INV-0001')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Draft/ }));
+
+    expect(screen.queryByText('INV-0001')).not.toBeInTheDocument();
+    expect(screen.getByText('INV-0002')).toBeInTheDocument();
+  });
+
   it('issues a draft invoice from the register', async () => {
     invoices = [draftInvoice];
     renderPage();

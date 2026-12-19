@@ -1212,7 +1212,7 @@
 
 .counter-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: var(--sp-3);
   margin: var(--sp-4) 0 var(--sp-5);
 }
@@ -2990,5 +2990,65 @@ textarea {
 }
 
 .data-table td .cell-nowrap {
+  white-space: nowrap;
+}
+
+.detail-split {
+  align-items: start;
+}
+
+.prereq-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.prereq-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-tag);
+  background: var(--surface-soft);
+  padding: 2px 6px 2px 7px;
+  font-size: 12px;
+}
+
+.prereq-chip button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  line-height: 1;
+  padding: 0 1px;
+  cursor: pointer;
+}
+
+.prereq-chip button:hover {
+  color: var(--red);
+}
+
+.prereq-add {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 7px;
+}
+
+.prereq-add .field {
+  margin-bottom: 0;
+  flex: 1;
+  min-width: 0;
+}
+
+.archived-toggle {
+  margin: 0;
+  white-space: nowrap;
+}
+
+.queue-window {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   white-space: nowrap;
 }
