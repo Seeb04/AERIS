@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Aircraft, Client } from '../src/modules/clients-aircraft/model.js';
 import { Part } from '../src/modules/inventory/model.js';
@@ -565,6 +565,42 @@ describe('technician task access', () => {
 });
 
 describe('work order availability indicators', () => {
+  it('loads the availability context once for a batch of work orders', async () => {
+    const first = await createWorkOrder({ title: 'Batch one', registration: 'PK-B1' });
+    const second = await createWorkOrder({ title: 'Batch two', registration: 'PK-B2' });
+    const window = {
+      windowStart: '2026-12-14T03:00:00Z',
+      windowEnd: '2026-12-14T05:00:00Z',
+    };
+    await post(`/api/v1/work-orders/${first.workOrder.id}/tasks`, {
+      title: 'Batch task one',
+      durationMinutes: 60,
+      qualificationRequirements: [{ qualification: 'General', count: 1 }],
+      ...window,
+    });
+    await post(`/api/v1/work-orders/${second.workOrder.id}/tasks`, {
+      title: 'Batch task two',
+      durationMinutes: 60,
+      bayRequired: true,
+      qualificationRequirements: [{ qualification: 'General', count: 1 }],
+      ...window,
+    });
+
+    const spy = vi.spyOn(Schedule, 'find');
+    let calls = 0;
+    try {
+      const response = await agent.get(
+        `/api/v1/work-orders/availability?workOrderIds=${first.workOrder.id},${second.workOrder.id}`,
+      );
+      expect(response.status).toBe(200);
+      expect(response.body.data).toHaveLength(2);
+      calls = spy.mock.calls.length;
+    } finally {
+      spy.mockRestore();
+    }
+    expect(calls).toBe(1);
+  });
+
   it('reports conflicting staffing requirements for a requested window', async () => {
     const { workOrder } = await createWorkOrder({ title: 'Availability job' });
     const task = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {

@@ -6,7 +6,7 @@ import { releaseWithinSession } from '../inventory/transactions.js';
 import { Part } from '../inventory/model.js';
 import { Schedule } from '../scheduling/model.js';
 import { releaseTaskClaims } from '../scheduling/service.js';
-import { listAvailability } from '../resources/service.js';
+import { availabilityFromContext, loadAvailabilityContext } from '../resources/service.js';
 
 import {
   TASK_TRANSITIONS,
@@ -498,8 +498,9 @@ export async function isTaskAssignedToTechnician(taskId, user) {
   return Boolean(schedule);
 }
 
-export async function workOrderAvailability(workOrderId) {
+export async function workOrderAvailability(workOrderId, context) {
   await getWorkOrder(workOrderId);
+  const availabilityContext = context ?? (await loadAvailabilityContext());
   const tasks = await Task.find({ workOrderId });
   const results = [];
 
@@ -518,7 +519,7 @@ export async function workOrderAvailability(workOrderId) {
 
     const reasons = [];
     for (const requirement of task.qualificationRequirements ?? []) {
-      const candidates = await listAvailability({
+      const candidates = availabilityFromContext(availabilityContext, {
         startAt: task.windowStart,
         endAt: task.windowEnd,
         qualification: requirement.qualification,
@@ -543,7 +544,7 @@ export async function workOrderAvailability(workOrderId) {
     }
 
     if (task.bayRequired) {
-      const bays = await listAvailability({
+      const bays = availabilityFromContext(availabilityContext, {
         startAt: task.windowStart,
         endAt: task.windowEnd,
         type: 'bay',
@@ -577,10 +578,11 @@ export async function workOrderAvailability(workOrderId) {
 }
 
 export async function workOrdersAvailability(workOrderIds) {
+  const context = await loadAvailabilityContext();
   const results = await Promise.all(
     workOrderIds.map(async (workOrderId) => {
       try {
-        const result = await workOrderAvailability(workOrderId);
+        const result = await workOrderAvailability(workOrderId, context);
         const conflictCount = result.tasks.filter(
           (task) => task.status === 'conflict',
         ).length;

@@ -75,18 +75,14 @@ export async function listQualifications() {
   return [...new Set(values)].sort();
 }
 
-export async function listAvailability({ startAt, endAt, qualification, type } = {}) {  const start = new Date(startAt);
-  const end = new Date(endAt);
-  const filter = { isActive: true };
-  if (type) {
-    filter.type = type;
-  }
-  const resources = await Resource.find(filter);
-
-  const schedules = await Schedule.find({ status: 'approved' }).populate(
-    'assignments.taskId',
-    'code title workOrderId',
-  );
+export async function loadAvailabilityContext() {
+  const [resources, schedules] = await Promise.all([
+    Resource.find({ isActive: true }),
+    Schedule.find({ status: 'approved' }).populate(
+      'assignments.taskId',
+      'code title workOrderId',
+    ),
+  ]);
   const workOrderIds = [
     ...new Set(
       schedules.flatMap((schedule) =>
@@ -113,7 +109,17 @@ export async function listAvailability({ startAt, endAt, qualification, type } =
     })),
   );
 
+  return { resources, bookings };
+}
+
+export function availabilityFromContext(
+  { resources, bookings },
+  { startAt, endAt, qualification, type } = {},
+) {
+  const start = new Date(startAt);
+  const end = new Date(endAt);
   return resources
+    .filter((resource) => !type || resource.type === type)
     .filter(
       (resource) =>
         resource.type !== 'technician' ||
@@ -147,6 +153,11 @@ export async function listAvailability({ startAt, endAt, qualification, type } =
         Number(right.available) - Number(left.available) ||
         left.name.localeCompare(right.name),
     );
+}
+
+export async function listAvailability(params = {}) {
+  const context = await loadAvailabilityContext();
+  return availabilityFromContext(context, params);
 }
 
 export async function resourceBookings(id, { from, to } = {}) {
