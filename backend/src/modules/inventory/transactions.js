@@ -11,6 +11,17 @@ function requirementFor(task, partId) {
   return task.parts.find((item) => String(item.partId) === String(partId));
 }
 
+async function findActivePart(id, session) {
+  const part = await Part.findById(id).session(session);
+  if (!part) {
+    throw new AppError('PART_NOT_FOUND', 'The requested part does not exist', 404);
+  }
+  if (part.isArchived) {
+    throw new AppError('PART_ARCHIVED', 'This part is archived and cannot be moved', 400);
+  }
+  return part;
+}
+
 export async function receiveParts(partId, { quantity, note }, actor, request) {
   return withTransaction(async (session) => {
     const part = await Part.findById(partId).session(session);
