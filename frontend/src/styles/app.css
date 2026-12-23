@@ -3059,3 +3059,61 @@ textarea {
   gap: var(--sp-3);
   margin-top: var(--sp-4);
 }
+
+/* Collapsible sidebar, Apple-style easing comes from --ease */
+
+.shell {
+  transition: grid-template-columns 320ms var(--ease);
+}
+
+.shell.is-sidebar-collapsed {
+  grid-template-columns: 0 minmax(0, 1fr);
+}
+
+.shell.is-sidebar-collapsed .sidebar {
+  overflow: hidden;
+  padding-inline: 0;
+  border-right: 0;
+}
+
+.sidebar {
+  overflow: hidden;
+  transition:
+    padding 320ms var(--ease),
+    border-color 320ms var(--ease);
+}
+
+.sidebar-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin-right: var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background var(--dur-1) var(--ease),
+    border-color var(--dur-1) var(--ease),
+    transform var(--dur-1) var(--ease);
+}
+
+.sidebar-toggle:hover {
+  border-color: var(--brass);
+  background: var(--hangar-2);
+}
+
+.sidebar-toggle:active {
+  transform: scale(0.94);
+}
+
+.topbar-left {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}

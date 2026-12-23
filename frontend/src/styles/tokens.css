@@ -106,9 +106,9 @@
   --shadow-float: 0 36px 90px -48px rgb(10 29 51 / 55%);
 
   /* Motion */
-  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
-  --dur-1: 140ms;
-  --dur-2: 200ms;
+  --ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-1: 160ms;
+  --dur-2: 240ms;
 
   /* Layout */
   --sidebar-w: 300px;

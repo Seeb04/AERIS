@@ -43,6 +43,16 @@ export default function AppShell() {
   const health = useHealth();
   const auth = useAuth();
   const [openGroup, setOpenGroup] = useState('Maintenance');
+  const [sidebarOpen, setSidebarOpen] = useState(
+    () => localStorage.getItem('aeris.sidebar') !== 'collapsed',
+  );
+
+  const toggleSidebar = () => {
+    setSidebarOpen((open) => {
+      localStorage.setItem('aeris.sidebar', open ? 'collapsed' : 'open');
+      return !open;
+    });
+  };
 
   const role = auth.user?.role ?? 'manager';
   const groups = groupsForRole(role);
@@ -59,7 +69,7 @@ export default function AppShell() {
   }, [location.pathname, groups]);
 
   return (
-    <div className="shell">
+    <div className={`shell ${sidebarOpen ? '' : 'is-sidebar-collapsed'}`.trim()}>
       <aside className="sidebar">
         <div className="brand">
           <span className="brand-mark" aria-hidden="true">
@@ -147,7 +157,18 @@ export default function AppShell() {
 
       <div className="main">
         <header className="topbar">
-          <div className="topbar-crumb">{topbarCrumb(location.pathname)}</div>
+          <div className="topbar-left">
+            <button
+              type="button"
+              className="sidebar-toggle"
+              onClick={toggleSidebar}
+              aria-label={sidebarOpen ? 'Hide menu' : 'Show menu'}
+              aria-expanded={sidebarOpen}
+            >
+              ☰
+            </button>
+            <div className="topbar-crumb">{topbarCrumb(location.pathname)}</div>
+          </div>
           <div className="topbar-right">
             <ThemeToggle />
             <span className={`api-chip api-${health.status}`}>
