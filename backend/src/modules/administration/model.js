@@ -5,7 +5,7 @@ import { toJSONTransform } from '../clients-aircraft/model.js';
 const { Schema } = mongoose;
 
 export const ROLES = ['manager', 'technician', 'inventory_finance', 'admin'];
-export const USER_STATUSES = ['active', 'disabled'];
+export const USER_STATUSES = ['active', 'disabled', 'pending'];
 
 const userSchema = new Schema(
   {
@@ -24,6 +24,11 @@ const userSchema = new Schema(
     status: { type: String, enum: USER_STATUSES, default: 'active' },
     lastLoginAt: { type: Date, default: null },
     passwordChangedAt: { type: Date, default: null },
+    emailVerifiedAt: { type: Date, default: null },
+    emailVerificationTokenHash: { type: String, default: null, select: false },
+    emailVerificationExpiresAt: { type: Date, default: null },
+    passwordResetTokenHash: { type: String, default: null, select: false },
+    passwordResetExpiresAt: { type: Date, default: null },
   },
   { timestamps: true },
 );
@@ -37,6 +42,7 @@ userSchema.methods.toSafeJSON = function toSafeJSON() {
     technicianId: this.technicianId ? String(this.technicianId) : null,
     status: this.status,
     lastLoginAt: this.lastLoginAt,
+    emailVerified: Boolean(this.emailVerifiedAt),
     createdAt: this.createdAt,
   };
 };

@@ -12,6 +12,11 @@ const schema = z.object({
   CLIENT_ORIGIN: z.string().min(1).default('http://localhost:5173'),
   PYTHON_BIN: z.string().min(1).default('python'),
   SOLVER_TIMEOUT_MS: z.coerce.number().int().positive().default(20000),
+  MAIL_HOST: z.string().min(1).optional(),
+  MAIL_PORT: z.coerce.number().int().positive().default(587),
+  MAIL_USER: z.string().min(1).optional(),
+  MAIL_PASS: z.string().min(1).optional(),
+  MAIL_FROM: z.string().min(1).default('AERIS MRO <no-reply@aeris.test>'),
 });
 
 export function parseEnv(raw = process.env) {
