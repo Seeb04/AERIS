@@ -56,6 +56,9 @@ async function request(path, options = {}) {
 
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
+    if (response.status === 401 && typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('aeris:unauthorized'));
+    }
     if (payload?.error?.code === 'CSRF_INVALID') {
       csrfToken = null;
     }

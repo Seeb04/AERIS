@@ -20,6 +20,12 @@ export function AuthProvider({ children }) {
     refresh();
   }, [refresh]);
 
+  useEffect(() => {
+    const onUnauthorized = () => setState({ status: 'anonymous', user: null });
+    window.addEventListener('aeris:unauthorized', onUnauthorized);
+    return () => window.removeEventListener('aeris:unauthorized', onUnauthorized);
+  }, []);
+
   const signIn = useCallback(async (credentials) => {
     const user = await api.login(credentials);
     setState({ status: 'authenticated', user });

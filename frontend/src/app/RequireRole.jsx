@@ -1,4 +1,4 @@
-import { Link, Navigate, Outlet } from 'react-router-dom';
+import { Link, Navigate, Outlet, useLocation } from 'react-router-dom';
 
 import { useAuth } from '../shared/auth.jsx';
 import { HOME_BY_ROLE } from './navigation.js';
@@ -6,12 +6,13 @@ import { Alert, Card, PageHeader } from '../shared/ui.jsx';
 
 export default function RequireRole({ roles, children }) {
   const auth = useAuth();
+  const location = useLocation();
 
   if (auth.status === 'loading') {
     return <p className="loading-line">Checking access…</p>;
   }
   if (auth.status === 'anonymous') {
-    return <Navigate to="/login" replace />;
+    return <Navigate to={`/login?next=${encodeURIComponent(location.pathname)}`} replace />;
   }
   if (!roles.includes(auth.user.role)) {
     const home = HOME_BY_ROLE[auth.user.role] ?? '/';

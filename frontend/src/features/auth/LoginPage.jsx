@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { useAuth } from '../../shared/auth.jsx';
 import ThemeToggle from '../../shared/ThemeToggle.jsx';
@@ -7,6 +7,7 @@ import { HOME_BY_ROLE } from '../../app/navigation.js';
 
 export default function LoginPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { signIn } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -19,7 +20,8 @@ export default function LoginPage() {
     setError(null);
     try {
       const user = await signIn({ email: email.trim(), password });
-      navigate(HOME_BY_ROLE[user.role] ?? '/');
+      const next = searchParams.get('next');
+      navigate(next && next.startsWith('/') ? next : HOME_BY_ROLE[user.role] ?? '/');
     } catch (failure) {
       setError(failure.message);
     } finally {
