@@ -54,8 +54,7 @@ export function passwordResetEmail({ name, link }) {
   return { subject, text, html };
 }
 
-export function accountApprovedEmail({ name, role, loginUrl }) {
-  const subject = 'AERIS: your account is approved';
+export function accountApprovedEmail({ name, role, loginUrl }) {  const subject = 'AERIS: your account is approved';
   const text = `Hi ${name},\n\nYour AERIS account has been approved with the role ${role}.\nSign in here: ${loginUrl}\n`;
   const html = layout({
     title: 'Your account is approved',
@@ -63,6 +62,20 @@ export function accountApprovedEmail({ name, role, loginUrl }) {
     link: loginUrl,
     linkLabel: 'Sign in',
     footer: 'If you did not expect this, contact your administrator.',
+  });
+  return { subject, text, html };
+}
+
+export function emailChangeEmail({ name, newEmail, link }) {
+  const subject = 'AERIS: confirm your new email';
+  const text = `Hi ${name},\n\nConfirm ${newEmail} as the new email for your AERIS account:\n${link}\n\nThe link expires in 24 hours. If you did not ask for this, ignore this email and your address stays unchanged.\n`;
+  const html = layout({
+    title: 'Confirm your new email',
+    intro: `Hi ${escapeHtml(name)}, use the button below to make <strong>${escapeHtml(newEmail)}</strong> the email on your AERIS account.`,
+    link,
+    linkLabel: 'Confirm new email',
+    footer:
+      'The link expires in 24 hours. If you did not ask for this, ignore this email and your address stays unchanged.',
   });
   return { subject, text, html };
 }

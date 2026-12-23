@@ -126,8 +126,7 @@ export function Tabs({ items, active, onChange }) {
   );
 }
 
-export function DataTable({ columns, rows, empty = 'No records.' }) {
-  return (
+export function DataTable({ columns, rows, empty = 'No records.' }) {  return (
     <div className="table-wrap">
       <table className="data-table">
         <thead>
@@ -159,6 +158,48 @@ export function DataTable({ columns, rows, empty = 'No records.' }) {
           )}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+export function TableSkeleton({ rows = 5, columns = 6 }) {
+  return (
+    <div className="skeleton-table" aria-hidden="true">
+      {Array.from({ length: rows }, (_, row) => (
+        <div className="skeleton-row" key={row}>
+          {Array.from({ length: columns }, (_, column) => (
+            <span className="skeleton skeleton-cell" key={column} />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function ListSkeleton({ rows = 4 }) {
+  return (
+    <div className="skeleton-list" aria-hidden="true">
+      {Array.from({ length: rows }, (_, row) => (
+        <div className="skeleton-list-row" key={row}>
+          <span className="skeleton skeleton-avatar" />
+          <span className="skeleton skeleton-cell" />
+          <span className="skeleton skeleton-pill" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function BlockSkeleton({ lines = 4 }) {
+  return (
+    <div className="skeleton-block" aria-hidden="true">
+      {Array.from({ length: lines }, (_, line) => (
+        <span
+          className="skeleton skeleton-cell"
+          key={line}
+          style={{ width: `${92 - line * 14}%` }}
+        />
+      ))}
     </div>
   );
 }

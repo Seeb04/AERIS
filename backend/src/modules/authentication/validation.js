@@ -12,6 +12,11 @@ export const changePasswordSchema = z.object({
   newPassword: z.string().min(10).max(128),
 });
 
+export const changeEmailSchema = z.object({
+  newEmail: emailSchema,
+  currentPassword: z.string().min(1).max(128),
+});
+
 export const signupSchema = z.object({
   name: z.string().trim().min(2).max(120),
   email: emailSchema,

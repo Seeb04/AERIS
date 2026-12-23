@@ -96,6 +96,9 @@ export const api = {
       request('/auth/reset-password', { method: 'POST', body: JSON.stringify(payload) }),
     changePassword: (payload) =>
       request('/auth/password', { method: 'PATCH', body: JSON.stringify(payload) }),
+    changeEmail: (payload) =>
+      request('/auth/email', { method: 'PATCH', body: JSON.stringify(payload) }),
+    sendVerification: () => request('/auth/verification', { method: 'POST' }),
   },
   clients: {
     list: (params) => request(`/clients${query(params)}`),

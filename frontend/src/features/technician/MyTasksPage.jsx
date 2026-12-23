@@ -8,6 +8,7 @@ import {
   Card,
   DataTable,
   EmptyState,
+  ListSkeleton,
   PageHeader,
   StatusTag,
 } from '../../shared/ui.jsx';
@@ -96,7 +97,7 @@ export default function MyTasksPage() {
       ) : null}
 
       <Card>
-        {status === 'loading' ? <p className="loading-line">Loading assigned tasks…</p> : null}
+        {status === 'loading' ? <ListSkeleton rows={4} /> : null}
 
         {status === 'error' ? (
           <Alert

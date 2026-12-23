@@ -13,6 +13,8 @@ import {
   PageHeader,
   SectionHeader,
   StatusTag,
+  BlockSkeleton,
+  TableSkeleton,
   Tabs,
 } from '../../shared/ui.jsx';
 
@@ -488,7 +490,7 @@ export default function FinancePage() {
             onIssue={issue}
           />
         ) : status === 'loading' ? (
-          <p className="loading-line">Loading invoice…</p>
+          <BlockSkeleton lines={5} />
         ) : (
           <Alert tone="conflict" title="Invoice not found">
             This invoice is not available in the current register.
@@ -538,7 +540,7 @@ export default function FinancePage() {
       <Tabs items={['Invoices', 'Payments']} active={tab} onChange={setTab} />
 
       <Card>
-        {status === 'loading' ? <p className="loading-line">Loading finance…</p> : null}
+        {status === 'loading' ? <TableSkeleton /> : null}
 
         {status === 'error' ? (
           <Alert

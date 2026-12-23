@@ -8,11 +8,15 @@ function reply(data) {
   return Promise.resolve({ ok: true, status: 200, json: async () => ({ data }) });
 }
 
+let calls;
+
 beforeEach(() => {
+  calls = [];
   vi.stubGlobal(
     'fetch',
     vi.fn((url) => {
       const target = String(url);
+      calls.push(target);
       if (target.includes('/reports/dashboard')) {
         return reply({
           cards: { openWorkOrders: 4, pendingTasks: 3, activeSchedules: 2, lowStockParts: 1 },
@@ -115,5 +119,30 @@ describe('dashboard', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'View chart' })[0]);
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     expect(screen.getByText('Operational chart')).toBeInTheDocument();
+  });
+
+  it('filters technician load by a custom date range', async () => {
+    render(
+      <MemoryRouter>
+        <DashboardPage />
+      </MemoryRouter>,
+    );
+    await screen.findByText('WO-1001');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
+    fireEvent.change(await screen.findByLabelText('From date'), {
+      target: { value: '2026-12-01' },
+    });
+    fireEvent.change(await screen.findByLabelText('To date'), {
+      target: { value: '2026-12-15' },
+    });
+
+    const workload = calls
+      .filter((url) => url.includes('/reports/workload'))
+      .map((url) => new URL(url, 'http://localhost'))
+      .at(-1);
+    expect(new Date(workload.searchParams.get('from')).getDate()).toBe(1);
+    expect(new Date(workload.searchParams.get('from')).getMonth()).toBe(11);
+    expect(new Date(workload.searchParams.get('to')).getDate()).toBe(15);
   });
 });

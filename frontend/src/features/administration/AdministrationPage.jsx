@@ -13,6 +13,8 @@ import {
   PageHeader,
   SectionHeader,
   StatusTag,
+  BlockSkeleton,
+  TableSkeleton,
   Tabs,
 } from '../../shared/ui.jsx';
 
@@ -417,7 +419,7 @@ export default function AdministrationPage() {
             onDisable={() => disable(selectedUser)}
           />
         ) : status === 'loading' || staffDirectory.status === 'loading' ? (
-          <p className="loading-line">Loading staff account…</p>
+          <BlockSkeleton lines={5} />
         ) : (
           <Alert tone="conflict" title="Staff account not found">
             This account is not available in the staff directory.
@@ -495,7 +497,7 @@ export default function AdministrationPage() {
       />
 
       <Card>
-        {status === 'loading' ? <p className="loading-line">Loading administration…</p> : null}
+        {status === 'loading' ? <TableSkeleton columns={5} /> : null}
 
         {status === 'error' ? (
           <Alert

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
 import { api } from '../../shared/api.js';
@@ -7,6 +7,7 @@ import { canManageRecords } from '../../shared/permissions.js';
 import { useResource } from '../../shared/useResource.js';
 import {
   Alert,
+  BlockSkeleton,
   Card,
   DataTable,
   EmptyState,
@@ -14,6 +15,7 @@ import {
   PageHeader,
   SectionHeader,
   StatusTag,
+  TableSkeleton,
   Tabs,
 } from '../../shared/ui.jsx';
 
@@ -43,14 +45,61 @@ function timeLabel(value) {
   });
 }
 
+function CalendarSkeleton() {
+  return (
+    <div className="skeleton-days" aria-hidden="true">
+      {Array.from({ length: 3 }, (_, day) => (
+        <div className="skeleton-day" key={day}>
+          <span className="skeleton skeleton-cell" style={{ width: '45%' }} />
+          <span className="skeleton skeleton-cell" style={{ width: '85%' }} />
+          <span className="skeleton skeleton-cell" style={{ width: '65%' }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const BOOKING_VIEWS = [
+  { key: 'day', label: 'Day' },
+  { key: 'week', label: 'Week' },
+  { key: 'month', label: 'Month' },
+  { key: 'custom', label: 'Custom' },
+];
+
+function bookingRange(view, date, customFrom, customTo) {
+  const selected = new Date(`${date}T00:00:00`);
+  if (view === 'custom') {
+    const start = new Date(`${customFrom}T00:00:00`);
+    const end = new Date(`${customTo}T00:00:00`);
+    if (!Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime()) && end > start) {
+      return { start, end: new Date(end.getTime() + 24 * 60 * 60 * 1000) };
+    }
+  }
+  if (view === 'month') {
+    return {
+      start: new Date(selected.getFullYear(), selected.getMonth(), 1),
+      end: new Date(selected.getFullYear(), selected.getMonth() + 1, 1),
+    };
+  }
+  const length = view === 'day' ? 1 : 7;
+  return {
+    start: selected,
+    end: new Date(selected.getTime() + length * 24 * 60 * 60 * 1000),
+  };
+}
+
 function ResourceBookings({ resource }) {
   const [view, setView] = useState('week');
   const [date, setDate] = useState(() => dateInput(new Date()));
+  const [customFrom, setCustomFrom] = useState(() => dateInput(new Date()));
+  const [customTo, setCustomTo] = useState(() =>
+    dateInput(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)),
+  );
 
-  const base = new Date(`${date}T00:00:00`);
-  const span = view === 'day' ? 1 : 7;
+  const { start: base, end } = bookingRange(view, date, customFrom, customTo);
+  const span = Math.round((end - base) / (24 * 60 * 60 * 1000));
   const from = base.toISOString();
-  const to = new Date(base.getTime() + span * 24 * 60 * 60 * 1000).toISOString();
+  const to = end.toISOString();
 
   const { status, data, error } = useResource(
     () =>
@@ -80,38 +129,54 @@ function ResourceBookings({ resource }) {
     <>
       <div className="calendar-controls">
         <div className="range-row">
-          <button
-            type="button"
-            className={`chip ${view === 'day' ? 'is-active' : ''}`.trim()}
-            onClick={() => setView('day')}
-          >
-            Day
-          </button>
-          <button
-            type="button"
-            className={`chip ${view === 'week' ? 'is-active' : ''}`.trim()}
-            onClick={() => setView('week')}
-          >
-            Week
-          </button>
+          {BOOKING_VIEWS.map((option) => (
+            <button
+              key={option.key}
+              type="button"
+              className={`chip ${view === option.key ? 'is-active' : ''}`.trim()}
+              onClick={() => setView(option.key)}
+            >
+              {option.label}
+            </button>
+          ))}
         </div>
-        <input
-          className="field"
-          type="date"
-          value={date}
-          onChange={(event) => setDate(event.target.value)}
-          aria-label="Calendar date"
-        />
+        {view === 'custom' ? (
+          <div className="range-row">
+            <input
+              className="field"
+              type="date"
+              aria-label="From date"
+              value={customFrom}
+              onChange={(event) => setCustomFrom(event.target.value)}
+            />
+            <input
+              className="field"
+              type="date"
+              aria-label="To date"
+              value={customTo}
+              onChange={(event) => setCustomTo(event.target.value)}
+            />
+          </div>
+        ) : (
+          <input
+            className="field"
+            type="date"
+            value={date}
+            onChange={(event) => setDate(event.target.value)}
+            aria-label="Calendar date"
+          />
+        )}
       </div>
 
-      {status === 'loading' ? <p className="loading-line">Loading bookings…</p> : null}
+      {status === 'loading' && !data ? <CalendarSkeleton /> : null}
+      {status === 'loading' && data ? <div className="skeleton skeleton-bar" aria-hidden="true" /> : null}
       {status === 'error' ? (
         <Alert tone="conflict" title="Could not load bookings">
           {error?.message}
         </Alert>
       ) : null}
 
-      {status === 'ready' && view === 'week' ? (
+      {data && view === 'week' ? (
         <div className="calendar">
           {days.map((day) => {
             const items = byDay.get(dayKey(day)) ?? [];
@@ -143,7 +208,32 @@ function ResourceBookings({ resource }) {
         </div>
       ) : null}
 
-      {status === 'ready' && view === 'day' ? (
+      {data && (view === 'month' || view === 'custom') ? (
+        <div className="month-grid">
+          {days.map((day) => {
+            const items = byDay.get(dayKey(day)) ?? [];
+            return (
+              <div className="month-cell" key={dayKey(day)}>
+                <span className="month-day u-mono">{day.getDate()}</span>
+                {items.slice(0, 2).map((booking) => (
+                  <span
+                    className="month-capsule"
+                    key={`${booking.scheduleId}-${booking.taskCode}-${booking.startAt}`}
+                    title={`${booking.workOrderCode ?? 'WO'} / ${booking.taskCode} · ${booking.taskTitle} · ${timeLabel(booking.startAt)}–${timeLabel(booking.endAt)}`}
+                  >
+                    {booking.workOrderCode ?? 'WO'} / {booking.taskCode}
+                  </span>
+                ))}
+                {items.length > 2 ? (
+                  <span className="month-capsule">+{items.length - 2}</span>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {data && view === 'day' ? (
         <div className="day-agenda">
           {hours.map((hour) => {
             const items = bookings.filter((booking) => {
@@ -197,7 +287,33 @@ function availabilityTag(candidate) {
   if (candidate.availabilityReason === 'Booked') {
     return { tone: 'conflict', label: 'Booked' };
   }
-  return { tone: 'requested', label: 'Off duty' };
+  return { tone: 'requested', label: 'Outside hours' };
+}
+
+// Default to the next hour inside the Mon-Sat 08:00-18:00 shift, so the page
+// does not open on "outside hours" for everyone after the shift ends.
+function defaultWindow() {
+  const start = new Date();
+  const at = (date) => date.getHours() * 60 + date.getMinutes();
+  const isWorkingDay = (date) => date.getDay() !== 0;
+  if (!isWorkingDay(start) || at(start) < 8 * 60) {
+    if (!isWorkingDay(start)) {
+      start.setDate(start.getDate() + 1);
+    }
+    start.setHours(8, 0, 0, 0);
+  } else if (at(start) >= 18 * 60) {
+    start.setDate(start.getDate() + 1);
+    start.setHours(8, 0, 0, 0);
+    if (!isWorkingDay(start)) {
+      start.setDate(start.getDate() + 1);
+      start.setHours(8, 0, 0, 0);
+    }
+  }
+  const end = new Date(start.getTime() + 60 * 60 * 1000);
+  if (at(end) > 18 * 60) {
+    end.setHours(18, 0, 0, 0);
+  }
+  return { start, end };
 }
 
 function ResourceDetailView({ resource, candidate, canWrite, onAssign, onBack, windowStart, windowEnd }) {
@@ -282,10 +398,8 @@ export default function ResourcesPage() {
   const [query, setQuery] = useState('');
   const [qualification, setQualification] = useState('');
   const [availabilityFilter, setAvailabilityFilter] = useState('');
-  const [windowStart, setWindowStart] = useState(() => localInput(new Date()));
-  const [windowEnd, setWindowEnd] = useState(() =>
-    localInput(new Date(Date.now() + 60 * 60 * 1000)),
-  );
+  const [windowStart, setWindowStart] = useState(() => localInput(defaultWindow().start));
+  const [windowEnd, setWindowEnd] = useState(() => localInput(defaultWindow().end));
   const [creating, setCreating] = useState(false);
   const [preview, setPreview] = useState(null);
   const [calendarResource, setCalendarResource] = useState(null);
@@ -309,20 +423,35 @@ export default function ResourcesPage() {
     Boolean(windowStart && windowEnd) &&
     !Number.isNaN(new Date(windowStart).getTime()) &&
     !Number.isNaN(new Date(windowEnd).getTime());
-  const { status, data, error, reload } = useResource(
-    () =>
-      Promise.all([
-        api.reference.qualifications(),
-        windowReady
-          ? api.resources.availability({
-              startAt: new Date(windowStart).toISOString(),
-              endAt: new Date(windowEnd).toISOString(),
-              qualification: qualification || undefined,
-            })
-          : Promise.resolve([]),
-        api.tasks.list({ status: 'pending' }),
-        api.reference.activityCategories(),
-      ]),
+  const windowOrdered =
+    windowReady && new Date(windowEnd).getTime() > new Date(windowStart).getTime();
+  const reference = useResource(
+    () => Promise.all([api.reference.qualifications(), api.reference.activityCategories()]),
+    [],
+  );
+  const tasks = useResource(() => api.tasks.list({ status: 'pending' }), []);
+  // While the window is half-edited (end before start) keep the last result
+  // instead of erroring, so the table does not vanish on every keystroke.
+  const lastCandidates = useRef([]);
+  const availability = useResource(
+    () => {
+      if (!windowReady) {
+        return Promise.resolve([]);
+      }
+      if (!windowOrdered) {
+        return Promise.resolve(lastCandidates.current);
+      }
+      return api.resources
+        .availability({
+          startAt: new Date(windowStart).toISOString(),
+          endAt: new Date(windowEnd).toISOString(),
+          qualification: qualification || undefined,
+        })
+        .then((rows) => {
+          lastCandidates.current = rows;
+          return rows;
+        });
+    },
     [windowStart, windowEnd, qualification],
   );
 
@@ -331,10 +460,10 @@ export default function ResourcesPage() {
     [resourceId],
   );
 
-  const qualifications = data?.[0] ?? [];
-  const candidates = data?.[1] ?? [];
-  const pendingTasks = data?.[2] ?? [];
-  const activityCategories = data?.[3] ?? [];
+  const qualifications = reference.data?.[0] ?? [];
+  const candidates = availability.data ?? [];
+  const pendingTasks = tasks.data ?? [];
+  const activityCategories = reference.data?.[1] ?? [];
   const needle = query.trim().toLowerCase();
 
   const filtered = useMemo(
@@ -426,7 +555,7 @@ export default function ResourcesPage() {
       await api.resources.create(payload);
       setCreating(false);
       setForm(EMPTY_FORM);
-      await reload();
+      await Promise.all([availability.reload(), reference.reload()]);
     } catch (failure) {
       setFormError(failure.message);
     } finally {
@@ -450,7 +579,7 @@ export default function ResourcesPage() {
           : { location: resourceEdit.location }),
       });
       setEditingResource(null);
-      await reload();
+      await Promise.all([availability.reload(), reference.reload()]);
     } finally {
       setResourceSaving(false);
     }
@@ -474,7 +603,7 @@ export default function ResourcesPage() {
             {resourceDetail.error?.message}
           </Alert>
         ) : (
-          <p className="loading-line">Loading resource…</p>
+          <BlockSkeleton lines={5} />
         )
       ) : (
         <>
@@ -542,31 +671,36 @@ export default function ResourcesPage() {
       </div>
 
       <p className="card-footnote">
-        {windowReady
+        {windowOrdered
           ? `${filtered.length} matching resource${filtered.length === 1 ? '' : 's'} for the selected window. Free means no recorded booking, not an unconditional guarantee.`
-          : 'Enter a window start and end to check availability.'}
+          : windowReady
+            ? 'End must be after start to check availability. Showing the last checked window.'
+            : 'Enter a window start and end to check availability.'}
       </p>
 
       <Tabs items={['Technicians', 'Bays']} active={tab} onChange={setTab} />
 
       <Card>
-        {status === 'loading' ? <p className="loading-line">Checking availability…</p> : null}
+        {availability.status === 'loading' && !availability.data ? <TableSkeleton /> : null}
+        {availability.status === 'loading' && availability.data ? (
+          <div className="skeleton skeleton-bar" aria-hidden="true" />
+        ) : null}
 
-        {status === 'error' ? (
+        {availability.status === 'error' ? (
           <Alert
             tone="conflict"
             title="Could not load resources"
             action={
-              <button type="button" className="link-button" onClick={reload}>
+              <button type="button" className="link-button" onClick={availability.reload}>
                 Retry
               </button>
             }
           >
-            {error?.message}
+            {availability.error?.message}
           </Alert>
         ) : null}
 
-        {status === 'ready' && tab === 'Technicians' ? (
+        {availability.data && tab === 'Technicians' ? (
           technicians.length === 0 ? (
             <EmptyState title="No technicians match">
               Adjust the window, qualification or search.
@@ -657,7 +791,7 @@ export default function ResourcesPage() {
           )
         ) : null}
 
-        {status === 'ready' && tab === 'Bays' ? (
+        {availability.data && tab === 'Bays' ? (
           bays.length === 0 ? (
             <EmptyState title="No maintenance bays match">
               Bays are resources in the same directory, distinguished by type.

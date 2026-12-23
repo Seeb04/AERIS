@@ -4,7 +4,15 @@ import { useMemo, useState } from 'react';
 import { api } from '../../shared/api.js';
 import { money } from '../../shared/format.js';
 import { useResource } from '../../shared/useResource.js';
-import { Alert, Chart, EmptyState, Modal, PageHeader } from '../../shared/ui.jsx';
+import {
+  Alert,
+  Chart,
+  EmptyState,
+  ListSkeleton,
+  Modal,
+  PageHeader,
+  TableSkeleton,
+} from '../../shared/ui.jsx';
 
 const STATUS_COLORS = {
   draft: 'var(--muted)',
@@ -65,8 +73,45 @@ function percent(value, total) {
   return Math.round((value / total) * 100);
 }
 
+const PERIODS = [
+  { key: 'day', label: 'Day' },
+  { key: 'week', label: 'Week' },
+  { key: 'month', label: 'Month' },
+  { key: 'custom', label: 'Custom' },
+];
+
+function dateValue(date) {
+  const offset = date.getTimezoneOffset();
+  return new Date(date.getTime() - offset * 60000).toISOString().slice(0, 10);
+}
+
+function periodRange(key, customFrom, customTo) {
+  if (key === 'custom') {
+    const start = new Date(`${customFrom}T00:00:00`);
+    const end = new Date(`${customTo}T23:59:59.999`);
+    if (!Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime()) && end > start) {
+      return { from: start.toISOString(), to: end.toISOString() };
+    }
+  }
+  const now = new Date();
+  const from = new Date(now);
+  const to = new Date(now);
+  to.setHours(23, 59, 59, 999);
+  if (key === 'day') {
+    from.setHours(0, 0, 0, 0);
+  } else if (key === 'week') {
+    from.setDate(from.getDate() - 6);
+  } else {
+    from.setDate(1);
+  }
+  return { from: from.toISOString(), to: to.toISOString() };
+}
+
 export default function DashboardPage() {
   const [chart, setChart] = useState(null);
+  const [period, setPeriod] = useState('month');
+  const [customFrom, setCustomFrom] = useState(() => dateValue(new Date()));
+  const [customTo, setCustomTo] = useState(() => dateValue(new Date()));
   const { status, data, error, reload } = useResource(
     () =>
       Promise.all([
@@ -76,9 +121,9 @@ export default function DashboardPage() {
         api.schedules.list({ status: 'approved,proposed' }),
         api.reports.maintenance(),
         api.reports.inventory(),
-        api.reports.workload(),
+        api.reports.workload(periodRange(period, customFrom, customTo)),
       ]),
-    [],
+    [period, customFrom, customTo],
   );
 
   const dashboard = data?.[0];
@@ -212,7 +257,27 @@ export default function DashboardPage() {
         }
       />
 
-      {status === 'loading' ? <p className="loading-line">Loading the operational snapshot…</p> : null}
+      {status === 'loading' && !data ? (
+        <div className="ops-skeleton" aria-hidden="true">
+          <div className="ops-tiles">
+            {Array.from({ length: 4 }, (_, index) => (
+              <div className="ops-tile" key={index}>
+                <span className="skeleton skeleton-cell" style={{ width: '45%' }} />
+                <span className="skeleton skeleton-cell" style={{ width: '30%', height: 24 }} />
+                <span className="skeleton skeleton-cell" style={{ width: '60%' }} />
+              </div>
+            ))}
+          </div>
+          <div className="ops-grid">
+            <section className="ops-panel">
+              <TableSkeleton rows={4} columns={3} />
+            </section>
+            <section className="ops-panel">
+              <ListSkeleton rows={4} />
+            </section>
+          </div>
+        </div>
+      ) : null}
 
       {status === 'error' ? (
         <Alert
@@ -228,7 +293,7 @@ export default function DashboardPage() {
         </Alert>
       ) : null}
 
-      {status === 'ready' ? (
+      {data ? (
         <>
           <div className="ops-tiles">
             <div className="ops-tile">
@@ -256,6 +321,7 @@ export default function DashboardPage() {
           </div>
 
           <div className="ops-grid">
+            <div className="ops-column">
             <section className="ops-panel ops-attention">
               <div className="ops-panel-head">
                 <h3>Needs attention</h3>
@@ -263,6 +329,7 @@ export default function DashboardPage() {
                   Open scheduling →
                 </Link>
               </div>
+              <div className="ops-panel-body scroll-panel">
               {attention.length === 0 ? (
                 <EmptyState title="Nothing needs attention">
                   No shortages, unscheduled tasks or overdue balances are recorded.
@@ -282,7 +349,39 @@ export default function DashboardPage() {
                   </div>
                 ))
               )}
+              </div>
             </section>
+
+            <section className="ops-panel">
+              <div className="ops-panel-head">
+                <h3>Next bookings</h3>
+                <Link className="ops-link" to="/scheduling">
+                  View schedule
+                </Link>
+              </div>
+              <div className="ops-panel-body scroll-panel">
+              {upcoming.length === 0 ? (
+                <EmptyState title="Nothing scheduled right now">
+                  Generate a proposal from the Scheduling page to allocate pending work.
+                </EmptyState>
+              ) : (
+                upcoming.slice(0, 5).map((assignment) => (
+                  <div
+                    className="ops-next-row"
+                    key={`${assignment.taskId?.id ?? assignment.taskId?.code}-${assignment.startAt}`}
+                  >
+                    <span>{windowLabel(assignment.startAt, assignment.endAt)}</span>
+                    <strong>{assignment.taskId?.title}</strong>
+                    <em>
+                      {workOrderCode(assignment)}
+                      {assignment.bayId?.code ? ` · ${assignment.bayId.code}` : ''}
+                    </em>
+                  </div>
+                ))
+              )}
+              </div>
+            </section>
+            </div>
 
             <section className="ops-panel">
               <div className="ops-panel-head">
@@ -423,7 +522,46 @@ export default function DashboardPage() {
                   Open resources →
                 </Link>
               </div>
-              {loadRows.length === 0 ? (
+              <div className="ops-periods">
+                {PERIODS.map((option) => (
+                  <button
+                    key={option.key}
+                    type="button"
+                    className={`ops-period ${period === option.key ? 'is-active' : ''}`.trim()}
+                    onClick={() => setPeriod(option.key)}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+              {period === 'custom' ? (
+                <div className="ops-custom-range">
+                  <input
+                    className="field"
+                    type="date"
+                    aria-label="From date"
+                    value={customFrom}
+                    onChange={(event) => setCustomFrom(event.target.value)}
+                  />
+                  <span aria-hidden="true">→</span>
+                  <input
+                    className="field"
+                    type="date"
+                    aria-label="To date"
+                    value={customTo}
+                    onChange={(event) => setCustomTo(event.target.value)}
+                  />
+                </div>
+              ) : null}
+              {status === 'loading' ? (
+                Array.from({ length: 3 }, (_, row) => (
+                  <div className="ops-load-skeleton-row" aria-hidden="true" key={row}>
+                    <span className="skeleton" />
+                    <span className="skeleton" />
+                    <span className="skeleton" />
+                  </div>
+                ))
+              ) : loadRows.length === 0 ? (
                 <p className="ops-empty">No assigned hours in this period.</p>
               ) : (
                 loadRows.map((row) => (
@@ -433,34 +571,6 @@ export default function DashboardPage() {
                       <i style={{ width: `${percent(row.hours ?? 0, maxHours)}%` }} />
                     </div>
                     <b>{row.hours ?? 0}h</b>
-                  </div>
-                ))
-              )}
-            </section>
-
-            <section className="ops-panel">
-              <div className="ops-panel-head">
-                <h3>Next bookings</h3>
-                <Link className="ops-link" to="/scheduling">
-                  View schedule
-                </Link>
-              </div>
-              {upcoming.length === 0 ? (
-                <EmptyState title="Nothing scheduled right now">
-                  Generate a proposal from the Scheduling page to allocate pending work.
-                </EmptyState>
-              ) : (
-                upcoming.slice(0, 5).map((assignment) => (
-                  <div
-                    className="ops-next-row"
-                    key={`${assignment.taskId?.id ?? assignment.taskId?.code}-${assignment.startAt}`}
-                  >
-                    <span>{windowLabel(assignment.startAt, assignment.endAt)}</span>
-                    <strong>{assignment.taskId?.title}</strong>
-                    <em>
-                      {workOrderCode(assignment)}
-                      {assignment.bayId?.code ? ` · ${assignment.bayId.code}` : ''}
-                    </em>
                   </div>
                 ))
               )}

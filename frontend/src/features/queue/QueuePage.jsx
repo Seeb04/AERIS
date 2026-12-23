@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../../shared/api.js';
 import { money } from '../../shared/format.js';
 import { useResource } from '../../shared/useResource.js';
-import { Alert, EmptyState, PageHeader } from '../../shared/ui.jsx';
+import { Alert, EmptyState, ListSkeleton, PageHeader } from '../../shared/ui.jsx';
 
 function shortWhen(value) {
   if (!value) {
@@ -246,7 +246,7 @@ export default function QueuePage() {
         }
       />
 
-      {status === 'loading' ? <p className="loading-line">Loading the queue…</p> : null}
+      {status === 'loading' ? <ListSkeleton rows={5} /> : null}
 
       {status === 'error' ? (
         <Alert

@@ -156,6 +156,23 @@
   font-weight: 600;
 }
 
+a.user-name {
+  color: #8fa2b8;
+  transition: color var(--dur-1) var(--ease-in-out);
+}
+
+a.user-name:hover {
+  color: #c8d4e2;
+}
+
+[data-theme="dark"] .sidebar a.user-name {
+  color: #6b6b73;
+}
+
+[data-theme="dark"] .sidebar a.user-name:hover {
+  color: #18181b;
+}
+
 .user-role {
   margin-top: 3px;
   color: #9fb0c4;
@@ -814,6 +831,16 @@
   gap: var(--sp-5);
 }
 
+.dashboard-split > .card + .card {
+  margin-top: 0;
+}
+
+/* Standalone footnote between the filters and the cards needs room below it */
+
+.page > .card-footnote {
+  margin-bottom: var(--sp-3);
+}
+
 .dashboard-split-top {
   margin-top: var(--sp-5);
 }
@@ -949,6 +976,13 @@
 .detail-list dd {
   margin: 0;
   font-size: 12.5px;
+}
+
+.account-detail dd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
 }
 
 .card-footnote {
@@ -1653,6 +1687,124 @@
   padding: var(--sp-6) 0;
   color: var(--muted);
   font-size: 12.5px;
+}
+
+/* Loading skeletons */
+
+.skeleton {
+  display: block;
+  border-radius: 6px;
+  background: linear-gradient(
+    90deg,
+    var(--hangar-2) 25%,
+    var(--line-soft) 37%,
+    var(--hangar-2) 63%
+  );
+  background-size: 400% 100%;
+  animation: skeleton-sweep 1.4s var(--ease-in-out) infinite;
+}
+
+@keyframes skeleton-sweep {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
+.skeleton-table {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: var(--sp-2) 0;
+}
+
+.skeleton-row {
+  display: grid;
+  grid-template-columns: 1.4fr 0.7fr 1fr 0.9fr 0.9fr 0.5fr;
+  gap: 14px;
+}
+
+.skeleton-cell {
+  height: 13px;
+}
+
+.skeleton-row:nth-child(even) .skeleton-cell {
+  opacity: 0.65;
+}
+
+.skeleton-bar {
+  height: 3px;
+  margin-bottom: 10px;
+  border-radius: 999px;
+}
+
+.skeleton-days {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  border: 1px solid var(--line);
+  background: var(--line);
+}
+
+.skeleton-day {
+  min-height: 150px;
+  padding: 10px;
+  background: var(--surface);
+}
+
+.skeleton-day .skeleton-cell + .skeleton-cell {
+  margin-top: 10px;
+}
+
+.skeleton-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: var(--sp-2) 0;
+}
+
+.skeleton-list-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.skeleton-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-control);
+  flex-shrink: 0;
+}
+
+.skeleton-list-row .skeleton-cell {
+  flex: 1;
+  height: 13px;
+}
+
+.skeleton-pill {
+  width: 64px;
+  height: 20px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.skeleton-block {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: var(--sp-2) 0;
+}
+
+[data-theme="dark"] .skeleton {
+  background: linear-gradient(
+    90deg,
+    #232a33 25%,
+    #333d49 37%,
+    #232a33 63%
+  );
+  background-size: 400% 100%;
 }
 
 .checkbox-row {
@@ -2414,7 +2566,8 @@ textarea {
 
 /* Animated underline for text actions */
 .link-button,
-.sidebar-auth {
+.sidebar-auth,
+.ops-link {
   background-image: linear-gradient(currentColor, currentColor);
   background-repeat: no-repeat;
   background-position: 0 100%;
@@ -2428,16 +2581,33 @@ textarea {
 
 @media (hover: hover) {
   .link-button:hover,
-  .sidebar-auth:hover {
+  .sidebar-auth:hover,
+  .ops-link:hover {
     background-size: 100% 1px;
     text-decoration: none;
   }
 
   .btn:hover,
   .chip:hover,
-  .counter:hover {
+  .counter:hover,
+  .tab:hover {
     box-shadow: var(--shadow-panel);
     transform: translateY(-1px);
+  }
+
+  /* Colored highlight on the scheduling filters and row actions */
+
+  .chip:not(.is-active):hover,
+  .tab:not(.is-active):hover,
+  .btn-secondary:hover {
+    border-color: var(--brass);
+    color: var(--brass-dark);
+  }
+
+  [data-theme="dark"] .chip:not(.is-active):hover,
+  [data-theme="dark"] .tab:not(.is-active):hover,
+  [data-theme="dark"] .btn-secondary:hover {
+    color: var(--brass);
   }
 
   .back-link:hover {
@@ -3139,9 +3309,9 @@ textarea {
   line-height: 1;
   cursor: pointer;
   transition:
-    background var(--dur-1) ease-in-out,
-    color var(--dur-1) ease-in-out,
-    border-color var(--dur-1) ease-in-out;
+    background var(--dur-1) var(--ease-in-out),
+    color var(--dur-1) var(--ease-in-out),
+    border-color var(--dur-1) var(--ease-in-out);
 }
 
 .sidebar-collapse:hover {

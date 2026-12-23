@@ -14,6 +14,7 @@ import {
   PageHeader,
   SectionHeader,
   StatusTag,
+  TableSkeleton,
   Tabs,
 } from '../../shared/ui.jsx';
 
@@ -840,7 +841,7 @@ export default function InventoryPage() {
       />
 
       <Card>
-        {status === 'loading' ? <p className="loading-line">Loading inventory…</p> : null}
+        {status === 'loading' ? <TableSkeleton /> : null}
 
         {status === 'error' ? (
           <Alert

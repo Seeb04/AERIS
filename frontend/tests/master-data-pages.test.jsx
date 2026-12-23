@@ -265,6 +265,58 @@ describe('resources page', () => {
     expect(screen.getByText('Hangar A')).toBeInTheDocument();
   });
 
+  it('keeps the current table on screen while the window refetches', async () => {
+    render(
+      <MemoryRouter>
+        <ResourcesPage />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Ayesha Khan')).toBeInTheDocument();
+
+    // Only availability depends on the window; reference and task data must not refetch.
+    const sideCalls = () =>
+      calls.filter(
+        (call) => call.url.includes('/reference/') || call.url.includes('/tasks'),
+      ).length;
+    const before = sideCalls();
+
+    fireEvent.change(screen.getByLabelText('Window start'), {
+      target: { value: '2026-12-24T09:00' },
+    });
+
+    // The refetch has not resolved yet, so the previous rows must still render.
+    expect(screen.getByText('Ayesha Khan')).toBeInTheDocument();
+    expect(sideCalls()).toBe(before);
+  });
+
+  it('keeps the last result while the window is half edited', async () => {
+    render(
+      <MemoryRouter>
+        <ResourcesPage />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Ayesha Khan')).toBeInTheDocument();
+    const availabilityCalls = () =>
+      calls.filter((call) => call.url.includes('/resources/availability')).length;
+    const before = availabilityCalls();
+
+    const pad = (value) => String(value).padStart(2, '0');
+    const stamp = (date) =>
+      `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    const end = new Date(screen.getByLabelText('Window end').value);
+
+    fireEvent.change(screen.getByLabelText('Window start'), {
+      target: { value: stamp(new Date(end.getTime() + 60 * 60 * 1000)) },
+    });
+
+    // Start is after end: no request, no error, the previous rows stay.
+    expect(screen.getByText('Ayesha Khan')).toBeInTheDocument();
+    expect(screen.getByText(/End must be after start/)).toBeInTheDocument();
+    expect(availabilityCalls()).toBe(before);
+  });
+
   it('keeps the page usable when the availability window is cleared', async () => {
     render(
       <MemoryRouter>
@@ -401,6 +453,29 @@ describe('resource booking calendar', () => {  it('shows approved bookings for t
 
     fireEvent.click(screen.getByRole('button', { name: 'Day' }));
     expect(await screen.findByText(/08:00/)).toBeInTheDocument();
+
+    const bookingRanges = () =>
+      calls
+        .map((call) => call.url)
+        .filter((url) => url.includes('/bookings'))
+        .map((url) => new URL(url, 'http://localhost'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Month' }));
+    expect(await screen.findByText(/WO-1001/)).toBeInTheDocument();
+    const month = bookingRanges().at(-1);
+    expect(new Date(month.searchParams.get('from')).getDate()).toBe(1);
+    expect(new Date(month.searchParams.get('from')).getMonth()).toBe(11);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
+    fireEvent.change(screen.getByLabelText('From date'), {
+      target: { value: '2026-12-02' },
+    });
+    fireEvent.change(screen.getByLabelText('To date'), {
+      target: { value: '2026-12-10' },
+    });
+    const custom = bookingRanges().at(-1);
+    expect(new Date(custom.searchParams.get('from')).getDate()).toBe(2);
+    expect(new Date(custom.searchParams.get('to')).getDate()).toBe(11);
   });
 });
 

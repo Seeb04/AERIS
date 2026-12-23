@@ -14,6 +14,7 @@ import {
   PageHeader,
   SectionHeader,
   StatusTag,
+  TableSkeleton,
   Tabs,
 } from '../../shared/ui.jsx';
 
@@ -665,7 +666,7 @@ export default function ClientsPage() {
       <Tabs items={['Clients', 'Aircraft']} active={tab} onChange={setTab} />
 
       <Card>
-        {status === 'loading' ? <p className="loading-line">Loading records…</p> : null}
+        {status === 'loading' ? <TableSkeleton columns={5} /> : null}
 
         {status === 'error' ? (
           <Alert tone="conflict" title="Could not load records" action={<button type="button" className="link-button" onClick={reload}>Retry</button>}>

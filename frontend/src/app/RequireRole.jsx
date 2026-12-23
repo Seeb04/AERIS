@@ -2,14 +2,24 @@ import { Link, Navigate, Outlet, useLocation } from 'react-router-dom';
 
 import { useAuth } from '../shared/auth.jsx';
 import { HOME_BY_ROLE } from './navigation.js';
-import { Alert, Card, PageHeader } from '../shared/ui.jsx';
+import { Alert, BlockSkeleton, Card, PageHeader } from '../shared/ui.jsx';
 
 export default function RequireRole({ roles, children }) {
   const auth = useAuth();
   const location = useLocation();
 
   if (auth.status === 'loading') {
-    return <p className="loading-line">Checking access…</p>;
+    return (
+      <div className="page" aria-hidden="true">
+        <span
+          className="skeleton skeleton-cell"
+          style={{ width: '220px', height: '30px', marginBottom: '18px' }}
+        />
+        <Card>
+          <BlockSkeleton lines={5} />
+        </Card>
+      </div>
+    );
   }
   if (auth.status === 'anonymous') {
     return <Navigate to={`/login?next=${encodeURIComponent(location.pathname)}`} replace />;

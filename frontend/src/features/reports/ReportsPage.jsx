@@ -13,6 +13,7 @@ import {
   MetricCard,
   PageHeader,
   SectionHeader,
+  TableSkeleton,
 } from '../../shared/ui.jsx';
 
 const CATEGORIES = ['Maintenance', 'Inventory', 'Finance', 'Resource Workload'];
@@ -274,7 +275,7 @@ export default function ReportsPage() {
         workload. Current stock alerts and finance balances remain current-state figures.
       </p>
 
-      {status === 'loading' ? <p className="loading-line">Loading reports…</p> : null}
+      {status === 'loading' ? <TableSkeleton rows={4} columns={4} /> : null}
 
       {status === 'error' ? (
         <Alert

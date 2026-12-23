@@ -2,7 +2,7 @@ import mongoose from 'mongoose';
 
 import { env } from '../../config/env.js';
 import { AppError } from '../../shared/errors/app-error.js';
-import { passwordResetEmail, verificationEmail } from '../../shared/mail/templates.js';
+import { emailChangeEmail, passwordResetEmail, verificationEmail } from '../../shared/mail/templates.js';
 import { hashToken, issueToken, matchesToken } from '../../shared/mail/tokens.js';
 import { hashPassword, verifyPassword } from '../../shared/security/password.js';
 import { recordAudit } from '../administration/audit.js';
@@ -106,6 +106,10 @@ export async function signup({ name, email, password }, request) {
 }
 
 export async function verifyEmail({ token }, request) {
+  const changed = await verifyPendingEmail(token, request);
+  if (changed) {
+    return changed;
+  }
   const user = await User.findOne({
     emailVerificationTokenHash: hashToken(token),
     emailVerificationExpiresAt: { $gt: new Date() },
@@ -126,13 +130,98 @@ export async function verifyEmail({ token }, request) {
     metadata: null,
     request,
   });
-  return { email: user.email };
+  return { email: user.email, pending: user.status === 'pending' };
+}
+
+async function verifyPendingEmail(token, request) {
+  const user = await User.findOne({
+    pendingEmailTokenHash: hashToken(token),
+    pendingEmailExpiresAt: { $gt: new Date() },
+  }).select('+pendingEmailTokenHash');
+  if (!user || !matchesToken(user.pendingEmailTokenHash, token)) {
+    return null;
+  }
+
+  const email = user.pendingEmail;
+  if (await User.exists({ email, _id: { $ne: user._id } })) {
+    throw new AppError('EMAIL_IN_USE', 'An account with that email already exists', 409);
+  }
+  user.email = email;
+  user.emailVerifiedAt = new Date();
+  user.pendingEmail = null;
+  user.pendingEmailTokenHash = null;
+  user.pendingEmailExpiresAt = null;
+  await user.save();
+  await recordAudit({
+    actor: null,
+    action: 'auth.email_changed',
+    entityType: 'user',
+    entityId: user.id,
+    metadata: { email },
+    request,
+  });
+  return { email, pending: user.status === 'pending' };
+}
+
+export async function changeEmail(user, { newEmail, currentPassword }, request) {
+  const matches = await verifyPassword(user.passwordHash, currentPassword);
+  if (!matches) {
+    throw new AppError('INVALID_PASSWORD', 'Current password is incorrect', 400);
+  }
+  const email = newEmail.toLowerCase();
+  if (email === user.email) {
+    throw new AppError('EMAIL_UNCHANGED', 'That is already your email address', 409);
+  }
+  if (await User.exists({ email })) {
+    throw new AppError('EMAIL_IN_USE', 'An account with that email already exists', 409);
+  }
+
+  const { token, hash, expiresAt } = issueToken({ ttlMs: VERIFICATION_TTL_MS });
+  user.pendingEmail = email;
+  user.pendingEmailTokenHash = hash;
+  user.pendingEmailExpiresAt = expiresAt;
+  await user.save();
+
+  const message = emailChangeEmail({
+    name: user.name,
+    newEmail: email,
+    link: appUrl(`/verify-email?token=${token}`),
+  });
+  await request.app.locals.mailer.sendMail({ to: email, ...message });
+  await recordAudit({
+    actor: user,
+    action: 'auth.email_change_requested',
+    entityType: 'user',
+    entityId: user.id,
+    metadata: { email },
+    request,
+  });
+  return { pendingEmail: email };
+}
+
+export async function sendOwnVerification(user, request) {
+  if (user.emailVerifiedAt) {
+    return { sent: false, emailVerified: true };
+  }
+  const { token, hash, expiresAt } = issueToken({ ttlMs: VERIFICATION_TTL_MS });
+  user.emailVerificationTokenHash = hash;
+  user.emailVerificationExpiresAt = expiresAt;
+  await user.save();
+  await sendVerification(user, token, request);
+  await recordAudit({
+    actor: user,
+    action: 'auth.verification_sent',
+    entityType: 'user',
+    entityId: user.id,
+    metadata: null,
+    request,
+  });
+  return { sent: true, emailVerified: false };
 }
 
 export async function resendVerification({ email }, request) {
   const user = await User.findOne({
     email,
-    status: 'pending',
     emailVerifiedAt: null,
   }).select('+emailVerificationTokenHash');
   if (user) {

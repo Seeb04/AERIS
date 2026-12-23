@@ -19,6 +19,8 @@ import {
   PageHeader,
   SectionHeader,
   StatusTag,
+  BlockSkeleton,
+  TableSkeleton,
   Tabs,
 } from '../../shared/ui.jsx';
 
@@ -155,7 +157,7 @@ function TaskView({ id, onBack }) {
   };
 
   if (status === 'loading') {
-    return <p className="loading-line">Loading task…</p>;
+    return <BlockSkeleton />;
   }
   if (status === 'error') {
     return (
@@ -667,7 +669,7 @@ function WorkOrderView({ id, onBack, parts }) {
   const [actionError, setActionError] = useState(null);
 
   if (status === 'loading') {
-    return <p className="loading-line">Loading work order…</p>;
+    return <BlockSkeleton />;
   }
   if (status === 'error') {
     return (
@@ -1386,7 +1388,7 @@ export default function WorkOrdersPage() {
       ) : null}
 
       <Card>
-        {list.status === 'loading' ? <p className="loading-line">Loading work orders…</p> : null}
+        {list.status === 'loading' ? <TableSkeleton /> : null}
 
         {list.status === 'error' ? (
           <Alert

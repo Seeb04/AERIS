@@ -337,6 +337,87 @@ describe('authentication', () => {
     const relogin = await login(agent, EMAIL, 'Brand-New-Pass-9');
     expect(relogin.status).toBe(200);
   });
+
+  it('changes an email only after the new address is confirmed', async () => {
+    await seedUser();
+    const agent = request.agent(app);
+    await login(agent);
+    const header = await csrf(agent);
+
+    const wrong = await agent
+      .patch('/api/v1/auth/email')
+      .set('x-csrf-token', header)
+      .send({ newEmail: 'moved@aeris.test', currentPassword: 'wrong-password' });
+    expect(wrong.status).toBe(400);
+    expect(wrong.body.error.code).toBe('INVALID_PASSWORD');
+
+    const response = await agent
+      .patch('/api/v1/auth/email')
+      .set('x-csrf-token', header)
+      .send({ newEmail: 'moved@aeris.test', currentPassword: PASSWORD });
+    expect(response.status).toBe(200);
+    expect(response.body.data.pendingEmail).toBe('moved@aeris.test');
+    expect(sentMails).toHaveLength(1);
+    expect(sentMails[0].to).toBe('moved@aeris.test');
+
+    // Nothing changes until the link is opened.
+    const before = await agent.get('/api/v1/auth/me');
+    expect(before.body.data.email).toBe(EMAIL);
+    expect(before.body.data.pendingEmail).toBe('moved@aeris.test');
+
+    const token = sentMails[0].text.match(/token=([a-f0-9]+)/)[1];
+    const verify = await agent
+      .post('/api/v1/auth/verify-email')
+      .set('x-csrf-token', header)
+      .send({ token });
+    expect(verify.status).toBe(200);
+    expect(verify.body.data.email).toBe('moved@aeris.test');
+    expect(verify.body.data.pending).toBe(false);
+
+    const after = await agent.get('/api/v1/auth/me');
+    expect(after.body.data.email).toBe('moved@aeris.test');
+    expect(after.body.data.emailVerified).toBe(true);
+    expect(after.body.data.pendingEmail).toBeNull();
+
+    const reuse = await agent
+      .post('/api/v1/auth/verify-email')
+      .set('x-csrf-token', header)
+      .send({ token });
+    expect(reuse.status).toBe(400);
+
+    const oldLogin = await login(agent, EMAIL);
+    expect(oldLogin.status).toBe(401);
+    const newLogin = await login(agent, 'moved@aeris.test');
+    expect(newLogin.status).toBe(200);
+  });
+
+  it('sends a verification email for an unverified account', async () => {
+    await seedUser();
+    const agent = request.agent(app);
+    await login(agent);
+    const header = await csrf(agent);
+
+    const sent = await agent
+      .post('/api/v1/auth/verification')
+      .set('x-csrf-token', header);
+    expect(sent.status).toBe(200);
+    expect(sent.body.data.sent).toBe(true);
+    expect(sentMails).toHaveLength(1);
+    expect(sentMails[0].to).toBe(EMAIL);
+
+    const token = sentMails[0].text.match(/token=([a-f0-9]+)/)[1];
+    const verify = await agent
+      .post('/api/v1/auth/verify-email')
+      .set('x-csrf-token', header)
+      .send({ token });
+    expect(verify.status).toBe(200);
+
+    const again = await agent
+      .post('/api/v1/auth/verification')
+      .set('x-csrf-token', header);
+    expect(again.body.data.sent).toBe(false);
+    expect(again.body.data.emailVerified).toBe(true);
+  });
 });
 
 describe('administrator user management', () => {

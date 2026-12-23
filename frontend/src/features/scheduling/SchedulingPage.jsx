@@ -12,6 +12,7 @@ import {
   PageHeader,
   SectionHeader,
   StatusTag,
+  TableSkeleton,
   Tabs,
 } from '../../shared/ui.jsx';
 
@@ -1031,7 +1032,7 @@ export default function SchedulingPage() {
       />
 
       <Card>
-        {status === 'loading' ? <p className="loading-line">Loading schedules…</p> : null}
+        {status === 'loading' ? <TableSkeleton columns={5} /> : null}
 
         {status === 'error' ? (
           <Alert

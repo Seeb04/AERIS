@@ -27,6 +27,9 @@ const userSchema = new Schema(
     emailVerifiedAt: { type: Date, default: null },
     emailVerificationTokenHash: { type: String, default: null, select: false },
     emailVerificationExpiresAt: { type: Date, default: null },
+    pendingEmail: { type: String, default: null, lowercase: true, trim: true },
+    pendingEmailTokenHash: { type: String, default: null, select: false },
+    pendingEmailExpiresAt: { type: Date, default: null },
     passwordResetTokenHash: { type: String, default: null, select: false },
     passwordResetExpiresAt: { type: Date, default: null },
   },
@@ -43,6 +46,7 @@ userSchema.methods.toSafeJSON = function toSafeJSON() {
     status: this.status,
     lastLoginAt: this.lastLoginAt,
     emailVerified: Boolean(this.emailVerifiedAt),
+    pendingEmail: this.pendingEmail ?? null,
     createdAt: this.createdAt,
   };
 };

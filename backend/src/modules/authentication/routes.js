@@ -6,6 +6,7 @@ import { validate } from '../../shared/middleware/validate.js';
 
 import * as controller from './controller.js';
 import {
+  changeEmailSchema,
   changePasswordSchema,
   forgotPasswordSchema,
   loginSchema,
@@ -60,4 +61,17 @@ authRouter.patch(
   requireAuth,
   validate({ body: changePasswordSchema }),
   controller.changePassword,
+);
+authRouter.patch(
+  '/email',
+  requireAuth,
+  ipThrottle('email-change', 5),
+  validate({ body: changeEmailSchema }),
+  controller.changeEmail,
+);
+authRouter.post(
+  '/verification',
+  requireAuth,
+  ipThrottle('verification', 5),
+  controller.sendVerification,
 );

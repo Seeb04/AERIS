@@ -162,7 +162,10 @@ export function VerifyEmailPage() {
     let active = true;
     api.auth
       .verifyEmail({ token })
-      .then(() => active && setState({ status: 'verified', error: null }))
+      .then(
+        (result) =>
+          active && setState({ status: 'verified', pending: Boolean(result?.pending), error: null }),
+      )
       .catch(
         (failure) => active && setState({ status: 'failed', error: failure.message }),
       );
@@ -183,7 +186,9 @@ export function VerifyEmailPage() {
       }
       copy={
         state.status === 'verified'
-          ? 'Your email is confirmed. An administrator still needs to approve the account before you can sign in.'
+          ? state.pending
+            ? 'Your email is confirmed. An administrator still needs to approve the account before you can sign in.'
+            : 'Your email is confirmed. You can keep using your account as usual.'
           : state.status === 'failed'
             ? state.error
             : state.status === 'missing'
