@@ -15,7 +15,7 @@ export function buildSessionMiddleware(store) {
     store,
     cookie: {
       httpOnly: true,
-      sameSite: 'lax',
+      sameSite: env.NODE_ENV === 'production' ? 'none' : 'lax',
       secure: env.NODE_ENV === 'production',
       maxAge: SESSION_TTL_MS,
     },
