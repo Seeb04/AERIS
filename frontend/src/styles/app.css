@@ -114,7 +114,7 @@
   background: transparent;
   color: #8fa2b8;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 500;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -197,7 +197,7 @@
 
 .topbar-crumb {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.06em;
   color: var(--muted);
   text-transform: uppercase;
@@ -210,7 +210,7 @@
 }
 
 .topbar-date {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 
@@ -218,7 +218,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 
@@ -263,7 +263,7 @@
 .breadcrumb {
   margin-bottom: 6px;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 500;
   letter-spacing: 0.12em;
   color: var(--muted);
@@ -514,7 +514,7 @@
   gap: 7px;
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 500;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -546,7 +546,7 @@
   gap: var(--sp-3);
   margin-top: auto;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .is-warning {
@@ -626,19 +626,19 @@
 .strip-meta {
   overflow: hidden;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .strip-alert {
   color: var(--amber);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .strip-time {
   color: var(--ink-2);
-  font-size: 11px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -654,7 +654,7 @@
   background: var(--surface);
   color: var(--ink-2);
   font-family: var(--font-sans);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   line-height: 1.4;
   white-space: nowrap;
@@ -720,7 +720,7 @@
 .alert-action {
   flex-shrink: 0;
   color: var(--navy);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
 }
@@ -742,9 +742,9 @@
   border-bottom: 1px solid var(--line-strong);
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 9.5px;
-  font-weight: 500;
-  letter-spacing: 0.1em;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
   text-align: left;
   text-transform: uppercase;
   white-space: nowrap;
@@ -857,7 +857,7 @@
 
 .task-code {
   color: var(--navy);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
 }
 
@@ -874,7 +874,7 @@
 
 .task-note {
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .summary-strip {
@@ -893,7 +893,7 @@
 .summary-label {
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 12px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
@@ -956,7 +956,7 @@
   padding-top: var(--sp-3);
   border-top: 1px solid var(--line-soft);
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.6;
 }
 
@@ -986,7 +986,7 @@
   border-bottom: 1px solid var(--line);
   background: var(--hangar);
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -1000,7 +1000,7 @@
 
 .calendar-empty {
   color: var(--line-strong);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .capsule {
@@ -1040,7 +1040,7 @@
   background: transparent;
   color: var(--amber-strong, var(--amber));
   font: inherit;
-  font-size: 10px;
+  font-size: 12px;
   text-align: left;
   cursor: pointer;
   text-decoration: underline;
@@ -1055,7 +1055,7 @@
   background: transparent;
   color: var(--navy);
   font: inherit;
-  font-size: 9px;
+  font-size: 12px;
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1064,20 +1064,20 @@
 
 .capsule-code {
   color: var(--navy);
-  font-size: 9.5px;
+  font-size: 12px;
   font-weight: 500;
 }
 
 .capsule-title {
   overflow: hidden;
-  font-size: 11px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .capsule-time {
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 12px;
 }
 
 .month-grid {
@@ -1099,7 +1099,7 @@
 
 .month-day {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .month-dot {
@@ -1119,7 +1119,7 @@
   display: block;
   overflow: hidden;
   color: var(--navy);
-  font-size: 9px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1160,7 +1160,7 @@
 
 .day-hour {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .day-slot {
@@ -1174,7 +1174,7 @@
   border-left: 3px solid var(--green);
   background: var(--hangar-2);
   color: var(--ink-2);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .legend {
@@ -1207,7 +1207,7 @@
 
 .outstanding-hint {
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .counter-grid {
@@ -1368,7 +1368,7 @@
 
 .counter-label {
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .counter-paid { border-left: 3px solid var(--green); }
@@ -1430,7 +1430,7 @@
   bottom: 0;
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 12px;
   letter-spacing: 0.06em;
 }
 
@@ -1720,13 +1720,13 @@
 .check-list-meta {
   display: block;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .toolbar-note {
   align-self: center;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -1926,7 +1926,7 @@ textarea {
 
 .theme-toggle-label {
   font-family: var(--font-display);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.02em;
 }
@@ -2335,7 +2335,7 @@ textarea {
 }
 
 .data-table th {
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .data-table td {
@@ -2364,7 +2364,7 @@ textarea {
 
 .capsule-code,
 .capsule-time {
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .capsule-title {
@@ -2373,11 +2373,11 @@ textarea {
 
 .month-capsule,
 .month-capsule-button {
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .chart-label {
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .modal-head h3 {
