@@ -23,6 +23,9 @@ import { csrfProtection } from './shared/security/csrf.js';
 export function createApp({ sessionStore } = {}) {
   const app = express();
 
+  // Behind Render/Vercel the TLS terminates at the proxy, so Express must
+  // trust X-Forwarded-Proto before it will set secure session cookies.
+  app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use(helmet());
   app.use(
