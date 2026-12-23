@@ -459,3 +459,23 @@ test('manual scheduling uses drag, confirmation, and cancelling a dragged bookin
   await expect(moveDialog.getByText(/Move /)).toBeVisible();
   await moveDialog.getByRole('button', { name: 'Cancel' }).click();
 });
+
+
+test('a signup is created pending and cannot sign in before approval', async ({ page }) => {
+  const stamp = Date.now();
+  const email = `e2e-signup-${stamp}@aeris.test`;
+
+  await page.goto('/signup');
+  await page.getByLabel('Full name').fill(`E2E Signup ${stamp}`);
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel(/Password \(at least/).fill('Long-Password-1');
+  await page.getByLabel('Confirm password').fill('Long-Password-1');
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
+
+  await page.goto('/login');
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password').fill('Long-Password-1');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByText(/waiting for administrator approval/)).toBeVisible();
+});
