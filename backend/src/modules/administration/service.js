@@ -1,5 +1,7 @@
+import { env } from '../../config/env.js';
 import { AppError } from '../../shared/errors/app-error.js';
 import { escapeRegex } from '../../shared/utils/regex.js';
+import { accountApprovedEmail } from '../../shared/mail/templates.js';
 import { hashPassword } from '../../shared/security/password.js';
 
 import { recordAudit } from './audit.js';
@@ -61,6 +63,7 @@ export async function getUser(id) {
 
 export async function updateUser(id, input, actor, request) {
   const user = await findUser(id);
+  const wasPending = user.status === 'pending';
 
   if (actor?.id === user.id && input.role && input.role !== user.role) {
     throw new AppError('SELF_ROLE_CHANGE', 'You cannot change your own role', 400);
@@ -83,6 +86,14 @@ export async function updateUser(id, input, actor, request) {
   }
 
   await user.save();
+  if (wasPending && user.status === 'active') {
+    const message = accountApprovedEmail({
+      name: user.name,
+      role: user.role,
+      loginUrl: `${env.CLIENT_ORIGIN.replace(/\/+$/, '')}/login`,
+    });
+    await request?.app?.locals?.mailer?.sendMail({ to: user.email, ...message });
+  }
   await recordAudit({
     actor,
     action: 'user.update',

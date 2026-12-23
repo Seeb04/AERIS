@@ -464,6 +464,7 @@ export default function AdministrationPage() {
         >
           <option value="">All statuses</option>
           <option value="active">Active</option>
+          <option value="pending">Pending approval</option>
           <option value="disabled">Disabled</option>
         </select>
       </div>
@@ -531,8 +532,20 @@ export default function AdministrationPage() {
                   key: 'status',
                   label: 'Status',
                   render: (row) => (
-                    <StatusTag tone={row.status === 'active' ? 'approved' : 'draft'}>
-                      {row.status === 'active' ? 'Active' : 'Disabled'}
+                    <StatusTag
+                      tone={
+                        row.status === 'active'
+                          ? 'approved'
+                          : row.status === 'pending'
+                            ? 'conflict'
+                            : 'draft'
+                      }
+                    >
+                      {row.status === 'active'
+                        ? 'Active'
+                        : row.status === 'pending'
+                          ? 'Pending'
+                          : 'Disabled'}
                     </StatusTag>
                   ),
                 },
@@ -567,6 +580,16 @@ export default function AdministrationPage() {
                         >
                           Reset password
                         </button>
+                        {!isSelfRow && row.status === 'pending' ? (
+                          <button
+                            type="button"
+                            className="link-button"
+                            disabled={busyId === row.id}
+                            onClick={() => openEdit({ ...row, status: 'active' })}
+                          >
+                            Approve
+                          </button>
+                        ) : null}
                         {!isSelfRow && row.status === 'active' ? (
                           <button
                             type="button"
