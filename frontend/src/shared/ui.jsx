@@ -1,8 +1,7 @@
-export function PageHeader({ breadcrumb, title, context, actions }) {
+export function PageHeader({ title, context, actions }) {
   return (
     <header className="page-head">
       <div>
-        {breadcrumb ? <div className="breadcrumb">{breadcrumb}</div> : null}
         <h1>{title}</h1>
         {context ? <p className="page-context">{context}</p> : null}
       </div>

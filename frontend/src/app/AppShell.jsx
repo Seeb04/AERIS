@@ -70,6 +70,14 @@ export default function AppShell() {
 
   return (
     <div className={`shell ${sidebarOpen ? '' : 'is-sidebar-collapsed'}`.trim()}>
+      {sidebarOpen ? null : (
+        <button
+          type="button"
+          className="sidebar-hover"
+          onClick={toggleSidebar}
+          aria-label="Show menu"
+        />
+      )}
       <aside className="sidebar">
         <div className="brand">
           <span className="brand-mark" aria-hidden="true">
@@ -79,6 +87,15 @@ export default function AppShell() {
             <div className="brand-name">AERIS</div>
             <div className="brand-sub u-micro">MRO Management</div>
           </div>
+          <button
+            type="button"
+            className="sidebar-collapse"
+            onClick={toggleSidebar}
+            aria-label="Hide menu"
+            aria-expanded={sidebarOpen}
+          >
+            ‹
+          </button>
         </div>
 
         <nav className="nav">
@@ -104,18 +121,34 @@ export default function AppShell() {
                   </span>
                 </button>
                 {isOpen ? (
-                  <div className="nav-items">
-                    {group.items.map((item) => (
-                      <NavLink
-                        key={item.to}
-                        to={item.to}
-                        className={({ isActive }) => `nav-link ${isActive ? 'is-active' : ''}`}
-                      >
-                        {item.label}
-                      </NavLink>
-                    ))}
+                  <div className="nav-items is-open">
+                    <div className="nav-items-inner">
+                      {group.items.map((item) => (
+                        <NavLink
+                          key={item.to}
+                          to={item.to}
+                          className={({ isActive }) => `nav-link ${isActive ? 'is-active' : ''}`}
+                        >
+                          {item.label}
+                        </NavLink>
+                      ))}
+                    </div>
                   </div>
-                ) : null}
+                ) : (
+                  <div className="nav-items">
+                    <div className="nav-items-inner">
+                      {group.items.map((item) => (
+                        <NavLink
+                          key={item.to}
+                          to={item.to}
+                          className={({ isActive }) => `nav-link ${isActive ? 'is-active' : ''}`}
+                        >
+                          {item.label}
+                        </NavLink>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             );
           })}
@@ -158,15 +191,6 @@ export default function AppShell() {
       <div className="main">
         <header className="topbar">
           <div className="topbar-left">
-            <button
-              type="button"
-              className="sidebar-toggle"
-              onClick={toggleSidebar}
-              aria-label={sidebarOpen ? 'Hide menu' : 'Show menu'}
-              aria-expanded={sidebarOpen}
-            >
-              ☰
-            </button>
             <div className="topbar-crumb">{topbarCrumb(location.pathname)}</div>
           </div>
           <div className="topbar-right">
