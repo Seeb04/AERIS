@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 
 import { useAuth } from '../../shared/auth.jsx';
 import ThemeToggle from '../../shared/ThemeToggle.jsx';
@@ -90,6 +90,15 @@ export default function LoginPage() {
           <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
             {busy ? 'Signing in…' : 'Sign in'}
           </button>
+
+          <div className="auth-links">
+            <Link className="link-button" to="/forgot-password">
+              Forgot password?
+            </Link>
+            <Link className="link-button" to="/signup">
+              Create an account
+            </Link>
+          </div>
         </form>
       </div>
     </div>

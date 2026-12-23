@@ -69,6 +69,7 @@ const ALL_ROLES = ['manager', 'admin', 'technician', 'inventory_finance'];
 export const ROUTE_ROLES = {
   dashboard: ['manager', 'admin'],
   queue: ['manager', 'admin'],
+  account: ALL_ROLES,
   workOrders: ALL_ROLES,
   myTasks: ['technician'],
   scheduling: ['manager', 'admin'],

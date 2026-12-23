@@ -4,6 +4,13 @@ import AppShell from './AppShell.jsx';
 import RequireRole from './RequireRole.jsx';
 import { ROUTE_ROLES } from './navigation.js';
 import AdministrationPage from '../features/administration/AdministrationPage.jsx';
+import AccountPage from '../features/account/AccountPage.jsx';
+import {
+  ForgotPasswordPage,
+  ResetPasswordPage,
+  SignupPage,
+  VerifyEmailPage,
+} from '../features/auth/AuthPages.jsx';
 import ClientsPage from '../features/clients/ClientsPage.jsx';
 import DashboardPage from '../features/dashboard/DashboardPage.jsx';
 import FinancePage from '../features/finance/FinancePage.jsx';
@@ -24,9 +31,17 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/signup" element={<SignupPage />} />
+      <Route path="/verify-email" element={<VerifyEmailPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route element={<AppShell />}>
         <Route index element={guard(ROUTE_ROLES.dashboard, <DashboardPage />)} />
         <Route path="/queue" element={guard(ROUTE_ROLES.queue, <QueuePage />)} />
+        <Route
+          path="/account"
+          element={guard(ROUTE_ROLES.account, <AccountPage />)}
+        />
         <Route
           path="/work-orders"
           element={guard(ROUTE_ROLES.workOrders, <WorkOrdersPage />)}

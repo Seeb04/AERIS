@@ -123,7 +123,13 @@ export default function AppShell() {
         </nav>
 
         <div className="sidebar-foot">
-          <div className="user-name">{auth.user?.name ?? 'Not signed in'}</div>
+          {auth.user ? (
+            <Link to="/account" className="user-name">
+              {auth.user.name}
+            </Link>
+          ) : (
+            <div className="user-name">Not signed in</div>
+          )}
           <div className="user-role u-micro">
             {auth.user ? ROLE_LABELS[auth.user.role] : 'Guest preview'}
           </div>

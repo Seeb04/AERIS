@@ -3052,3 +3052,10 @@ textarea {
   gap: 8px;
   white-space: nowrap;
 }
+
+.auth-links {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  margin-top: var(--sp-4);
+}

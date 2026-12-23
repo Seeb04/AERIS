@@ -370,7 +370,7 @@ test('administrator self-edit and disable controls are blocked', async ({ page }
 
   await page.getByRole('link', { name: 'Administration' }).click();
   await expect(page.getByText('Current account')).toBeVisible();
-  await page.getByRole('link', { name: 'AERIS Administrator' }).click();
+  await page.getByRole('main').getByRole('link', { name: 'AERIS Administrator' }).click();
   await page.waitForURL(/\/administration\/users\/[a-f0-9]{24}$/);
 
   await expect(

@@ -77,6 +77,23 @@ export const api = {
   logout: () => request('/auth/logout', { method: 'POST' }),
   changePassword: (payload) =>
     request('/auth/password', { method: 'PATCH', body: JSON.stringify(payload) }),
+  auth: {
+    signup: (payload) =>
+      request('/auth/signup', { method: 'POST', body: JSON.stringify(payload) }),
+    verifyEmail: (payload) =>
+      request('/auth/verify-email', { method: 'POST', body: JSON.stringify(payload) }),
+    resendVerification: (payload) =>
+      request('/auth/resend-verification', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    forgotPassword: (payload) =>
+      request('/auth/forgot-password', { method: 'POST', body: JSON.stringify(payload) }),
+    resetPassword: (payload) =>
+      request('/auth/reset-password', { method: 'POST', body: JSON.stringify(payload) }),
+    changePassword: (payload) =>
+      request('/auth/password', { method: 'PATCH', body: JSON.stringify(payload) }),
+  },
   clients: {
     list: (params) => request(`/clients${query(params)}`),
     create: (payload) => request('/clients', { method: 'POST', body: JSON.stringify(payload) }),
