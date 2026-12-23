@@ -15,12 +15,21 @@ export async function startTestApp() {
     dbName: 'aeris_test',
     collectionName: 'sessions',
   });
-  const app = createApp({ sessionStore: store });
+  const sentMails = [];
+  const mailer = {
+    enabled: true,
+    async sendMail(message) {
+      sentMails.push(message);
+      return { messageId: `test-${sentMails.length}` };
+    },
+  };
+  const app = createApp({ sessionStore: store, mailer });
 
   return {
     app,
     store,
     mongod,
+    sentMails,
     async stop() {
       await store.close();
       await mongoose.disconnect();

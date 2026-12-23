@@ -9,14 +9,14 @@ function keyFor(request) {
   return `${request.ip}:${email}`;
 }
 
-function windowEnd(now) {
-  return new Date(now.getTime() + WINDOW_MS);
+function windowEnd(now, windowMs = WINDOW_MS) {
+  return new Date(now.getTime() + windowMs);
 }
 
-async function countAttempt(key, now) {
+async function countAttempt(key, now, windowMs = WINDOW_MS) {
   const update = {
     $inc: { count: 1 },
-    $setOnInsert: { resetAt: windowEnd(now) },
+    $setOnInsert: { resetAt: windowEnd(now, windowMs) },
   };
   try {
     await LoginAttempt.findOneAndUpdate({ key }, update, { upsert: true });
@@ -27,6 +27,39 @@ async function countAttempt(key, now) {
     }
     await LoginAttempt.findOneAndUpdate({ key }, { $inc: { count: 1 } });
   }
+}
+
+async function consumeAttempt(key, max, windowMs = WINDOW_MS) {
+  const now = new Date();
+  const entry = await LoginAttempt.findOne({ key });
+  if (entry && entry.resetAt <= now) {
+    await LoginAttempt.deleteOne({ _id: entry._id });
+  } else if (entry && entry.count >= max) {
+    return { blocked: true, retryAfter: Math.ceil((entry.resetAt - now) / 1000) };
+  }
+  await countAttempt(key, now, windowMs);
+  return { blocked: false };
+}
+
+export function ipThrottle(scope, max = 5, windowMs = WINDOW_MS) {
+  return async (request, response, next) => {
+    try {
+      const result = await consumeAttempt(`${scope}:${request.ip}`, max, windowMs);
+      if (result.blocked) {
+        response.set('Retry-After', String(result.retryAfter));
+        return next(
+          new AppError(
+            'TOO_MANY_ATTEMPTS',
+            'Too many attempts; wait a few minutes and try again',
+            429,
+          ),
+        );
+      }
+      return next();
+    } catch (error) {
+      return next(error);
+    }
+  };
 }
 
 export async function loginThrottle(request, response, next) {

@@ -1,20 +1,57 @@
+import mongoose from 'mongoose';
+
+import { env } from '../../config/env.js';
 import { AppError } from '../../shared/errors/app-error.js';
+import { passwordResetEmail, verificationEmail } from '../../shared/mail/templates.js';
+import { hashToken, issueToken, matchesToken } from '../../shared/mail/tokens.js';
 import { hashPassword, verifyPassword } from '../../shared/security/password.js';
 import { recordAudit } from '../administration/audit.js';
 import { User } from '../administration/model.js';
+
+const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
+const RESET_TTL_MS = 60 * 60 * 1000;
 
 function invalidCredentials() {
   return new AppError('INVALID_CREDENTIALS', 'Invalid email or password', 401);
 }
 
+function appUrl(path) {
+  return `${env.CLIENT_ORIGIN.replace(/\/+$/, '')}${path}`;
+}
+
+async function sendVerification(user, token, request) {
+  const message = verificationEmail({
+    name: user.name,
+    link: appUrl(`/verify-email?token=${token}`),
+  });
+  return request.app.locals.mailer.sendMail({ to: user.email, ...message });
+}
+
 export async function authenticate({ email, password }, request) {
-  const user = await User.findOne({ email });
-  if (!user || user.status !== 'active') {
+  const user = await User.findOne({ email }).select('+emailVerificationTokenHash');
+  if (!user) {
     throw invalidCredentials();
   }
   const matches = await verifyPassword(user.passwordHash, password);
   if (!matches) {
     throw invalidCredentials();
+  }
+  if (user.status === 'pending') {
+    throw new AppError(
+      'ACCOUNT_PENDING',
+      'Your account is waiting for administrator approval',
+      403,
+    );
+  }
+  if (user.status !== 'active') {
+    throw invalidCredentials();
+  }
+  if (user.emailVerificationTokenHash && !user.emailVerifiedAt) {
+    throw new AppError(
+      'EMAIL_NOT_VERIFIED',
+      'Verify your email address before signing in',
+      403,
+    );
   }
 
   user.lastLoginAt = new Date();
@@ -28,6 +65,143 @@ export async function authenticate({ email, password }, request) {
     request,
   });
   return user;
+}
+
+export async function signup({ name, email, password }, request) {
+  const existing = await User.findOne({ email });
+  if (existing) {
+    throw new AppError('EMAIL_IN_USE', 'An account with that email already exists', 409);
+  }
+
+  const { token, hash, expiresAt } = issueToken({ ttlMs: VERIFICATION_TTL_MS });
+  let user;
+  try {
+    user = await User.create({
+      name,
+      email,
+      passwordHash: await hashPassword(password),
+      role: 'technician',
+      status: 'pending',
+      emailVerificationTokenHash: hash,
+      emailVerificationExpiresAt: expiresAt,
+    });
+  } catch (error) {
+    if (error?.code === 11000) {
+      throw new AppError('EMAIL_IN_USE', 'An account with that email already exists', 409);
+    }
+    throw error;
+  }
+
+  await recordAudit({
+    actor: null,
+    action: 'auth.signup',
+    entityType: 'user',
+    entityId: user.id,
+    metadata: { email: user.email },
+    request,
+  });
+  // A failed email is logged by the mailer and must not undo the account.
+  await sendVerification(user, token, request);
+  return { email: user.email };
+}
+
+export async function verifyEmail({ token }, request) {
+  const user = await User.findOne({
+    emailVerificationTokenHash: hashToken(token),
+    emailVerificationExpiresAt: { $gt: new Date() },
+  }).select('+emailVerificationTokenHash');
+  if (!user || !matchesToken(user.emailVerificationTokenHash, token)) {
+    throw new AppError('INVALID_TOKEN', 'This link is invalid or has expired', 400);
+  }
+
+  user.emailVerifiedAt = new Date();
+  user.emailVerificationTokenHash = null;
+  user.emailVerificationExpiresAt = null;
+  await user.save();
+  await recordAudit({
+    actor: null,
+    action: 'auth.email_verified',
+    entityType: 'user',
+    entityId: user.id,
+    metadata: null,
+    request,
+  });
+  return { email: user.email };
+}
+
+export async function resendVerification({ email }, request) {
+  const user = await User.findOne({
+    email,
+    status: 'pending',
+    emailVerifiedAt: null,
+  }).select('+emailVerificationTokenHash');
+  if (user) {
+    const { token, hash, expiresAt } = issueToken({ ttlMs: VERIFICATION_TTL_MS });
+    user.emailVerificationTokenHash = hash;
+    user.emailVerificationExpiresAt = expiresAt;
+    await user.save();
+    await sendVerification(user, token, request);
+  }
+  return { ok: true };
+}
+
+export async function forgotPassword({ email }, request) {
+  const user = await User.findOne({ email, status: 'active' });
+  if (user) {
+    const { token, hash, expiresAt } = issueToken({ ttlMs: RESET_TTL_MS });
+    user.passwordResetTokenHash = hash;
+    user.passwordResetExpiresAt = expiresAt;
+    await user.save();
+    const message = passwordResetEmail({
+      name: user.name,
+      link: appUrl(`/reset-password?token=${token}`),
+    });
+    await request.app.locals.mailer.sendMail({ to: user.email, ...message });
+    await recordAudit({
+      actor: null,
+      action: 'auth.password_reset_requested',
+      entityType: 'user',
+      entityId: user.id,
+      metadata: null,
+      request,
+    });
+  }
+  // Always the same answer, whether or not the email exists.
+  return { ok: true };
+}
+
+async function deleteUserSessions(userId) {
+  // shortcut: connect-mongo stores each session as a JSON string, so the user
+  // is matched inside it; switch to a session index if that format changes.
+  await mongoose.connection.db
+    .collection('sessions')
+    .deleteMany({ session: { $regex: `"userId":"${userId}"` } });
+}
+
+export async function resetPassword({ token, newPassword }, request) {
+  const user = await User.findOne({
+    passwordResetTokenHash: hashToken(token),
+    passwordResetExpiresAt: { $gt: new Date() },
+  }).select('+passwordResetTokenHash');
+  if (!user || !matchesToken(user.passwordResetTokenHash, token)) {
+    throw new AppError('INVALID_TOKEN', 'This link is invalid or has expired', 400);
+  }
+
+  user.passwordHash = await hashPassword(newPassword);
+  user.passwordChangedAt = new Date();
+  user.passwordResetTokenHash = null;
+  user.passwordResetExpiresAt = null;
+  await user.save();
+  await deleteUserSessions(user.id);
+  await recordAudit({
+    actor: null,
+    action: 'auth.password_reset',
+    entityType: 'user',
+    entityId: user.id,
+    metadata: null,
+    request,
+  });
+  return { email: user.email };
 }
 
 export async function changePassword(user, { currentPassword, newPassword }, request) {

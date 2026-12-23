@@ -58,3 +58,28 @@ export async function changePassword(request, response) {
   const user = await service.changePassword(request.user, request.body, request);
   response.json({ data: user.toSafeJSON() });
 }
+
+export async function signup(request, response) {
+  const data = await service.signup(request.body, request);
+  response.status(201).json({ data });
+}
+
+export async function verifyEmail(request, response) {
+  const data = await service.verifyEmail(request.body, request);
+  response.json({ data });
+}
+
+export async function resendVerification(request, response) {
+  const data = await service.resendVerification(request.body, request);
+  response.json({ data });
+}
+
+export async function forgotPassword(request, response) {
+  const data = await service.forgotPassword(request.body, request);
+  response.json({ data });
+}
+
+export async function resetPassword(request, response) {
+  const data = await service.resetPassword(request.body, request);
+  response.json({ data });
+}

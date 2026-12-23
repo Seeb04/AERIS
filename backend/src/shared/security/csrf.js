@@ -15,7 +15,13 @@ function sameValue(a, b) {
 }
 
 export function issueCsrfToken(request, response) {
-  const token = crypto.randomBytes(24).toString('hex');
+  // One token per session: rotating it on every GET breaks concurrent requests
+  // that fetched their token before the last rotation.
+  const token =
+    request.session?.csrfToken ?? crypto.randomBytes(24).toString('hex');
+  if (request.session && !request.session.csrfToken) {
+    request.session.csrfToken = token;
+  }
   response.cookie(CSRF_COOKIE, token, {
     httpOnly: false,
     sameSite: env.NODE_ENV === 'production' ? 'none' : 'lax',

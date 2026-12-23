@@ -16,6 +16,7 @@ const EMAIL = 'danish@aeris.test';
 let mongod;
 let app;
 let store;
+const sentMails = [];
 
 beforeAll(async () => {
   mongod = await MongoMemoryServer.create();
@@ -26,7 +27,14 @@ beforeAll(async () => {
     dbName: 'aeris_test',
     collectionName: 'sessions',
   });
-  app = createApp({ sessionStore: store });
+  const mailer = {
+    enabled: true,
+    async sendMail(message) {
+      sentMails.push(message);
+      return { messageId: `test-${sentMails.length}` };
+    },
+  };
+  app = createApp({ sessionStore: store, mailer });
 }, 300000);
 
 afterAll(async () => {
@@ -45,6 +53,7 @@ beforeEach(async () => {
   await User.deleteMany({});
   await AuditLog.deleteMany({});
   await resetLoginThrottle();
+  sentMails.splice(0);
 });
 
 async function seedUser(overrides = {}) {
@@ -171,6 +180,133 @@ describe('authentication', () => {
     }
     const stillAllowed = await login(agent);
     expect(stillAllowed.status).toBe(200);
+  });
+
+  it('signs up a pending account, verifies the email and explains pending at login', async () => {
+    const agent = request.agent(app);
+    const header = await csrf(agent);
+
+    const signup = await agent
+      .post('/api/v1/auth/signup')
+      .set('x-csrf-token', header)
+      .send({ name: 'New Tech', email: 'new@aeris.test', password: 'Long-Password-1' });
+    expect(signup.status).toBe(201);
+
+    const user = await User.findOne({ email: 'new@aeris.test' }).select('+emailVerificationTokenHash');
+    expect(user.status).toBe('pending');
+    expect(user.role).toBe('technician');
+    expect(user.emailVerifiedAt).toBeNull();
+    expect(user.emailVerificationTokenHash).toBeTruthy();
+    expect(sentMails).toHaveLength(1);
+    expect(sentMails[0].to).toBe('new@aeris.test');
+    const token = sentMails[0].text.match(/token=([a-f0-9]+)/)[1];
+
+    const verify = await agent
+      .post('/api/v1/auth/verify-email')
+      .set('x-csrf-token', header)
+      .send({ token });
+    expect(verify.status).toBe(200);
+    const stored = await User.findOne({ email: 'new@aeris.test' });
+    expect(stored.emailVerifiedAt).toBeInstanceOf(Date);
+
+    const reuse = await agent
+      .post('/api/v1/auth/verify-email')
+      .set('x-csrf-token', header)
+      .send({ token });
+    expect(reuse.status).toBe(400);
+
+    const blocked = await login(agent, 'new@aeris.test', 'Long-Password-1');
+    expect(blocked.status).toBe(403);
+    expect(blocked.body.error.code).toBe('ACCOUNT_PENDING');
+
+    const wrongPassword = await login(agent, 'new@aeris.test', 'wrong-password');
+    expect(wrongPassword.status).toBe(401);
+  });
+
+  it('rejects a duplicate signup', async () => {
+    const agent = request.agent(app);
+    const header = await csrf(agent);
+    const first = await agent
+      .post('/api/v1/auth/signup')
+      .set('x-csrf-token', header)
+      .send({ name: 'A One', email: 'dup@aeris.test', password: 'Long-Password-1' });
+
+    const duplicate = await agent
+      .post('/api/v1/auth/signup')
+      .set('x-csrf-token', header)
+      .send({ name: 'A Two', email: 'dup@aeris.test', password: 'Long-Password-1' });
+
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.body.error.code).toBe('EMAIL_IN_USE');
+  });
+
+  it('throttles repeated signup attempts from one address', async () => {
+    const agent = request.agent(app);
+    const header = await csrf(agent);
+    for (let index = 0; index < 5; index += 1) {
+      const response = await agent
+        .post('/api/v1/auth/signup')
+        .set('x-csrf-token', header)
+        .send({
+          name: `Signup ${index}`,
+          email: `signup${index}@aeris.test`,
+          password: 'Long-Password-1',
+        });
+      expect(response.status).toBe(201);
+    }
+
+    const blocked = await agent
+      .post('/api/v1/auth/signup')
+      .set('x-csrf-token', header)
+      .send({ name: 'Signup 6', email: 'signup6@aeris.test', password: 'Long-Password-1' });
+    expect(blocked.status).toBe(429);
+  });
+
+  it('resets a password with a mailed token and revokes the old session', async () => {
+    const user = await seedUser();
+    const agent = request.agent(app);
+    const header = await csrf(agent);
+    await login(agent);
+    expect((await agent.get('/api/v1/auth/me')).status).toBe(200);
+
+    const forgot = await agent
+      .post('/api/v1/auth/forgot-password')
+      .set('x-csrf-token', header)
+      .send({ email: user.email });
+    expect(forgot.status).toBe(200);
+    expect(sentMails).toHaveLength(1);
+    const token = sentMails[0].text.match(/token=([a-f0-9]+)/)[1];
+
+    const reset = await agent
+      .post('/api/v1/auth/reset-password')
+      .set('x-csrf-token', header)
+      .send({ token, newPassword: 'Brand-New-Pass-9' });
+    expect(reset.status).toBe(200);
+    expect((await agent.get('/api/v1/auth/me')).status).toBe(401);
+
+    const second = await agent
+      .post('/api/v1/auth/reset-password')
+      .set('x-csrf-token', header)
+      .send({ token, newPassword: 'Another-Pass-99' });
+    expect(second.status).toBe(400);
+
+    const oldLogin = await login(agent);
+    expect(oldLogin.status).toBe(401);
+    const newLogin = await login(agent, EMAIL, 'Brand-New-Pass-9');
+    expect(newLogin.status).toBe(200);
+  });
+
+  it('answers forgot-password the same for unknown emails', async () => {
+    const agent = request.agent(app);
+    const header = await csrf(agent);
+
+    const response = await agent
+      .post('/api/v1/auth/forgot-password')
+      .set('x-csrf-token', header)
+      .send({ email: 'nobody@aeris.test' });
+
+    expect(response.status).toBe(200);
+    expect(sentMails).toHaveLength(0);
   });
 
   it('requires authentication before returning the current user', async () => {
@@ -357,3 +493,4 @@ describe('staff directory filters', () => {
     expect(response.body.data.map((user) => user.name)).toEqual(['A.B Tech']);
   });
 });
+

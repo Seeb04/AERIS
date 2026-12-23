@@ -19,13 +19,15 @@ import { errorHandler } from './shared/middleware/error-handler.js';
 import { notFound } from './shared/middleware/not-found.js';
 import { requestLogger } from './shared/middleware/request-logger.js';
 import { csrfProtection } from './shared/security/csrf.js';
+import { mailer as defaultMailer } from './shared/mail/mailer.js';
 
-export function createApp({ sessionStore } = {}) {
+export function createApp({ sessionStore, mailer = defaultMailer } = {}) {
   const app = express();
 
   // Behind Render/Vercel the TLS terminates at the proxy, so Express must
   // trust X-Forwarded-Proto before it will set secure session cookies.
   app.set('trust proxy', 1);
+  app.locals.mailer = mailer;
   app.disable('x-powered-by');
   app.use(helmet());
   app.use(
