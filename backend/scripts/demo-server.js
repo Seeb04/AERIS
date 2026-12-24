@@ -269,7 +269,15 @@ const sessionStore = MongoStore.create({
   collectionName: 'sessions',
 });
 
-const app = createApp({ sessionStore });
+const demoMailer = {
+  enabled: false,
+  async sendMail(message) {
+    console.log(`[demo-mail] "${message.subject}" to ${message.to}`);
+    return { skipped: true };
+  },
+};
+
+const app = createApp({ sessionStore, mailer: demoMailer });
 const server = app.listen(PORT, () => {
   console.log(`[aeris] in-memory demo API on http://localhost:${PORT}/api/v1`);
   console.log(`[aeris] admin login: ${EMAIL} / ${PASSWORD}`);
