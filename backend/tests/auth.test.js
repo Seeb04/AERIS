@@ -8,6 +8,7 @@ import { createApp } from '../src/app.js';
 import { AuditLog, User } from '../src/modules/administration/model.js';
 import { LoginAttempt } from '../src/modules/authentication/attempt-model.js';
 import { resetLoginThrottle } from '../src/shared/middleware/login-throttle.js';
+import { issueToken } from '../src/shared/mail/tokens.js';
 import { hashPassword } from '../src/shared/security/password.js';
 
 const PASSWORD = 'Correct-Horse-9';
@@ -260,13 +261,35 @@ describe('authentication', () => {
     }
   });
 
-  it('still blocks legacy pending accounts until an administrator approves them', async () => {
-    await seedUser({ email: 'legacy@aeris.test', role: 'technician', status: 'pending' });
+  it('verifies a legacy pending signup and activates it without an administrator', async () => {
+    const { token, hash, expiresAt } = issueToken({ ttlMs: 60_000 });
+    await seedUser({
+      email: 'legacy@aeris.test',
+      role: 'technician',
+      status: 'pending',
+      emailVerificationTokenHash: hash,
+      emailVerificationExpiresAt: expiresAt,
+    });
     const agent = request.agent(app);
 
     const blocked = await login(agent, 'legacy@aeris.test', PASSWORD);
     expect(blocked.status).toBe(403);
-    expect(blocked.body.error.code).toBe('ACCOUNT_PENDING');
+    expect(blocked.body.error.code).toBe('EMAIL_NOT_VERIFIED');
+
+    const header = await csrf(agent);
+    const verify = await agent
+      .post('/api/v1/auth/verify-email')
+      .set('x-csrf-token', header)
+      .send({ token });
+    expect(verify.status).toBe(200);
+    expect(verify.body.data.pending).toBe(false);
+
+    const stored = await User.findOne({ email: 'legacy@aeris.test' });
+    expect(stored.status).toBe('active');
+    expect(stored.emailVerifiedAt).toBeInstanceOf(Date);
+
+    const signedIn = await login(agent, 'legacy@aeris.test', PASSWORD);
+    expect(signedIn.status).toBe(200);
   });
 
   it('rejects a duplicate signup', async () => {

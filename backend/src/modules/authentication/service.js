@@ -36,22 +36,15 @@ export async function authenticate({ email, password }, request) {
   if (!matches) {
     throw invalidCredentials();
   }
-  if (user.status === 'pending') {
-    throw new AppError(
-      'ACCOUNT_PENDING',
-      'Your account is waiting for administrator approval',
-      403,
-    );
-  }
-  if (user.status !== 'active') {
-    throw invalidCredentials();
-  }
   if (!user.emailVerifiedAt && user.emailVerificationTokenHash) {
     throw new AppError(
       'EMAIL_NOT_VERIFIED',
       'Verify your email address before signing in',
       403,
     );
+  }
+  if (user.status !== 'active') {
+    throw invalidCredentials();
   }
 
   user.lastLoginAt = new Date();
@@ -138,6 +131,9 @@ export async function verifyEmail({ token }, request) {
     throw new AppError('INVALID_TOKEN', 'This link is invalid or has expired', 400);
   }
 
+  if (user.status === 'pending') {
+    user.status = 'active';
+  }
   user.emailVerifiedAt = new Date();
   user.emailVerificationTokenHash = null;
   user.emailVerificationExpiresAt = null;
@@ -150,7 +146,7 @@ export async function verifyEmail({ token }, request) {
     metadata: null,
     request,
   });
-  return { email: user.email, pending: user.status === 'pending' };
+  return { email: user.email, pending: false };
 }
 
 async function verifyPendingEmail(token, request) {
