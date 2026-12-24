@@ -7,6 +7,7 @@ import {
   listAuditLogs,
   listUsers,
   resetPassword,
+  resolveRoleRequest,
   updateUser,
 } from './service.js';
 
@@ -27,6 +28,26 @@ export async function create(request, response) {
 
 export async function update(request, response) {
   const user = await updateUser(request.validatedParams.id, request.body, request.user, request);
+  response.json({ data: user.toSafeJSON() });
+}
+
+export async function approveRoleRequest(request, response) {
+  const user = await resolveRoleRequest(
+    request.validatedParams.id,
+    true,
+    request.user,
+    request,
+  );
+  response.json({ data: user.toSafeJSON() });
+}
+
+export async function rejectRoleRequest(request, response) {
+  const user = await resolveRoleRequest(
+    request.validatedParams.id,
+    false,
+    request.user,
+    request,
+  );
   response.json({ data: user.toSafeJSON() });
 }
 

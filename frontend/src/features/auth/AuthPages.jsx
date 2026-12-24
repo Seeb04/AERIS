@@ -76,15 +76,18 @@ export function SignupPage() {
       title={sent ? 'Check your email' : 'Create an account'}
       copy={
         sent
-          ? `Open the verification link sent to ${form.email}, then wait for an administrator to approve the account.`
-          : 'New accounts stay pending until an administrator approves them and assigns a role.'
+          ? `We sent a verification link to ${form.email}. Open it to confirm your email, then sign in.`
+          : 'Sign up with your name and email. We will send you a link to verify your email before you sign in.'
       }
     >
       {sent ? (
         <Links>
           <Link className="btn btn-primary btn-block" to="/login">
-            Back to sign in
+            Go to sign in
           </Link>
+          <p className="card-footnote">
+            Use the link in the email first. If it does not arrive, sign-in will offer to resend it.
+          </p>
         </Links>
       ) : (
         <form onSubmit={submit}>
@@ -188,7 +191,7 @@ export function VerifyEmailPage() {
         state.status === 'verified'
           ? state.pending
             ? 'Your email is confirmed. An administrator still needs to approve the account before you can sign in.'
-            : 'Your email is confirmed. You can keep using your account as usual.'
+            : 'Your email is confirmed. You can sign in now.'
           : state.status === 'failed'
             ? state.error
             : state.status === 'missing'

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 import { api } from '../../shared/api.js';
-import { ROLE_LABELS, useViewer } from '../../shared/auth.jsx';
+import { ROLE_LABELS, useAuth, useViewer } from '../../shared/auth.jsx';
 import { Card, Modal, PageHeader, SectionHeader } from '../../shared/ui.jsx';
 
 const EMPTY_EMAIL = { newEmail: '', currentPassword: '' };
@@ -9,8 +9,14 @@ const EMPTY_PASSWORD = { currentPassword: '', newPassword: '', confirm: '' };
 
 export default function AccountPage() {
   const viewer = useViewer();
+  const { refresh } = useAuth();
   const [emailOpen, setEmailOpen] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const [roleOpen, setRoleOpen] = useState(false);
+  const [roleChoice, setRoleChoice] = useState('');
+  const [roleBusy, setRoleBusy] = useState(false);
+  const [roleNotice, setRoleNotice] = useState(null);
+  const [roleError, setRoleError] = useState(null);
 
   const [emailForm, setEmailForm] = useState(EMPTY_EMAIL);
   const [emailNotice, setEmailNotice] = useState(null);
@@ -100,7 +106,40 @@ export default function AccountPage() {
     }
   };
 
+  const closeRole = () => {
+    setRoleOpen(false);
+    setRoleError(null);
+  };
+
+  const openRole = () => {
+    const next = Object.keys(ROLE_LABELS).find((role) => role !== viewer?.role) ?? '';
+    setRoleChoice(next);
+    setRoleError(null);
+    setRoleNotice(null);
+    setRoleOpen(true);
+  };
+
+  const submitRole = async (event) => {
+    event.preventDefault();
+    setRoleBusy(true);
+    setRoleError(null);
+    setRoleNotice(null);
+    try {
+      await api.auth.requestRoleChange({ role: roleChoice });
+      await refresh();
+      setRoleOpen(false);
+      setRoleNotice(
+        `Role change to ${ROLE_LABELS[roleChoice]} requested. An administrator will review it.`,
+      );
+    } catch (failure) {
+      setRoleError(failure.message);
+    } finally {
+      setRoleBusy(false);
+    }
+  };
+
   const passwordType = show ? 'text' : 'password';
+  const otherRoles = Object.entries(ROLE_LABELS).filter(([value]) => value !== viewer?.role);
 
   return (
     <div className="page">
@@ -145,8 +184,26 @@ export default function AccountPage() {
           </div>
           <div>
             <dt>Role</dt>
-            <dd>{ROLE_LABELS[viewer?.role] ?? viewer?.role ?? '—'}</dd>
+            <dd>
+              <span>{ROLE_LABELS[viewer?.role] ?? viewer?.role ?? '—'}</span>
+              <button
+                type="button"
+                className="btn btn-secondary btn-small"
+                onClick={openRole}
+              >
+                Request role change
+              </button>
+            </dd>
           </div>
+          {viewer?.requestedRole ? (
+            <div>
+              <dt>Requested role</dt>
+              <dd>
+                {ROLE_LABELS[viewer.requestedRole] ?? viewer.requestedRole} · waiting for an
+                administrator
+              </dd>
+            </div>
+          ) : null}
           <div>
             <dt>Email verified</dt>
             <dd>
@@ -172,6 +229,7 @@ export default function AccountPage() {
         </dl>
         {verifyNotice ? <p className="card-footnote">{verifyNotice}</p> : null}
         {verifyError ? <p className="form-error">{verifyError}</p> : null}
+        {roleNotice ? <p className="card-footnote">{roleNotice}</p> : null}
       </Card>
 
       <Modal
@@ -213,6 +271,41 @@ export default function AccountPage() {
             </button>
             <button type="submit" className="btn btn-primary" disabled={emailBusy}>
               {emailBusy ? 'Sending…' : 'Send confirmation link'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={roleOpen}
+        title="Request role change"
+        micro="An administrator reviews the request before your role changes"
+        onClose={closeRole}
+      >
+        <form className="form-grid" onSubmit={submitRole}>
+          <label className="field-label" htmlFor="account-role">
+            Requested role
+          </label>
+          <select
+            id="account-role"
+            className="field"
+            value={roleChoice}
+            onChange={(event) => setRoleChoice(event.target.value)}
+            required
+          >
+            {otherRoles.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+          {roleError ? <p className="form-error">{roleError}</p> : null}
+          <div className="form-actions">
+            <button type="button" className="btn btn-secondary" onClick={closeRole}>
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={roleBusy || !roleChoice}>
+              {roleBusy ? 'Sending…' : 'Send request'}
             </button>
           </div>
         </form>

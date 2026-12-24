@@ -151,7 +151,7 @@ function AddStaffModal({ open, onClose, onDone, technicians }) {
   );
 }
 
-function StaffDetailView({ user, technicians, onBack, onEdit, onReset, onDisable, busy, isSelf }) {
+function StaffDetailView({ user, technicians, onBack, onEdit, onReset, onDisable, onApproveRole, onRejectRole, busy, isSelf }) {
   const linked = technicians.find(
     (technician) => String(technician.id) === String(user.technicianId),
   );
@@ -171,6 +171,26 @@ function StaffDetailView({ user, technicians, onBack, onEdit, onReset, onDisable
                 Edit account
               </button>
             )}
+            {!isSelf && user.requestedRole ? (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={busy}
+                  onClick={onApproveRole}
+                >
+                  Approve role
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={busy}
+                  onClick={onRejectRole}
+                >
+                  Reject role request
+                </button>
+              </>
+            ) : null}
             <button type="button" className="btn btn-secondary" onClick={onReset}>
               Reset password
             </button>
@@ -214,6 +234,12 @@ function StaffDetailView({ user, technicians, onBack, onEdit, onReset, onDisable
             <dt>Application role</dt>
             <dd>{ROLE_LABELS[user.role] ?? user.role}</dd>
           </div>
+          {user.requestedRole ? (
+            <div>
+              <dt>Requested role</dt>
+              <dd>{ROLE_LABELS[user.requestedRole] ?? user.requestedRole} · waiting for approval</dd>
+            </div>
+          ) : null}
           <div>
             <dt>Status</dt>
             <dd>
@@ -353,6 +379,23 @@ export default function AdministrationPage() {
     }
   };
 
+  const resolveRoleRequest = async (user, approve) => {
+    setBusyId(user.id);
+    setActionError(null);
+    try {
+      if (approve) {
+        await api.users.approveRoleRequest(user.id);
+      } else {
+        await api.users.rejectRoleRequest(user.id);
+      }
+      await reload();
+    } catch (failure) {
+      setActionError(failure.message);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const openEdit = (user) => {
     setEditing(user);
     setEditForm({
@@ -417,6 +460,8 @@ export default function AdministrationPage() {
               setResetError(null);
             }}
             onDisable={() => disable(selectedUser)}
+            onApproveRole={() => resolveRoleRequest(selectedUser, true)}
+            onRejectRole={() => resolveRoleRequest(selectedUser, false)}
           />
         ) : status === 'loading' || staffDirectory.status === 'loading' ? (
           <BlockSkeleton lines={5} />
@@ -529,7 +574,21 @@ export default function AdministrationPage() {
                   ),
                 },
                 { key: 'email', label: 'Email' },
-                { key: 'role', label: 'Application role', render: (row) => ROLE_LABELS[row.role] ?? row.role },
+                {
+                  key: 'role',
+                  label: 'Application role',
+                  render: (row) => (
+                    <span>
+                      {ROLE_LABELS[row.role] ?? row.role}
+                      {row.requestedRole ? (
+                        <span className="u-micro">
+                          {' '}
+                          · requested {ROLE_LABELS[row.requestedRole] ?? row.requestedRole}
+                        </span>
+                      ) : null}
+                    </span>
+                  ),
+                },
                 {
                   key: 'status',
                   label: 'Status',
@@ -560,6 +619,26 @@ export default function AdministrationPage() {
                       viewer && String(viewer.id) === String(row.id);
                     return (
                       <span className="row-actions">
+                        {!isSelfRow && row.requestedRole ? (
+                          <>
+                            <button
+                              type="button"
+                              className="link-button"
+                              disabled={busyId === row.id}
+                              onClick={() => resolveRoleRequest(row, true)}
+                            >
+                              Approve role
+                            </button>
+                            <button
+                              type="button"
+                              className="link-button"
+                              disabled={busyId === row.id}
+                              onClick={() => resolveRoleRequest(row, false)}
+                            >
+                              Reject role
+                            </button>
+                          </>
+                        ) : null}
                         {isSelfRow ? (
                           <span className="u-micro">Current account</span>
                         ) : (

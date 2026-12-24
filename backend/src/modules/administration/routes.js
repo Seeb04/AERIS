@@ -34,6 +34,16 @@ usersRouter.post(
   controller.disable,
 );
 usersRouter.post(
+  '/:id/role-request/approve',
+  validate({ params: idParamsSchema }),
+  controller.approveRoleRequest,
+);
+usersRouter.post(
+  '/:id/role-request/reject',
+  validate({ params: idParamsSchema }),
+  controller.rejectRoleRequest,
+);
+usersRouter.post(
   '/:id/reset-password',
   validate({ params: idParamsSchema, body: resetPasswordSchema }),
   controller.reset,

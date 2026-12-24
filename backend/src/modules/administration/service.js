@@ -1,7 +1,7 @@
 import { env } from '../../config/env.js';
 import { AppError } from '../../shared/errors/app-error.js';
 import { escapeRegex } from '../../shared/utils/regex.js';
-import { accountApprovedEmail } from '../../shared/mail/templates.js';
+import { accountApprovedEmail, roleRequestEmail } from '../../shared/mail/templates.js';
 import { hashPassword } from '../../shared/security/password.js';
 
 import { recordAudit } from './audit.js';
@@ -73,7 +73,11 @@ export async function updateUser(id, input, actor, request) {
     user.name = input.name;
   }
   if (input.role !== undefined) {
-    user.role = input.role;
+    if (input.role !== user.role) {
+      user.role = input.role;
+      user.requestedRole = null;
+      user.roleRequestedAt = null;
+    }
   }
   if (input.status !== undefined) {
     if (actor?.id === user.id && input.status === 'disabled') {
@@ -100,6 +104,41 @@ export async function updateUser(id, input, actor, request) {
     entityType: 'user',
     entityId: user.id,
     metadata: { fields: Object.keys(input) },
+    request,
+  });
+  return user;
+}
+
+export async function resolveRoleRequest(id, approve, actor, request) {
+  const user = await findUser(id);
+  if (!user.requestedRole) {
+    throw new AppError('NO_ROLE_REQUEST', 'This account has no pending role request', 400);
+  }
+  if (actor?.id === user.id) {
+    throw new AppError('SELF_ROLE_CHANGE', 'You cannot change your own role', 400);
+  }
+
+  const role = user.requestedRole;
+  if (approve) {
+    user.role = role;
+  }
+  user.requestedRole = null;
+  user.roleRequestedAt = null;
+  await user.save();
+
+  const message = roleRequestEmail({
+    name: user.name,
+    role,
+    approved: approve,
+    loginUrl: `${env.CLIENT_ORIGIN.replace(/\/+$/, '')}/login`,
+  });
+  await request?.app?.locals?.mailer?.sendMail({ to: user.email, ...message });
+  await recordAudit({
+    actor,
+    action: approve ? 'user.role_request_approved' : 'user.role_request_rejected',
+    entityType: 'user',
+    entityId: user.id,
+    metadata: { role },
     request,
   });
   return user;

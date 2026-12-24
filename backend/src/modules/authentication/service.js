@@ -46,7 +46,7 @@ export async function authenticate({ email, password }, request) {
   if (user.status !== 'active') {
     throw invalidCredentials();
   }
-  if (user.emailVerificationTokenHash && !user.emailVerifiedAt) {
+  if (!user.emailVerifiedAt && user.emailVerificationTokenHash) {
     throw new AppError(
       'EMAIL_NOT_VERIFIED',
       'Verify your email address before signing in',
@@ -81,7 +81,7 @@ export async function signup({ name, email, password }, request) {
       email,
       passwordHash: await hashPassword(password),
       role: 'technician',
-      status: 'pending',
+      status: 'active',
       emailVerificationTokenHash: hash,
       emailVerificationExpiresAt: expiresAt,
     });
@@ -100,9 +100,29 @@ export async function signup({ name, email, password }, request) {
     metadata: { email: user.email },
     request,
   });
-  // A failed email is logged by the mailer and must not undo the account.
-  await sendVerification(user, token, request);
+  // A slow or misconfigured SMTP server must never hold up signup.
+  sendVerification(user, token, request).catch((error) => {
+    console.error(`[mail] failed verification email to ${user.email}: ${error.message}`);
+  });
   return { email: user.email };
+}
+
+export async function requestRoleChange(user, { role }, request) {
+  if (role === user.role) {
+    throw new AppError('ROLE_UNCHANGED', 'That is already your role', 400);
+  }
+  user.requestedRole = role;
+  user.roleRequestedAt = new Date();
+  await user.save();
+  await recordAudit({
+    actor: user,
+    action: 'auth.role_requested',
+    entityType: 'user',
+    entityId: user.id,
+    metadata: { role },
+    request,
+  });
+  return user;
 }
 
 export async function verifyEmail({ token }, request) {

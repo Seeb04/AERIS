@@ -54,7 +54,8 @@ export function passwordResetEmail({ name, link }) {
   return { subject, text, html };
 }
 
-export function accountApprovedEmail({ name, role, loginUrl }) {  const subject = 'AERIS: your account is approved';
+export function accountApprovedEmail({ name, role, loginUrl }) {
+  const subject = 'AERIS: your account is approved';
   const text = `Hi ${name},\n\nYour AERIS account has been approved with the role ${role}.\nSign in here: ${loginUrl}\n`;
   const html = layout({
     title: 'Your account is approved',
@@ -62,6 +63,25 @@ export function accountApprovedEmail({ name, role, loginUrl }) {  const subject 
     link: loginUrl,
     linkLabel: 'Sign in',
     footer: 'If you did not expect this, contact your administrator.',
+  });
+  return { subject, text, html };
+}
+
+export function roleRequestEmail({ name, role, approved, loginUrl }) {
+  const subject = approved
+    ? 'AERIS: your role request was approved'
+    : 'AERIS: your role request was declined';
+  const text = approved
+    ? `Hi ${name},\n\nAn administrator approved your request. Your AERIS role is now ${role}.\nSign in here: ${loginUrl}\n`
+    : `Hi ${name},\n\nAn administrator declined your request to change your AERIS role to ${role}. Your role is unchanged.\nOpen AERIS here: ${loginUrl}\n`;
+  const html = layout({
+    title: subject.replace('AERIS: ', ''),
+    intro: approved
+      ? `Hi ${escapeHtml(name)}, an administrator approved your request. Your AERIS role is now <strong>${escapeHtml(role)}</strong>.`
+      : `Hi ${escapeHtml(name)}, an administrator declined your request to change your role to <strong>${escapeHtml(role)}</strong>. Your role is unchanged.`,
+    link: loginUrl,
+    linkLabel: approved ? 'Sign in' : 'Open AERIS',
+    footer: 'If you have questions about this decision, contact your administrator.',
   });
   return { subject, text, html };
 }

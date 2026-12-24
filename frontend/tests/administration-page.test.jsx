@@ -216,6 +216,56 @@ describe('administration page', () => {
     expect(screen.getByRole('button', { name: 'Reset password' })).toBeInTheDocument();
   });
 
+  it('approves a pending role request from the staff directory', async () => {
+    authState.user = { id: 'admin-1', name: 'Admin', role: 'admin' };
+    const original = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url, options = {}) => {
+        const target = String(url);
+        calls.push({ url: target, method: options.method ?? 'GET', body: options.body });
+        if (target.includes('/auth/csrf')) {
+          return reply({ token: 'test-token' });
+        }
+        if (target.includes('/users/u1/role-request/approve')) {
+          return reply({ id: 'u1', role: 'admin', requestedRole: null });
+        }
+        if (target.includes('/users')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({
+              data: [
+                {
+                  id: 'u1',
+                  name: 'Danish Qureshi',
+                  email: 'danish@aeris.test',
+                  role: 'manager',
+                  requestedRole: 'admin',
+                  status: 'active',
+                },
+              ],
+            }),
+          });
+        }
+        return original(url, options);
+      }),
+    );
+
+    renderPage();
+
+    expect(await screen.findByText(/requested Administrator/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve role' }));
+
+    await waitFor(() => {
+      const call = calls.find(
+        (item) =>
+          item.url.includes('/users/u1/role-request/approve') && item.method === 'POST',
+      );
+      expect(call).toBeDefined();
+    });
+  });
+
   it('marks the signed-in administrator as the current account in the directory', async () => {
     authState.user = { id: 'u1', name: 'Danish Qureshi', role: 'admin' };
     renderPage();

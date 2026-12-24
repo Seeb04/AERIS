@@ -461,7 +461,7 @@ test('manual scheduling uses drag, confirmation, and cancelling a dragged bookin
 });
 
 
-test('a signup is created pending and cannot sign in before approval', async ({ page }) => {
+test('a signup must verify its email before signing in', async ({ page }) => {
   const stamp = Date.now();
   const email = `e2e-signup-${stamp}@aeris.test`;
 
@@ -477,5 +477,6 @@ test('a signup is created pending and cannot sign in before approval', async ({ 
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill('Long-Password-1');
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByText(/waiting for administrator approval/)).toBeVisible();
+  await expect(page.getByText(/Verify your email address before signing in/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Resend verification email' })).toBeVisible();
 });

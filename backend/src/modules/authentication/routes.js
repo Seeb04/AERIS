@@ -12,6 +12,7 @@ import {
   loginSchema,
   resendVerificationSchema,
   resetPasswordSchema,
+  roleRequestSchema,
   signupSchema,
   verifyEmailSchema,
 } from './validation.js';
@@ -74,4 +75,10 @@ authRouter.post(
   requireAuth,
   ipThrottle('verification', 5),
   controller.sendVerification,
+);
+authRouter.post(
+  '/role-request',
+  requireAuth,
+  validate({ body: roleRequestSchema }),
+  controller.requestRoleChange,
 );

@@ -4,6 +4,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../shared/auth.jsx';
 import ThemeToggle from '../../shared/ThemeToggle.jsx';
 import { HOME_BY_ROLE } from '../../app/navigation.js';
+import { api } from '../../shared/api.js';
 
 export default function LoginPage() {
   const navigate = useNavigate();
@@ -12,20 +13,39 @@ export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState(null);
+  const [errorCode, setErrorCode] = useState(null);
+  const [resendBusy, setResendBusy] = useState(false);
+  const [resendNotice, setResendNotice] = useState(null);
   const [busy, setBusy] = useState(false);
 
   const submit = async (event) => {
     event.preventDefault();
     setBusy(true);
     setError(null);
+    setErrorCode(null);
+    setResendNotice(null);
     try {
       const user = await signIn({ email: email.trim(), password });
       const next = searchParams.get('next');
       navigate(next && next.startsWith('/') ? next : HOME_BY_ROLE[user.role] ?? '/');
     } catch (failure) {
       setError(failure.message);
+      setErrorCode(failure.code ?? null);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const resend = async () => {
+    setResendBusy(true);
+    setResendNotice(null);
+    try {
+      await api.auth.resendVerification({ email: email.trim() });
+      setResendNotice('If that account still needs verification, a new link is on its way.');
+    } catch (failure) {
+      setResendNotice(failure.message);
+    } finally {
+      setResendBusy(false);
     }
   };
 
@@ -57,7 +77,7 @@ export default function LoginPage() {
           <div className="login-head">
             <div className="u-micro">Staff access</div>
             <h2>Sign in</h2>
-            <p>Accounts are created by an administrator. There is no public registration.</p>
+            <p>Sign in to your account, or create one if you are new here.</p>
           </div>
 
           <label className="field-label" htmlFor="email">
@@ -88,6 +108,19 @@ export default function LoginPage() {
           />
 
           {error ? <p className="form-error">{error}</p> : null}
+          {errorCode === 'EMAIL_NOT_VERIFIED' ? (
+            <>
+              <button
+                type="button"
+                className="btn btn-secondary btn-block"
+                onClick={resend}
+                disabled={resendBusy}
+              >
+                {resendBusy ? 'Sending…' : 'Resend verification email'}
+              </button>
+              {resendNotice ? <p className="card-footnote">{resendNotice}</p> : null}
+            </>
+          ) : null}
 
           <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
             {busy ? 'Signing in…' : 'Sign in'}

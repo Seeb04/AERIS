@@ -4,6 +4,7 @@ import { createMailer } from '../src/shared/mail/mailer.js';
 import {
   accountApprovedEmail,
   passwordResetEmail,
+  roleRequestEmail,
   verificationEmail,
 } from '../src/shared/mail/templates.js';
 import { hashToken, isExpired, issueToken, matchesToken } from '../src/shared/mail/tokens.js';
@@ -60,6 +61,25 @@ describe('mail templates', () => {
     expect(mail.text).toContain(link);
     expect(mail.html).toContain('&lt;Haseeb&gt;');
     expect(mail.html).not.toContain('<Haseeb>');
+  });
+
+  it('builds role decision mails', () => {
+    const approved = roleRequestEmail({
+      name: 'A',
+      role: 'MRO Manager',
+      approved: true,
+      loginUrl: 'https://app.test/login',
+    });
+    const declined = roleRequestEmail({
+      name: 'A',
+      role: 'MRO Manager',
+      approved: false,
+      loginUrl: 'https://app.test/login',
+    });
+    expect(approved.subject).toMatch(/approved/);
+    expect(approved.text).toContain('MRO Manager');
+    expect(declined.subject).toMatch(/declined/);
+    expect(declined.text).toContain('unchanged');
   });
 
   it('builds reset and approval mails', () => {

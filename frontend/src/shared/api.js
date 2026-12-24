@@ -99,6 +99,8 @@ export const api = {
     changeEmail: (payload) =>
       request('/auth/email', { method: 'PATCH', body: JSON.stringify(payload) }),
     sendVerification: () => request('/auth/verification', { method: 'POST' }),
+    requestRoleChange: (payload) =>
+      request('/auth/role-request', { method: 'POST', body: JSON.stringify(payload) }),
   },
   clients: {
     list: (params) => request(`/clients${query(params)}`),
@@ -218,6 +220,10 @@ export const api = {
         body: JSON.stringify({ newPassword }),
       }),
     disable: (id) => request(`/users/${id}/disable`, { method: 'POST' }),
+    approveRoleRequest: (id) =>
+      request(`/users/${id}/role-request/approve`, { method: 'POST' }),
+    rejectRoleRequest: (id) =>
+      request(`/users/${id}/role-request/reject`, { method: 'POST' }),
   },
   auditLogs: (params) => request(`/audit-logs${query(params)}`),
   reference: {

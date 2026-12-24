@@ -69,6 +69,11 @@ export async function sendVerification(request, response) {
   response.json({ data });
 }
 
+export async function requestRoleChange(request, response) {
+  const user = await service.requestRoleChange(request.user, request.body, request);
+  response.json({ data: user.toSafeJSON() });
+}
+
 export async function signup(request, response) {
   const data = await service.signup(request.body, request);
   response.status(201).json({ data });

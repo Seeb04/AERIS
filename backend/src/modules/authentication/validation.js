@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { emailSchema } from '../administration/validation.js';
+import { ROLES } from '../administration/model.js';
 
 export const loginSchema = z.object({
   email: emailSchema,
@@ -29,6 +30,10 @@ export const verifyEmailSchema = z.object({
 
 export const resendVerificationSchema = z.object({
   email: emailSchema,
+});
+
+export const roleRequestSchema = z.object({
+  role: z.enum(ROLES),
 });
 
 export const forgotPasswordSchema = z.object({

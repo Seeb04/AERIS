@@ -8,6 +8,9 @@ function defaultTransportFactory(config) {
     port: config.port,
     secure: config.port === 465,
     auth: { user: config.user, pass: config.pass },
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 15000,
   });
 }
 

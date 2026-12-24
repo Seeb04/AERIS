@@ -182,7 +182,7 @@ describe('authentication', () => {
     expect(stillAllowed.status).toBe(200);
   });
 
-  it('signs up a pending account, verifies the email and explains pending at login', async () => {
+  it('signs up an active account, requires email verification before sign in, then allows it', async () => {
     const agent = request.agent(app);
     const header = await csrf(agent);
 
@@ -193,34 +193,80 @@ describe('authentication', () => {
     expect(signup.status).toBe(201);
 
     const user = await User.findOne({ email: 'new@aeris.test' }).select('+emailVerificationTokenHash');
-    expect(user.status).toBe('pending');
+    expect(user.status).toBe('active');
     expect(user.role).toBe('technician');
     expect(user.emailVerifiedAt).toBeNull();
     expect(user.emailVerificationTokenHash).toBeTruthy();
     expect(sentMails).toHaveLength(1);
     expect(sentMails[0].to).toBe('new@aeris.test');
-    const token = sentMails[0].text.match(/token=([a-f0-9]+)/)[1];
+
+    // No administrator approval is needed, but the email link is.
+    const blocked = await login(agent, 'new@aeris.test', 'Long-Password-1');
+    expect(blocked.status).toBe(403);
+    expect(blocked.body.error.code).toBe('EMAIL_NOT_VERIFIED');
+
+    const resendHeader = await csrf(agent);
+    const resent = await agent
+      .post('/api/v1/auth/resend-verification')
+      .set('x-csrf-token', resendHeader)
+      .send({ email: 'new@aeris.test' });
+    expect(resent.status).toBe(200);
+    expect(sentMails).toHaveLength(2);
+    const token = sentMails[1].text.match(/token=([a-f0-9]+)/)[1];
 
     const verify = await agent
       .post('/api/v1/auth/verify-email')
-      .set('x-csrf-token', header)
+      .set('x-csrf-token', resendHeader)
       .send({ token });
     expect(verify.status).toBe(200);
+    expect(verify.body.data.pending).toBe(false);
     const stored = await User.findOne({ email: 'new@aeris.test' });
     expect(stored.emailVerifiedAt).toBeInstanceOf(Date);
 
     const reuse = await agent
       .post('/api/v1/auth/verify-email')
-      .set('x-csrf-token', header)
+      .set('x-csrf-token', resendHeader)
       .send({ token });
     expect(reuse.status).toBe(400);
 
-    const blocked = await login(agent, 'new@aeris.test', 'Long-Password-1');
-    expect(blocked.status).toBe(403);
-    expect(blocked.body.error.code).toBe('ACCOUNT_PENDING');
+    const signedIn = await login(agent, 'new@aeris.test', 'Long-Password-1');
+    expect(signedIn.status).toBe(200);
+    expect(signedIn.body.data).toMatchObject({
+      email: 'new@aeris.test',
+      role: 'technician',
+      status: 'active',
+      emailVerified: true,
+    });
 
     const wrongPassword = await login(agent, 'new@aeris.test', 'wrong-password');
     expect(wrongPassword.status).toBe(401);
+  });
+
+  it('answers signup without waiting for a slow mail server', async () => {
+    const original = app.locals.mailer;
+    app.locals.mailer = { enabled: true, sendMail: () => new Promise(() => {}) };
+    try {
+      const agent = request.agent(app);
+      const header = await csrf(agent);
+      const signup = await agent
+        .post('/api/v1/auth/signup')
+        .set('x-csrf-token', header)
+        .send({ name: 'Slow Mail', email: 'slowmail@aeris.test', password: 'Long-Password-1' });
+      expect(signup.status).toBe(201);
+      const stored = await User.findOne({ email: 'slowmail@aeris.test' });
+      expect(stored.status).toBe('active');
+    } finally {
+      app.locals.mailer = original;
+    }
+  });
+
+  it('still blocks legacy pending accounts until an administrator approves them', async () => {
+    await seedUser({ email: 'legacy@aeris.test', role: 'technician', status: 'pending' });
+    const agent = request.agent(app);
+
+    const blocked = await login(agent, 'legacy@aeris.test', PASSWORD);
+    expect(blocked.status).toBe(403);
+    expect(blocked.body.error.code).toBe('ACCOUNT_PENDING');
   });
 
   it('rejects a duplicate signup', async () => {
@@ -504,6 +550,75 @@ describe('administrator user management', () => {
 
     expect(response.status).toBe(400);
     expect(response.body.error.code).toBe('SELF_DISABLE');
+  });
+
+  it('lets a user request a role change and an administrator approve it', async () => {
+    const tech = await seedUser({ email: 'tech@aeris.test', role: 'technician' });
+    await seedUser();
+    const techAgent = request.agent(app);
+    await login(techAgent, 'tech@aeris.test');
+    let header = await csrf(techAgent);
+
+    const same = await techAgent
+      .post('/api/v1/auth/role-request')
+      .set('x-csrf-token', header)
+      .send({ role: 'technician' });
+    expect(same.status).toBe(400);
+    expect(same.body.error.code).toBe('ROLE_UNCHANGED');
+
+    const requested = await techAgent
+      .post('/api/v1/auth/role-request')
+      .set('x-csrf-token', header)
+      .send({ role: 'manager' });
+    expect(requested.status).toBe(200);
+    expect(requested.body.data).toMatchObject({
+      role: 'technician',
+      requestedRole: 'manager',
+    });
+    expect((await techAgent.get('/api/v1/auth/me')).body.data.requestedRole).toBe('manager');
+
+    const adminAgent = request.agent(app);
+    await login(adminAgent);
+    header = await csrf(adminAgent);
+    const approved = await adminAgent
+      .post(`/api/v1/users/${tech.id}/role-request/approve`)
+      .set('x-csrf-token', header);
+    expect(approved.status).toBe(200);
+    expect(approved.body.data).toMatchObject({ role: 'manager', requestedRole: null });
+    expect(sentMails).toHaveLength(1);
+    expect(sentMails[0].to).toBe('tech@aeris.test');
+    expect(sentMails[0].subject).toMatch(/approved/);
+    expect((await techAgent.get('/api/v1/auth/me')).body.data.role).toBe('manager');
+
+    const again = await adminAgent
+      .post(`/api/v1/users/${tech.id}/role-request/approve`)
+      .set('x-csrf-token', header);
+    expect(again.status).toBe(400);
+    expect(again.body.error.code).toBe('NO_ROLE_REQUEST');
+  });
+
+  it('lets an administrator reject a role request without changing the role', async () => {
+    const tech = await seedUser({ email: 'tech@aeris.test', role: 'technician' });
+    await seedUser();
+    const techAgent = request.agent(app);
+    await login(techAgent, 'tech@aeris.test');
+    const header = await csrf(techAgent);
+    await techAgent
+      .post('/api/v1/auth/role-request')
+      .set('x-csrf-token', header)
+      .send({ role: 'inventory_finance' });
+
+    const adminAgent = request.agent(app);
+    await login(adminAgent);
+    const adminHeader = await csrf(adminAgent);
+    const rejected = await adminAgent
+      .post(`/api/v1/users/${tech.id}/role-request/reject`)
+      .set('x-csrf-token', adminHeader);
+    expect(rejected.status).toBe(200);
+    expect(rejected.body.data).toMatchObject({ role: 'technician', requestedRole: null });
+    expect(sentMails).toHaveLength(1);
+    expect(sentMails[0].subject).toMatch(/declined/);
+    expect(await AuditLog.exists({ action: 'user.role_request_rejected' })).toBeTruthy();
   });
 
   it('returns audit history to administrators', async () => {
