@@ -79,7 +79,7 @@ test('login to reports through the complete maintenance workflow', async ({ page
   });
   await page.getByRole('button', { name: 'Approve' }).first().click();
 
-  await page.getByRole('tab', { name: 'Assign staff' }).click();
+  await page.getByRole('tab', { name: 'Calendar' }).click();
   await expect(page.getByText('Schedule calendar')).toBeVisible();
   await expect(page.locator('.calendar-day')).toHaveCount(7);
   await page.getByRole('button', { name: '3 days' }).click();
@@ -316,8 +316,14 @@ test('scheduling capsules open task and conflict detail popups', async ({ page }
     'true',
   );
 
-  await page.locator('.capsule-task-button').first().click();
+  await page.getByRole('tab', { name: 'Calendar' }).click();
+  await page.locator('.calendar-head-button').first().click();
   let dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('Day schedule')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close' }).last().click();
+
+  await page.locator('.capsule-task-button').first().click();
+  dialog = page.getByRole('dialog');
   await expect(dialog.getByText('Scheduling state')).toBeVisible();
   await expect(dialog.getByText('Ayesha Khan')).toBeVisible();
   await expect(dialog.getByRole('link', { name: 'Open work order' })).toHaveAttribute(
@@ -418,19 +424,7 @@ test('manual scheduling uses drag, confirmation, and cancelling a dragged bookin
   await expect(page.getByText(/Pick an unscheduled task/)).toBeVisible();
   const manualTask = page.locator('.manual-task-item').first();
   await expect(manualTask).toBeVisible();
-  await manualTask.evaluate((source, index) => {
-    const dataTransfer = new DataTransfer();
-    source.dispatchEvent(
-      new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer }),
-    );
-    const target = document.querySelectorAll('.calendar-day')[index];
-    target.dispatchEvent(
-      new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer }),
-    );
-    target.dispatchEvent(
-      new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }),
-    );
-  }, 0);
+  await manualTask.getByRole('button', { name: /Schedule/ }).click();
 
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('heading', { name: 'Confirm manual schedule' })).toBeVisible();
@@ -441,6 +435,7 @@ test('manual scheduling uses drag, confirmation, and cancelling a dragged bookin
   await dialog.getByRole('button', { name: 'Confirm schedule' }).click();
   await expect(page.getByText('Manual schedule updated')).toBeVisible();
 
+  await page.getByRole('tab', { name: 'Calendar' }).click();
   const capsule = page.locator('.capsule.is-draggable').first();
   await expect(capsule).toBeVisible();
   await capsule.evaluate((source, index) => {

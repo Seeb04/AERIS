@@ -443,6 +443,74 @@ function ScheduleConflictModal({ item, onClose }) {
   );
 }
 
+function DayScheduleModal({ day, items, onClose }) {
+  if (!day) {
+    return null;
+  }
+  const sorted = [...items].sort((left, right) => new Date(left.startAt) - new Date(right.startAt));
+  return (
+    <Modal
+      open
+      title={day.toLocaleDateString('en-GB', {
+        weekday: 'long',
+        day: '2-digit',
+        month: 'long',
+        year: 'numeric',
+      })}
+      micro="Day schedule"
+      onClose={onClose}
+    >
+      {sorted.length === 0 ? (
+        <EmptyState title="No bookings">Nothing is assigned for this day.</EmptyState>
+      ) : (
+        <div className="day-agenda">
+          {sorted.map((item) => (
+            <div className="day-agenda-item" key={item.id}>
+              <span className="day-agenda-time u-mono">
+                {timeLabel(item.startAt)}–{timeLabel(item.endAt)}
+              </span>
+              <div className="day-agenda-main">
+                <div className="day-agenda-head">
+                  <span className="u-mono">
+                    {item.workOrderCode ? `${item.workOrderCode} · ` : ''}
+                    {item.code}
+                  </span>
+                  <StatusTag
+                    tone={
+                      item.kind === 'conflict'
+                        ? 'conflict'
+                        : item.scheduleStatus === 'approved'
+                          ? 'approved'
+                          : 'proposed'
+                    }
+                  >
+                    {item.kind === 'conflict'
+                      ? 'Conflict'
+                      : item.scheduleStatus === 'approved'
+                        ? 'Approved'
+                        : 'Proposed'}
+                  </StatusTag>
+                </div>
+                <span className="day-agenda-title">{item.title}</span>
+                <span className="day-agenda-meta">
+                  {item.kind === 'conflict'
+                    ? item.reason ?? 'Unscheduled conflict'
+                    : `${item.technicians?.length ? item.technicians.map((technician) => technician.name ?? technician.code).join(', ') : 'No technicians'}${item.bayName ? ` · ${item.bayName}` : ''}`}
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="form-actions">
+        <button type="button" className="btn btn-primary" onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
 function ManualScheduleModal({ request, onClose, onDone }) {
   const [startAtInput, setStartAtInput] = useState(() => localInput(new Date(request.startAt)));
   const [endAtInput, setEndAtInput] = useState(() => localInput(new Date(request.endAt)));
@@ -738,6 +806,7 @@ export default function SchedulingPage() {
   const [actionError, setActionError] = useState(null);
   const [taskPopup, setTaskPopup] = useState(null);
   const [conflictPopup, setConflictPopup] = useState(null);
+  const [dayPopup, setDayPopup] = useState(null);
   const [manualRequest, setManualRequest] = useState(null);
   const [dragOverKey, setDragOverKey] = useState(null);
   const [notice, setNotice] = useState(null);
@@ -878,6 +947,7 @@ export default function SchedulingPage() {
     const key = localDayKey(item.startAt);
     byDay.set(key, [...(byDay.get(key) ?? []), item]);
   }
+  const dayPopupItems = dayPopup ? byDay.get(localDayKey(dayPopup)) ?? [] : [];
 
   const act = async (schedule, action) => {
     setBusyId(schedule.id);
@@ -1050,7 +1120,7 @@ export default function SchedulingPage() {
       </div>
 
       <Tabs
-        items={['Assign staff', 'Proposals', 'Approved', 'Conflicts']}
+        items={['Assign staff', 'Calendar', 'Proposals', 'Approved', 'Conflicts']}
         active={tab}
         onChange={setTab}
       />
@@ -1078,8 +1148,7 @@ export default function SchedulingPage() {
       ) : null}
 
       {status === 'ready' && tab === 'Assign staff' ? (
-        <div className="scheduling-assign-layout">
-            <div className="manual-palette scroll-panel scroll-panel-sm">
+        <div className="manual-palette scroll-panel scroll-panel-lg">
               <SectionHeader
                 title="Assign staff"
                 hint="Pick an unscheduled task, drag it onto a day, or use Schedule… to choose time, technicians and bay. Tasks held in a proposed schedule wait for approval."
@@ -1145,8 +1214,10 @@ export default function SchedulingPage() {
                   ))}
                 </div>
               )}
-            </div>
+        </div>
+      ) : null}
 
+      {status === 'ready' && tab === 'Calendar' ? (
             <div className="calendar-panel scroll-panel scroll-panel-lg">
             <SectionHeader
               title="Schedule calendar"
@@ -1200,13 +1271,28 @@ export default function SchedulingPage() {
                   const items = byDay.get(key) ?? [];
                   return (
                     <div
-                      className={`month-cell ${dragOverKey === key ? 'is-drop-target' : ''}`.trim()}
+                      className={`month-cell is-clickable ${dragOverKey === key ? 'is-drop-target' : ''}`.trim()}
                       key={key}
+                      onClick={() => setDayPopup(day)}
                       onDragOver={(event) => dragOver(event, key)}
                       onDragLeave={(event) => dragLeave(event, key)}
                       onDrop={(event) => handleDrop(event, day)}
                     >
-                      <span className="month-day u-mono">{day.getDate()}</span>
+                      <button
+                        type="button"
+                        className="month-day month-day-button u-mono"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setDayPopup(day);
+                        }}
+                        aria-label={`View schedule for ${day.toLocaleDateString('en-GB', {
+                          weekday: 'long',
+                          day: 'numeric',
+                          month: 'long',
+                        })}`}
+                      >
+                        {day.getDate()}
+                      </button>
                       {items.slice(0, 2).map((item) => (
                         <button
                           type="button"
@@ -1218,11 +1304,14 @@ export default function SchedulingPage() {
                               startDrag(event, { ...item, kind: 'reschedule' });
                             }
                           }}
-                          onClick={() =>
-                            item.kind === 'conflict'
-                              ? setConflictPopup(item)
-                              : setTaskPopup(item)
-                          }
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            if (item.kind === 'conflict') {
+                              setConflictPopup(item);
+                            } else {
+                              setTaskPopup(item);
+                            }
+                          }}
                         >
                           {item.code}
                           {item.kind === 'conflict' ? ' !' : ''}
@@ -1242,18 +1331,26 @@ export default function SchedulingPage() {
                   const items = byDay.get(key) ?? [];
                   return (
                     <div
-                      className={`calendar-day ${dragOverKey === key ? 'is-drop-target' : ''}`.trim()}
+                      className={`calendar-day is-clickable ${dragOverKey === key ? 'is-drop-target' : ''}`.trim()}
                       key={key}
+                      onClick={() => setDayPopup(day)}
                       onDragOver={(event) => dragOver(event, key)}
                       onDragLeave={(event) => dragLeave(event, key)}
                       onDrop={(event) => handleDrop(event, day)}
                     >
-                      <div className="calendar-head u-mono">
+                      <button
+                        type="button"
+                        className="calendar-head calendar-head-button u-mono"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setDayPopup(day);
+                        }}
+                      >
                         {day.toLocaleDateString('en-GB', {
                           weekday: 'short',
                           day: 'numeric',
                         })}
-                      </div>
+                      </button>
                       <div className="calendar-body">
                         {items.length === 0 ? (
                           <span className="calendar-empty">No bookings</span>
@@ -1278,11 +1375,14 @@ export default function SchedulingPage() {
                               <button
                                 type="button"
                                 className="capsule-task-button"
-                                onClick={() =>
-                                  item.kind === 'conflict'
-                                    ? setConflictPopup(item)
-                                    : setTaskPopup(item)
-                                }
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  if (item.kind === 'conflict') {
+                                    setConflictPopup(item);
+                                  } else {
+                                    setTaskPopup(item);
+                                  }
+                                }}
                               >
                                 <span className="capsule-code u-mono">
                                   {item.workOrderCode ? `${item.workOrderCode} · ` : ''}
@@ -1297,7 +1397,10 @@ export default function SchedulingPage() {
                                 <button
                                   type="button"
                                   className="capsule-conflict-note"
-                                  onClick={() => setConflictPopup(item)}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    setConflictPopup(item);
+                                  }}
                                 >
                                   ! {item.conflicts?.[0] ?? item.reason}
                                 </button>
@@ -1317,10 +1420,9 @@ export default function SchedulingPage() {
               <StatusTag tone="proposed">Proposed</StatusTag>
             </div>
             </div>
-        </div>
       ) : null}
 
-      {status === 'ready' && tab !== 'Assign staff' ? (
+      {status === 'ready' && !['Assign staff', 'Calendar'].includes(tab) ? (
         <Card>
         {tab === 'Proposals' ? (
           proposed.length === 0 ? (
@@ -1487,6 +1589,11 @@ export default function SchedulingPage() {
       <ScheduleConflictModal
         item={conflictPopup}
         onClose={() => setConflictPopup(null)}
+      />
+      <DayScheduleModal
+        day={dayPopup}
+        items={dayPopupItems}
+        onClose={() => setDayPopup(null)}
       />
       {manualRequest ? (
         <ManualScheduleModal

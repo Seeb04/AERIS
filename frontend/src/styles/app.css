@@ -2648,7 +2648,7 @@ textarea {
 /* ---------- manual scheduling and drag feedback ---------- */
 
 .manual-palette {
-  margin-bottom: var(--sp-6);
+  margin-bottom: 0;
   padding: var(--sp-4) var(--sp-5);
   border: 1px solid var(--line);
   border-radius: var(--r-card);
@@ -2937,7 +2937,7 @@ textarea {
 .manual-palette {
   display: flex;
   flex-direction: column;
-  max-height: var(--scroll-max-sm);
+  max-height: var(--scroll-max-lg);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding-right: 8px;
@@ -2960,32 +2960,101 @@ textarea {
   scrollbar-color: var(--line-strong) transparent;
 }
 
-.scheduling-assign-layout {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-5);
-}
-
-.scheduling-assign-layout > .manual-palette,
-.scheduling-assign-layout > .calendar-panel {
-  width: 100%;
-  height: auto;
-  max-height: var(--scroll-max-lg);
-}
-
-.scheduling-assign-layout .manual-palette {
-  margin-bottom: 0;
-}
-
-.scheduling-assign-layout .manual-task-item.is-locked {
+.manual-task-item.is-locked {
   cursor: default;
   opacity: 0.82;
 }
 
-.scheduling-assign-layout .manual-task-item.is-locked:hover {
+.manual-task-item.is-locked:hover {
   border-color: var(--line);
   box-shadow: none;
   transform: none;
+}
+
+.calendar-day.is-clickable,
+.month-cell.is-clickable {
+  cursor: pointer;
+}
+
+.calendar-day.is-clickable:hover .calendar-head-button,
+.calendar-head-button:hover {
+  background: var(--surface-soft);
+  color: var(--ink);
+}
+
+.calendar-head-button {
+  display: block;
+  width: 100%;
+  border-top: 0;
+  border-right: 0;
+  border-left: 0;
+  text-align: left;
+  font-family: var(--font-mono);
+  cursor: pointer;
+}
+
+.month-day-button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: var(--font-mono);
+  cursor: pointer;
+}
+
+.month-day-button:hover {
+  color: var(--ink);
+}
+
+.day-agenda {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+.day-agenda-item {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--surface-soft);
+}
+
+.day-agenda-time {
+  padding-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.day-agenda-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.day-agenda-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+
+.day-agenda-title {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.day-agenda-meta {
+  color: var(--muted);
+  font-size: 12px;
 }
 
 /* ============================================================
