@@ -32,9 +32,9 @@
 .brand-mark {
   display: grid;
   place-items: center;
-  width: 38px;
+  width: 64px;
   height: 38px;
-  border-radius: 6px;
+  border-radius: 7px;
   background: var(--surface);
   color: var(--navy);
   box-shadow: var(--shadow-control);
@@ -42,8 +42,8 @@
 
 .brand-mark svg {
   display: block;
-  width: 28px;
-  height: 28px;
+  width: 53px;
+  height: 30px;
 }
 
 .brand-name {

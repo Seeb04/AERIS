@@ -1,16 +1,27 @@
 export default function BrandMark() {
   return (
     <span className="brand-mark" aria-hidden="true">
-      <svg className="brand-plane" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-        <g fill="currentColor">
-          <path d="M16 2C14.4 2 13.6 3.8 13.6 6L13.5 18.5 13.6 22 15 24.8 16 25.6 17 24.8 18.4 22 18.5 18.5 18.4 6 18.4 3.8 17.6 2 16 2Z" />
-          <path d="M14.2 5.4 3.1 27.4C2.7 28.3 3.4 29.1 4.3 28.9L6.1 28.4 13.9 18.6Z" />
-          <path d="M17.8 5.4 28.9 27.4C29.3 28.3 28.6 29.1 27.7 28.9L25.9 28.4 18.1 18.6Z" />
-          <rect x="7" y="21.2" width="18" height="2.6" rx="1.3" />
-        </g>
+      <svg
+        className="brand-plane"
+        viewBox="25 14 425 240"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <path
+          fill="currentColor"
+          d="M 65 245 L 180 38 Q 187 24 201 24 L 229 24 Q 243 24 251 39 L 365 245 L 310 245 L 214 75 L 120 245 Z"
+        />
         <path
           fill="var(--brass)"
-          d="M16 5.2C14.9 5.2 14.3 6.3 14.3 7.7V9.1C14.3 10.2 15 10.9 16 10.9S17.7 10.2 17.7 9.1V7.7C17.7 6.3 17.1 5.2 16 5.2Z"
+          d="M 35 245 C 115 160 235 112 345 70 L 355 78 C 250 126 135 185 85 245 Z"
+        />
+        <path
+          fill="var(--brass)"
+          d="M 75 245 C 165 165 275 119 370 85 L 378 91 C 285 136 185 191 125 245 Z"
+        />
+        <path
+          fill="currentColor"
+          d="M 348 70 L 382 48 L 395 43 L 384 59 L 427 42 L 439 44 L 395 70 L 389 88 L 380 90 L 381 76 L 352 82 Z"
         />
       </svg>
     </span>
