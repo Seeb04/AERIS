@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { AuditLog, User } from '../src/modules/administration/model.js';
 import { LoginAttempt } from '../src/modules/authentication/attempt-model.js';
+import { Notification } from '../src/modules/notifications/model.js';
 import { resetLoginThrottle } from '../src/shared/middleware/login-throttle.js';
 import { issueToken } from '../src/shared/mail/tokens.js';
 import { hashPassword } from '../src/shared/security/password.js';
@@ -53,6 +54,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await User.deleteMany({});
   await AuditLog.deleteMany({});
+  await Notification.deleteMany({});
   await resetLoginThrottle();
   sentMails.splice(0);
 });
@@ -634,6 +636,9 @@ describe('administrator user management', () => {
       requestedRole: 'manager',
     });
     expect((await techAgent.get('/api/v1/auth/me')).body.data.requestedRole).toBe('manager');
+    const beforeDecision = await techAgent.get('/api/v1/notifications');
+    expect(beforeDecision.status).toBe(200);
+    expect(beforeDecision.body.data).toEqual({ items: [], unreadCount: 0 });
 
     const adminAgent = request.agent(app);
     await login(adminAgent);
@@ -646,7 +651,42 @@ describe('administrator user management', () => {
     expect(sentMails).toHaveLength(1);
     expect(sentMails[0].to).toBe('tech@aeris.test');
     expect(sentMails[0].subject).toMatch(/approved/);
+    expect(sentMails[0].text).toContain('MRO Manager');
     expect((await techAgent.get('/api/v1/auth/me')).body.data.role).toBe('manager');
+
+    const notifications = await techAgent.get('/api/v1/notifications');
+    expect(notifications.status).toBe(200);
+    expect(notifications.body.data.unreadCount).toBe(1);
+    expect(notifications.body.data.items).toHaveLength(1);
+    const notification = notifications.body.data.items[0];
+    expect(notification).toMatchObject({
+      type: 'role_request_approved',
+      title: 'Role request approved',
+      body: 'Your role is now MRO Manager.',
+      metadata: { role: 'manager' },
+      readAt: null,
+    });
+
+    const techHeader = await csrf(techAgent);
+    const read = await techAgent
+      .post(`/api/v1/notifications/${notification.id}/read`)
+      .set('x-csrf-token', techHeader);
+    expect(read.status).toBe(200);
+    expect(read.body.data.readAt).toBeTruthy();
+    const readAgain = await techAgent
+      .post(`/api/v1/notifications/${notification.id}/read`)
+      .set('x-csrf-token', techHeader);
+    expect(readAgain.status).toBe(200);
+    expect(readAgain.body.data.readAt).toBe(read.body.data.readAt);
+    expect((await techAgent.get('/api/v1/notifications')).body.data.unreadCount).toBe(0);
+
+    const adminList = await adminAgent.get('/api/v1/notifications');
+    expect(adminList.body.data).toEqual({ items: [], unreadCount: 0 });
+    const adminTouches = await adminAgent
+      .post(`/api/v1/notifications/${notification.id}/read`)
+      .set('x-csrf-token', header);
+    expect(adminTouches.status).toBe(404);
+    expect(adminTouches.body.error.code).toBe('NOTIFICATION_NOT_FOUND');
 
     const again = await adminAgent
       .post(`/api/v1/users/${tech.id}/role-request/approve`)
@@ -676,7 +716,75 @@ describe('administrator user management', () => {
     expect(rejected.body.data).toMatchObject({ role: 'technician', requestedRole: null });
     expect(sentMails).toHaveLength(1);
     expect(sentMails[0].subject).toMatch(/declined/);
+    expect(sentMails[0].text).toContain('Inventory/Finance');
     expect(await AuditLog.exists({ action: 'user.role_request_rejected' })).toBeTruthy();
+
+    const notifications = await techAgent.get('/api/v1/notifications');
+    expect(notifications.body.data.unreadCount).toBe(1);
+    expect(notifications.body.data.items[0]).toMatchObject({
+      type: 'role_request_denied',
+      title: 'Role request declined',
+      body: 'Your request to change your role to Inventory/Finance was declined.',
+      metadata: { role: 'inventory_finance' },
+    });
+
+    const techHeader = await csrf(techAgent);
+    const allRead = await techAgent
+      .post('/api/v1/notifications/read-all')
+      .set('x-csrf-token', techHeader);
+    expect(allRead.status).toBe(200);
+    expect(allRead.body.data).toEqual({ updated: 1 });
+    expect((await techAgent.get('/api/v1/notifications')).body.data.unreadCount).toBe(0);
+  });
+
+  it('guards notification endpoints by auth, id shape and ownership', async () => {
+    expect((await request(app).get('/api/v1/notifications')).status).toBe(401);
+
+    await seedUser();
+    const admin = request.agent(app);
+    await login(admin);
+    const header = await csrf(admin);
+
+    const invalid = await admin
+      .post('/api/v1/notifications/not-an-id/read')
+      .set('x-csrf-token', header);
+    expect(invalid.status).toBe(400);
+    expect(invalid.body.error.code).toBe('VALIDATION_ERROR');
+
+    const missing = await admin
+      .post('/api/v1/notifications/000000000000000000000000/read')
+      .set('x-csrf-token', header);
+    expect(missing.status).toBe(404);
+    expect(missing.body.error.code).toBe('NOTIFICATION_NOT_FOUND');
+  });
+
+  it('lists only the latest 20 notifications newest first with the true unread count', async () => {
+    const user = await seedUser({ email: 'inbox@aeris.test', role: 'technician' });
+    await Notification.collection.insertMany(
+      Array.from({ length: 21 }, (_, index) => ({
+        _id: new mongoose.Types.ObjectId(),
+        userId: user._id,
+        type: index === 20 ? 'role_request_approved' : 'role_request_denied',
+        title: `Notice ${index}`,
+        body: `Body ${index}`,
+        metadata: { role: 'manager' },
+        readAt: null,
+        createdAt: new Date(Date.UTC(2026, 11, 24, 8, index, 0)),
+        updatedAt: new Date(Date.UTC(2026, 11, 24, 8, index, 0)),
+      })),
+    );
+    const agent = request.agent(app);
+    await login(agent, 'inbox@aeris.test');
+
+    const list = await agent.get('/api/v1/notifications');
+    expect(list.status).toBe(200);
+    expect(list.body.data.unreadCount).toBe(21);
+    expect(list.body.data.items).toHaveLength(20);
+    expect(list.body.data.items[0]).toMatchObject({
+      title: 'Notice 20',
+      type: 'role_request_approved',
+    });
+    expect(list.body.data.items[19].title).toBe('Notice 1');
   });
 
   it('returns audit history to administrators', async () => {

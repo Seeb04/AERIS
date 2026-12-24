@@ -5,6 +5,12 @@ import { toJSONTransform } from '../clients-aircraft/model.js';
 const { Schema } = mongoose;
 
 export const ROLES = ['manager', 'technician', 'inventory_finance', 'admin'];
+export const ROLE_LABELS = {
+  manager: 'MRO Manager',
+  technician: 'Technician',
+  inventory_finance: 'Inventory/Finance',
+  admin: 'Administrator',
+};
 export const USER_STATUSES = ['active', 'disabled', 'pending'];
 
 const userSchema = new Schema(

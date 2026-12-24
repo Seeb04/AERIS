@@ -11,6 +11,7 @@ import { aircraftRouter, clientsRouter } from './modules/clients-aircraft/routes
 import { invoicesRouter, paymentsRouter } from './modules/finance/routes.js';
 import { healthRouter } from './modules/health/routes.js';
 import { partsRouter, inventoryRouter } from './modules/inventory/routes.js';
+import { notificationsRouter } from './modules/notifications/routes.js';
 import { tasksRouter, workOrdersRouter } from './modules/maintenance/routes.js';
 import { referenceRouter, resourcesRouter } from './modules/resources/routes.js';
 import { reportsRouter } from './modules/reporting/routes.js';
@@ -58,6 +59,7 @@ export function createApp({ sessionStore, mailer = defaultMailer } = {}) {
   app.use('/api/v1/schedules', schedulesRouter);
   app.use('/api/v1/invoices', invoicesRouter);
   app.use('/api/v1/payments', paymentsRouter);
+  app.use('/api/v1/notifications', notificationsRouter);
   app.use('/api/v1/reports', reportsRouter);
 
   app.use(notFound);

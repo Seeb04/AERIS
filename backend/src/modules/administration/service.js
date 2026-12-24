@@ -4,8 +4,10 @@ import { escapeRegex } from '../../shared/utils/regex.js';
 import { accountApprovedEmail, roleRequestEmail } from '../../shared/mail/templates.js';
 import { hashPassword } from '../../shared/security/password.js';
 
+import { notifyRoleRequestDecision } from '../notifications/service.js';
+
 import { recordAudit } from './audit.js';
-import { ActivityCategory, AuditLog, User } from './model.js';
+import { ActivityCategory, AuditLog, ROLE_LABELS, User } from './model.js';
 
 export async function createUser(input, actor, request) {
   const passwordHash = await hashPassword(input.password);
@@ -93,7 +95,7 @@ export async function updateUser(id, input, actor, request) {
   if (wasPending && user.status === 'active') {
     const message = accountApprovedEmail({
       name: user.name,
-      role: user.role,
+      role: ROLE_LABELS[user.role] ?? user.role,
       loginUrl: `${env.CLIENT_ORIGIN.replace(/\/+$/, '')}/login`,
     });
     await request?.app?.locals?.mailer?.sendMail({ to: user.email, ...message });
@@ -126,9 +128,10 @@ export async function resolveRoleRequest(id, approve, actor, request) {
   user.roleRequestedAt = null;
   await user.save();
 
+  await notifyRoleRequestDecision({ userId: user.id, role, approved: approve });
   const message = roleRequestEmail({
     name: user.name,
-    role,
+    role: ROLE_LABELS[role] ?? role,
     approved: approve,
     loginUrl: `${env.CLIENT_ORIGIN.replace(/\/+$/, '')}/login`,
   });
