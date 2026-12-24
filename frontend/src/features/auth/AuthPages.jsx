@@ -2,15 +2,14 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 
 import { api } from '../../shared/api.js';
+import BrandMark from '../../shared/BrandMark.jsx';
 
 function AuthShell({ kicker, title, copy, children }) {
   return (
     <div className="login-screen">
       <div className="login-brand">
         <div className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            A
-          </span>
+          <BrandMark />
           <div>
             <div className="brand-name">AERIS</div>
             <div className="brand-sub u-micro">MRO Management</div>

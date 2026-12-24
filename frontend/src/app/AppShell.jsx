@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 
 import { ROLE_LABELS, useAuth } from '../shared/auth.jsx';
+import BrandMark from '../shared/BrandMark.jsx';
 import NotificationBell from '../shared/NotificationBell.jsx';
 import ThemeToggle from '../shared/ThemeToggle.jsx';
 import { useHealth } from '../shared/useHealth.js';
@@ -81,9 +82,7 @@ export default function AppShell() {
       )}
       <aside className="sidebar">
         <div className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            A
-          </span>
+          <BrandMark />
           <div>
             <div className="brand-name">AERIS</div>
             <div className="brand-sub u-micro">MRO Management</div>

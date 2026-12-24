@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { useAuth } from '../../shared/auth.jsx';
+import BrandMark from '../../shared/BrandMark.jsx';
 import ThemeToggle from '../../shared/ThemeToggle.jsx';
 import { HOME_BY_ROLE } from '../../app/navigation.js';
 import { api } from '../../shared/api.js';
@@ -54,9 +55,7 @@ export default function LoginPage() {
       <ThemeToggle className="theme-toggle-floating" />
       <div className="login-brand">
         <div className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            A
-          </span>
+          <BrandMark />
           <div>
             <div className="brand-name">AERIS</div>
             <div className="brand-sub u-micro">MRO Management</div>

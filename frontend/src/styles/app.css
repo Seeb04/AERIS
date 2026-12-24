@@ -30,7 +30,6 @@
 }
 
 .brand-mark {
-  position: relative;
   display: grid;
   place-items: center;
   width: 38px;
@@ -38,21 +37,13 @@
   border-radius: 6px;
   background: var(--surface);
   color: var(--navy);
-  font-family: var(--font-sans);
-  font-size: 22px;
-  font-weight: 700;
-  line-height: 1;
   box-shadow: var(--shadow-control);
 }
 
-.brand-mark::after {
-  content: "";
-  position: absolute;
-  left: 7px;
-  right: 7px;
-  bottom: 9px;
-  height: 1px;
-  background: var(--brass);
+.brand-mark svg {
+  display: block;
+  width: 28px;
+  height: 28px;
 }
 
 .brand-name {
