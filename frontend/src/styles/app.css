@@ -457,8 +457,9 @@ a.user-name:hover {
 }
 
 .calendar-range {
+  color: var(--ink-2);
   font-size: 12px;
-  color: var(--muted);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -1030,17 +1031,18 @@ a.user-name:hover {
   padding: 8px 10px;
   border-bottom: 1px solid var(--line);
   background: var(--hangar);
-  color: var(--muted);
+  color: var(--ink-2);
   font-size: 12px;
-  letter-spacing: 0.08em;
+  font-weight: 600;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
 .calendar-body {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 8px;
+  gap: 4px;
+  padding: 6px;
 }
 
 .calendar-empty {
@@ -1051,8 +1053,8 @@ a.user-name:hover {
 .capsule {
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  padding: 5px 7px 5px 9px;
+  gap: 2px;
+  padding: 4px 5px 4px 6px;
   border: 1px solid var(--line);
   border-left: 3px solid var(--line-strong);
   border-radius: 0 3px 3px 0;
@@ -1114,15 +1116,21 @@ a.user-name:hover {
 }
 
 .capsule-title {
-  overflow: hidden;
   font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.25;
+  overflow-wrap: normal;
+  word-break: normal;
+  white-space: normal;
 }
 
 .capsule-time {
-  color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  color: var(--ink-2);
   font-size: 12px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
 }
 
 .month-grid {
@@ -1143,8 +1151,10 @@ a.user-name:hover {
 }
 
 .month-day {
-  color: var(--muted);
+  color: var(--ink-2);
   font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .month-dot {
@@ -2537,7 +2547,7 @@ textarea {
 }
 
 .capsule-title {
-  font-size: 13px;
+  font-size: 12px;
 }
 
 .month-capsule,
@@ -2665,7 +2675,7 @@ textarea {
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-4);
-  padding: 10px 12px;
+  padding: 8px 10px;
   border: 1px solid var(--line);
   border-left: 3px solid var(--brass);
   border-radius: var(--r-control);
@@ -2960,6 +2970,41 @@ textarea {
   scrollbar-color: var(--line-strong) transparent;
 }
 
+.scheduling-assign-layout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-5);
+  align-items: stretch;
+}
+
+.day-agenda-time,
+.capsule-time,
+.calendar-head,
+.month-day,
+.calendar-range {
+  font-variant-numeric: tabular-nums;
+}
+
+.scheduling-assign-layout > .manual-palette,
+.scheduling-assign-layout > .calendar-panel {
+  width: 100%;
+  height: clamp(340px, calc(100vh - 440px), 640px);
+  max-height: none;
+  margin-bottom: 0;
+}
+
+@media (max-width: 1100px) {
+  .scheduling-assign-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .scheduling-assign-layout > .manual-palette,
+  .scheduling-assign-layout > .calendar-panel {
+    height: auto;
+    max-height: 520px;
+  }
+}
+
 .manual-task-item.is-locked {
   cursor: default;
   opacity: 0.82;
@@ -3015,7 +3060,7 @@ textarea {
 
 .day-agenda-item {
   display: grid;
-  grid-template-columns: 92px minmax(0, 1fr);
+  grid-template-columns: 112px minmax(0, 1fr);
   gap: 12px;
   padding: 10px 12px;
   border: 1px solid var(--line);
@@ -3024,10 +3069,19 @@ textarea {
 }
 
 .day-agenda-time {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   padding-top: 2px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.day-agenda-time-sep {
   color: var(--muted);
   font-size: 12px;
-  white-space: nowrap;
 }
 
 .day-agenda-main {

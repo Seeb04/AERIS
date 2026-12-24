@@ -27,12 +27,11 @@ function formatWhen(value) {
   if (!value) {
     return '—';
   }
-  return new Date(value).toLocaleString('en-GB', {
+  const date = new Date(value);
+  return `${date.toLocaleDateString('en-GB', {
     day: '2-digit',
     month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  })} · ${timeLabel(value)}`;
 }
 
 function shortId(id) {
@@ -74,9 +73,10 @@ function formatRange(start, end) {
 }
 
 function timeLabel(value) {
-  return new Date(value).toLocaleTimeString('en-GB', {
-    hour: '2-digit',
+  return new Date(value).toLocaleTimeString('en-US', {
+    hour: 'numeric',
     minute: '2-digit',
+    hour12: true,
   });
 }
 
@@ -467,7 +467,9 @@ function DayScheduleModal({ day, items, onClose }) {
           {sorted.map((item) => (
             <div className="day-agenda-item" key={item.id}>
               <span className="day-agenda-time u-mono">
-                {timeLabel(item.startAt)}–{timeLabel(item.endAt)}
+                <span>{timeLabel(item.startAt)}</span>
+                <span className="day-agenda-time-sep">to</span>
+                <span>{timeLabel(item.endAt)}</span>
               </span>
               <div className="day-agenda-main">
                 <div className="day-agenda-head">
@@ -1120,7 +1122,7 @@ export default function SchedulingPage() {
       </div>
 
       <Tabs
-        items={['Assign staff', 'Calendar', 'Proposals', 'Approved', 'Conflicts']}
+        items={['Assign staff', 'Proposals', 'Approved', 'Conflicts']}
         active={tab}
         onChange={setTab}
       />
@@ -1148,6 +1150,7 @@ export default function SchedulingPage() {
       ) : null}
 
       {status === 'ready' && tab === 'Assign staff' ? (
+        <div className="scheduling-assign-layout">
         <div className="manual-palette scroll-panel scroll-panel-lg">
               <SectionHeader
                 title="Assign staff"
@@ -1215,10 +1218,8 @@ export default function SchedulingPage() {
                 </div>
               )}
         </div>
-      ) : null}
 
-      {status === 'ready' && tab === 'Calendar' ? (
-            <div className="calendar-panel scroll-panel scroll-panel-lg">
+        <div className="calendar-panel scroll-panel scroll-panel-lg">
             <SectionHeader
               title="Schedule calendar"
               hint="Approved bookings are solid; proposals are dashed"
@@ -1390,7 +1391,8 @@ export default function SchedulingPage() {
                                 </span>
                                 <span className="capsule-title">{item.title}</span>
                                 <span className="capsule-time u-mono">
-                                  {timeLabel(item.startAt)}–{timeLabel(item.endAt)}
+                                  <span>{timeLabel(item.startAt)}</span>
+                                  <span>{timeLabel(item.endAt)}</span>
                                 </span>
                               </button>
                               {item.kind === 'conflict' ? (
@@ -1419,10 +1421,11 @@ export default function SchedulingPage() {
               <StatusTag tone="approved">Approved</StatusTag>
               <StatusTag tone="proposed">Proposed</StatusTag>
             </div>
-            </div>
+        </div>
+        </div>
       ) : null}
 
-      {status === 'ready' && !['Assign staff', 'Calendar'].includes(tab) ? (
+      {status === 'ready' && tab !== 'Assign staff' ? (
         <Card>
         {tab === 'Proposals' ? (
           proposed.length === 0 ? (

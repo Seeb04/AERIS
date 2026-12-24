@@ -243,12 +243,10 @@ describe('scheduling page', () => {
       'true',
     );
     expect(screen.getByText('WO-0001')).toBeInTheDocument();
-    expect(screen.queryByText('Schedule calendar')).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('tab', { name: 'Calendar' }));
     expect(screen.getByText('Schedule calendar')).toBeInTheDocument();
     expect(screen.getByText(/T-01/)).toBeInTheDocument();
-    expect(container.querySelector('.manual-palette')).toBeNull();
+    expect(container.querySelector('.manual-palette')).not.toBeNull();
+    expect(container.querySelectorAll('.scheduling-assign-layout > *')).toHaveLength(2);
     expect(container.querySelectorAll('.calendar-day')).toHaveLength(7);
 
     fireEvent.click(screen.getByRole('button', { name: '3 days' }));
@@ -262,7 +260,6 @@ describe('scheduling page', () => {
     const { container } = renderPage();
 
     await screen.findByText(/Manual task/);
-    fireEvent.click(screen.getByRole('tab', { name: 'Calendar' }));
     const today = new Date();
     const labelFor = (value) =>
       value.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric' });
@@ -288,7 +285,7 @@ describe('scheduling page', () => {
     const { container } = renderPage();
 
     await screen.findByText(/Manual task/);
-    expect(container.querySelector('.calendar-panel')).toBeNull();
+    expect(container.querySelectorAll('.scheduling-assign-layout > *')).toHaveLength(2);
     const locked = container.querySelector('.manual-task-item.is-locked');
     expect(locked).not.toBeNull();
     expect(within(locked).getByText('T-04')).toBeInTheDocument();
@@ -300,15 +297,14 @@ describe('scheduling page', () => {
     const { container } = renderPage();
 
     await screen.findByText(/Manual task/);
-    fireEvent.click(screen.getByRole('tab', { name: 'Calendar' }));
-    expect(container.querySelector('.manual-palette')).toBeNull();
     const days = container.querySelectorAll('.calendar-day');
     fireEvent.click(days[0]);
 
     let dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/WO-0001 · T-01/)).toBeInTheDocument();
     expect(within(dialog).getByText('Initial assessment')).toBeInTheDocument();
-    expect(dialog.querySelector('.day-agenda-time')).toHaveTextContent('03:00–04:00');
+    expect(dialog.querySelector('.day-agenda-time')).toHaveTextContent('3:00 AM');
+    expect(dialog.querySelector('.day-agenda-time')).toHaveTextContent('4:00 AM');
     expect(within(dialog).getByText(/Ayesha Khan.*Bay 1/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getAllByRole('button', { name: 'Close' }).at(-1));
 
@@ -321,7 +317,6 @@ describe('scheduling page', () => {
     renderPage();
 
     await screen.findByText(/Manual task/);
-    fireEvent.click(screen.getByRole('tab', { name: 'Calendar' }));
     fireEvent.click(screen.getByRole('button', { name: /T-01/ }));
 
     const dialog = await screen.findByRole('dialog');
@@ -338,7 +333,6 @@ describe('scheduling page', () => {
     renderPage();
 
     await screen.findByText(/Manual task/);
-    fireEvent.click(screen.getByRole('tab', { name: 'Calendar' }));
     fireEvent.click(
       screen.getByRole('button', {
         name: /Electrical: 0 of 1 available · booked by WO-0002/,
@@ -395,7 +389,6 @@ describe('scheduling page', () => {
     const { container } = renderPage();
 
     await screen.findByText(/Manual task/);
-    fireEvent.click(screen.getByRole('tab', { name: 'Calendar' }));
     const capsule = container.querySelector('.capsule.is-draggable');
     const days = container.querySelectorAll('.calendar-day');
     expect(capsule).not.toBeNull();
