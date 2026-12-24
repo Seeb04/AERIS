@@ -32,6 +32,20 @@ const proposed = {
       bayId: { id: 'b1', name: 'Bay 1', code: 'BAY-01' },
       status: 'proposed',
     },
+    {
+      taskId: {
+        id: 't4',
+        code: 'T-04',
+        title: 'Proposed task',
+        status: 'pending',
+        workOrderId: { id: 'wo1', code: 'WO-0001' },
+      },
+      startAt: localIso(1, 3),
+      endAt: localIso(1, 4),
+      technicianIds: [{ id: 'r1', name: 'Ayesha Khan', code: 'TEC-01' }],
+      bayId: null,
+      status: 'proposed',
+    },
   ],
   unscheduled: [
     {
@@ -81,6 +95,19 @@ const pendingTask = {
   workOrderId: { id: 'wo1', code: 'WO-0001', title: 'Routine inspection package' },
 };
 
+const proposedTask = {
+  id: 't4',
+  code: 'T-04',
+  title: 'Proposed task',
+  status: 'pending',
+  durationMinutes: 60,
+  windowStart: null,
+  windowEnd: null,
+  bayRequired: false,
+  qualificationRequirements: [],
+  workOrderId: { id: 'wo1', code: 'WO-0001', title: 'Routine inspection package' },
+};
+
 let calls;
 
 function reply(data) {
@@ -119,7 +146,7 @@ beforeEach(() => {
         return reply([proposed]);
       }
       if (target.includes('/tasks')) {
-        return reply([pendingTask]);
+        return reply([pendingTask, proposedTask]);
       }
       if (target.includes('/resources/availability')) {
         if (target.includes('type=technician')) {
@@ -251,6 +278,22 @@ describe('scheduling page', () => {
     expect(container.querySelector('.calendar-day .calendar-head')).toHaveTextContent(
       labelFor(today),
     );
+  });
+
+  it('shows tasks held by a proposed schedule as locked instead of hiding them', async () => {
+    const { container } = renderPage();
+
+    await screen.findByText(/Manual task/);
+    const layout = container.querySelector('.scheduling-assign-layout');
+    expect(layout.children).toHaveLength(2);
+    expect(layout.children[0]).toHaveClass('manual-palette');
+    expect(layout.children[1]).toHaveClass('calendar-panel');
+
+    const locked = container.querySelector('.manual-task-item.is-locked');
+    expect(locked).not.toBeNull();
+    expect(within(locked).getByText('T-04')).toBeInTheDocument();
+    expect(within(locked).getByText('In proposal')).toBeInTheDocument();
+    expect(within(locked).queryByRole('button', { name: /Schedule/ })).not.toBeInTheDocument();
   });
 
   it('opens a task detail popup from a calendar capsule', async () => {

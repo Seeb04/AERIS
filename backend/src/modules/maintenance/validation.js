@@ -112,7 +112,19 @@ export const workOrderAvailabilityQuerySchema = z.object({
 });
 
 export const listTasksQuerySchema = z.object({
-  status: z.enum(TASK_STATUSES).optional(),
+  status: z
+    .string()
+    .trim()
+    .min(1)
+    .transform((value) =>
+      value
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean),
+    )
+    .pipe(z.array(z.enum(TASK_STATUSES)).min(1))
+    .optional(),
+  limit: z.coerce.number().int().min(1).max(2000).optional(),
 });
 
 export { idParamsSchema };

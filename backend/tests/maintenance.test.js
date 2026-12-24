@@ -582,6 +582,45 @@ describe('technician task access', () => {
   });
 });
 
+describe('task listing filters', () => {
+  it('accepts multiple statuses and returns all matching tasks', async () => {
+    const { workOrder } = await createWorkOrder();
+    const first = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Pending task',
+      durationMinutes: 30,
+    });
+    const second = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Scheduled task',
+      durationMinutes: 30,
+    });
+    const third = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Completed task',
+      durationMinutes: 30,
+    });
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+    expect(third.status).toBe(201);
+
+    await post(`/api/v1/tasks/${second.body.data.id}/status`, { status: 'scheduled' });
+    await post(`/api/v1/tasks/${third.body.data.id}/status`, { status: 'in_progress' });
+    await post(`/api/v1/tasks/${third.body.data.id}/status`, { status: 'completed' });
+
+    const list = await agent.get('/api/v1/tasks?status=pending,scheduled');
+    expect(list.status).toBe(200);
+    expect(list.body.data.map((task) => task.title).sort()).toEqual([
+      'Pending task',
+      'Scheduled task',
+    ]);
+
+    const limited = await agent.get('/api/v1/tasks?status=pending,scheduled&limit=1');
+    expect(limited.status).toBe(200);
+    expect(limited.body.data).toHaveLength(1);
+
+    const invalid = await agent.get('/api/v1/tasks?status=wizard');
+    expect(invalid.status).toBe(400);
+  });
+});
+
 describe('work order availability indicators', () => {
   it('loads the availability context once for a batch of work orders', async () => {
     const first = await createWorkOrder({ title: 'Batch one', registration: 'PK-B1' });

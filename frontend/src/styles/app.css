@@ -2960,6 +2960,35 @@ textarea {
   scrollbar-color: var(--line-strong) transparent;
 }
 
+.scheduling-assign-layout {
+  display: grid;
+  grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
+  gap: var(--sp-5);
+  align-items: start;
+}
+
+.scheduling-assign-layout .manual-palette {
+  margin-bottom: 0;
+  max-height: var(--scroll-max-lg);
+}
+
+.scheduling-assign-layout .manual-task-item.is-locked {
+  cursor: default;
+  opacity: 0.82;
+}
+
+.scheduling-assign-layout .manual-task-item.is-locked:hover {
+  border-color: var(--line);
+  box-shadow: none;
+  transform: none;
+}
+
+@media (max-width: 1280px) {
+  .scheduling-assign-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* ============================================================
    Row layout fixes for larger type
    ============================================================ */

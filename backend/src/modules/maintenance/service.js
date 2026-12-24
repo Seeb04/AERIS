@@ -451,16 +451,19 @@ export async function setPrerequisites(id, prerequisiteIds) {
   return getTask(id);
 }
 
-export async function listAllTasks({ status } = {}) {
+export async function listAllTasks({ status, limit } = {}) {
   const filter = {};
   if (status) {
-    filter.status = status;
+    filter.status = Array.isArray(status) ? { $in: status } : status;
   }
-  return Task.find(filter)
+  const query = Task.find(filter)
     .populate('workOrderId', 'code title status')
     .populate('parts.partId', 'sku name')
-    .sort({ code: 1 })
-    .limit(200);
+    .sort({ workOrderId: 1, code: 1 });
+  if (limit) {
+    query.limit(limit);
+  }
+  return query;
 }
 
 export async function listMyTasks(user) {

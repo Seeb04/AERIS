@@ -747,14 +747,14 @@ export default function SchedulingPage() {
       Promise.all([
         api.schedules.list({ status: 'approved,proposed' }),
         api.workOrders.list(),
-        api.tasks.list({ status: 'pending' }),
+        api.tasks.list({ status: 'pending,scheduled' }),
       ]),
     [],
   );
 
   const schedules = data?.[0] ?? [];
   const workOrders = data?.[1] ?? [];
-  const pendingTasks = data?.[2] ?? [];
+  const openTasks = data?.[2] ?? [];
 
   const proposed = schedules.filter((schedule) => schedule.status === 'proposed');
   const approved = schedules.filter((schedule) => schedule.status === 'approved');
@@ -817,22 +817,29 @@ export default function SchedulingPage() {
 
   const calendarEntries = [...calendarItems, ...conflictCalendarItems];
 
-  const assignedTaskIds = useMemo(() => {
-    const ids = new Set();
+  const { approvedTaskIds, proposedTaskIds } = useMemo(() => {
+    const approvedIds = new Set();
+    const proposedIds = new Set();
     for (const schedule of schedules) {
-      if (!['approved', 'proposed'].includes(schedule.status)) {
+      const target =
+        schedule.status === 'approved'
+          ? approvedIds
+          : schedule.status === 'proposed'
+            ? proposedIds
+            : null;
+      if (!target) {
         continue;
       }
       for (const assignment of schedule.assignments ?? []) {
-        ids.add(String(assignment.taskId?.id ?? assignment.taskId));
+        target.add(String(assignment.taskId?.id ?? assignment.taskId));
       }
     }
-    return ids;
+    return { approvedTaskIds: approvedIds, proposedTaskIds: proposedIds };
   }, [schedules]);
 
   const manualTasks = useMemo(
-    () => pendingTasks.filter((task) => !assignedTaskIds.has(String(task.id))),
-    [pendingTasks, assignedTaskIds],
+    () => openTasks.filter((task) => !approvedTaskIds.has(String(task.id))),
+    [openTasks, approvedTaskIds],
   );
 
   const manualTaskGroups = useMemo(() => {
@@ -967,8 +974,8 @@ export default function SchedulingPage() {
     if (payload.kind === 'reschedule') {
       openReschedule(payload, day);
     } else if (payload.kind === 'manual') {
-      const task = pendingTasks.find((item) => String(item.id) === String(payload.taskId));
-      if (task) {
+      const task = openTasks.find((item) => String(item.id) === String(payload.taskId));
+      if (task && !proposedTaskIds.has(String(task.id))) {
         openManual(task, day);
       }
     }
@@ -1048,10 +1055,14 @@ export default function SchedulingPage() {
         onChange={setTab}
       />
 
-      <Card>
-        {status === 'loading' ? <TableSkeleton columns={5} /> : null}
+      {status === 'loading' ? (
+        <Card>
+          <TableSkeleton columns={5} />
+        </Card>
+      ) : null}
 
-        {status === 'error' ? (
+      {status === 'error' ? (
+        <Card>
           <Alert
             tone="conflict"
             title="Could not load schedules"
@@ -1063,18 +1074,19 @@ export default function SchedulingPage() {
           >
             {error?.message}
           </Alert>
-        ) : null}
+        </Card>
+      ) : null}
 
-        {status === 'ready' && tab === 'Assign staff' ? (
-          <>
+      {status === 'ready' && tab === 'Assign staff' ? (
+        <div className="scheduling-assign-layout">
             <div className="manual-palette scroll-panel scroll-panel-sm">
               <SectionHeader
                 title="Assign staff"
-                hint="Pick an unscheduled task, drag it onto a day, or use Schedule… to choose time, technicians and bay. Every assignment asks for confirmation."
+                hint="Pick an unscheduled task, drag it onto a day, or use Schedule… to choose time, technicians and bay. Tasks held in a proposed schedule wait for approval."
               />
               {manualTasks.length === 0 ? (
                 <EmptyState title="No unscheduled tasks">
-                  Every pending task already has an active assignment.
+                  Every open task already has an approved assignment.
                 </EmptyState>
               ) : (
                 <div className="manual-task-groups">
@@ -1088,37 +1100,46 @@ export default function SchedulingPage() {
                         </span>
                       </div>
                       <div className="manual-task-list">
-                        {group.tasks.map((task) => (
-                          <div
-                            key={task.id}
-                            className="manual-task-item"
-                            draggable
-                            onDragStart={(event) =>
-                              startDrag(event, { kind: 'manual', taskId: task.id })
-                            }
-                          >
-                            <div className="manual-task-main">
-                              <span className="manual-task-code u-mono">{task.code}</span>
-                              <span className="manual-task-title">{task.title}</span>
-                              <span className="manual-task-meta">
-                                {task.durationMinutes} min
-                                {task.qualificationRequirements?.length
-                                  ? ` · ${task.qualificationRequirements
-                                      .map((item) => `${item.count} × ${item.qualification}`)
-                                      .join(', ')}`
-                                  : ''}
-                                {task.bayRequired ? ' · bay required' : ''}
-                              </span>
-                            </div>
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-small"
-                              onClick={() => openManual(task)}
+                        {group.tasks.map((task) => {
+                          const inProposal = proposedTaskIds.has(String(task.id));
+                          return (
+                            <div
+                              key={task.id}
+                              className={`manual-task-item ${inProposal ? 'is-locked' : ''}`.trim()}
+                              draggable={!inProposal}
+                              onDragStart={(event) => {
+                                if (!inProposal) {
+                                  startDrag(event, { kind: 'manual', taskId: task.id });
+                                }
+                              }}
                             >
-                              Schedule…
-                            </button>
-                          </div>
-                        ))}
+                              <div className="manual-task-main">
+                                <span className="manual-task-code u-mono">{task.code}</span>
+                                <span className="manual-task-title">{task.title}</span>
+                                <span className="manual-task-meta">
+                                  {task.durationMinutes} min
+                                  {task.qualificationRequirements?.length
+                                    ? ` · ${task.qualificationRequirements
+                                        .map((item) => `${item.count} × ${item.qualification}`)
+                                        .join(', ')}`
+                                    : ''}
+                                  {task.bayRequired ? ' · bay required' : ''}
+                                </span>
+                              </div>
+                              {inProposal ? (
+                                <StatusTag tone="proposed">In proposal</StatusTag>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-small"
+                                  onClick={() => openManual(task)}
+                                >
+                                  Schedule…
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
                   ))}
@@ -1296,10 +1317,12 @@ export default function SchedulingPage() {
               <StatusTag tone="proposed">Proposed</StatusTag>
             </div>
             </div>
-          </>
-        ) : null}
+        </div>
+      ) : null}
 
-        {status === 'ready' && tab === 'Proposals' ? (
+      {status === 'ready' && tab !== 'Assign staff' ? (
+        <Card>
+        {tab === 'Proposals' ? (
           proposed.length === 0 ? (
             <EmptyState title="No proposals waiting">
               Generate a proposal to schedule pending tasks.
@@ -1353,7 +1376,7 @@ export default function SchedulingPage() {
           )
         ) : null}
 
-        {status === 'ready' && tab === 'Approved' ? (
+        {tab === 'Approved' ? (
           approved.length === 0 ? (
             <EmptyState title="No approved schedules">
               Approve a proposal to create the active allocation.
@@ -1396,7 +1419,7 @@ export default function SchedulingPage() {
           )
         ) : null}
 
-        {status === 'ready' && tab === 'Conflicts' ? (
+        {tab === 'Conflicts' ? (
           conflicts.length === 0 ? (
             <EmptyState title="No unresolved tasks">
               Every proposed task currently has an assignment.
@@ -1438,7 +1461,8 @@ export default function SchedulingPage() {
             </div>
           )
         ) : null}
-      </Card>
+        </Card>
+      ) : null}
 
       <GenerateModal
         open={generating}
