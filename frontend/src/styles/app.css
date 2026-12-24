@@ -2962,14 +2962,19 @@ textarea {
 
 .scheduling-assign-layout {
   display: grid;
-  grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--sp-5);
-  align-items: start;
+  align-items: stretch;
+}
+
+.scheduling-assign-layout > .manual-palette,
+.scheduling-assign-layout > .calendar-panel {
+  height: 100%;
+  max-height: var(--scroll-max-lg);
 }
 
 .scheduling-assign-layout .manual-palette {
   margin-bottom: 0;
-  max-height: var(--scroll-max-lg);
 }
 
 .scheduling-assign-layout .manual-task-item.is-locked {
@@ -2983,7 +2988,7 @@ textarea {
   transform: none;
 }
 
-@media (max-width: 1280px) {
+@media (max-width: 1100px) {
   .scheduling-assign-layout {
     grid-template-columns: minmax(0, 1fr);
   }
