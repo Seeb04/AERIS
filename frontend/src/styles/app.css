@@ -2961,15 +2961,15 @@ textarea {
 }
 
 .scheduling-assign-layout {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: flex;
+  flex-direction: column;
   gap: var(--sp-5);
-  align-items: stretch;
 }
 
 .scheduling-assign-layout > .manual-palette,
 .scheduling-assign-layout > .calendar-panel {
-  height: 100%;
+  width: 100%;
+  height: auto;
   max-height: var(--scroll-max-lg);
 }
 
@@ -2986,12 +2986,6 @@ textarea {
   border-color: var(--line);
   box-shadow: none;
   transform: none;
-}
-
-@media (max-width: 1100px) {
-  .scheduling-assign-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 /* ============================================================
