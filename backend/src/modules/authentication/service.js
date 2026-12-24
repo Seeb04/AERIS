@@ -118,6 +118,25 @@ export async function requestRoleChange(user, { role }, request) {
   return user;
 }
 
+export async function cancelRoleChange(user, request) {
+  if (!user.requestedRole) {
+    throw new AppError('NO_ROLE_REQUEST', 'You do not have a pending role request', 400);
+  }
+  const role = user.requestedRole;
+  user.requestedRole = null;
+  user.roleRequestedAt = null;
+  await user.save();
+  await recordAudit({
+    actor: user,
+    action: 'auth.role_request_cancelled',
+    entityType: 'user',
+    entityId: user.id,
+    metadata: { role },
+    request,
+  });
+  return user;
+}
+
 export async function verifyEmail({ token }, request) {
   const changed = await verifyPendingEmail(token, request);
   if (changed) {

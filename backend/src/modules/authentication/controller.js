@@ -74,6 +74,11 @@ export async function requestRoleChange(request, response) {
   response.json({ data: user.toSafeJSON() });
 }
 
+export async function cancelRoleRequest(request, response) {
+  const user = await service.cancelRoleChange(request.user, request);
+  response.json({ data: user.toSafeJSON() });
+}
+
 export async function signup(request, response) {
   const data = await service.signup(request.body, request);
   response.status(201).json({ data });

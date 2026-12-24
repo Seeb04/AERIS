@@ -575,6 +575,41 @@ describe('administrator user management', () => {
     expect(response.body.error.code).toBe('SELF_DISABLE');
   });
 
+  it('cancels a pending role request and leaves the account active', async () => {
+    const tech = await seedUser({ email: 'tech@aeris.test', role: 'technician' });
+    const agent = request.agent(app);
+    await login(agent, 'tech@aeris.test');
+    const header = await csrf(agent);
+
+    const requested = await agent
+      .post('/api/v1/auth/role-request')
+      .set('x-csrf-token', header)
+      .send({ role: 'manager' });
+    expect(requested.status).toBe(200);
+    expect((await User.findById(tech.id)).status).toBe('active');
+    expect((await agent.get('/api/v1/users')).status).toBe(403);
+
+    const cancelled = await agent
+      .delete('/api/v1/auth/role-request')
+      .set('x-csrf-token', header);
+    expect(cancelled.status).toBe(200);
+    expect(cancelled.body.data).toMatchObject({
+      role: 'technician',
+      status: 'active',
+      requestedRole: null,
+      roleRequestedAt: null,
+    });
+    expect(
+      await AuditLog.exists({ action: 'auth.role_request_cancelled', entityId: tech.id }),
+    ).toBeTruthy();
+
+    const again = await agent
+      .delete('/api/v1/auth/role-request')
+      .set('x-csrf-token', header);
+    expect(again.status).toBe(400);
+    expect(again.body.error.code).toBe('NO_ROLE_REQUEST');
+  });
+
   it('lets a user request a role change and an administrator approve it', async () => {
     const tech = await seedUser({ email: 'tech@aeris.test', role: 'technician' });
     await seedUser();

@@ -82,3 +82,4 @@ authRouter.post(
   validate({ body: roleRequestSchema }),
   controller.requestRoleChange,
 );
+authRouter.delete('/role-request', requireAuth, controller.cancelRoleRequest);
