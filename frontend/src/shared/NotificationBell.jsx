@@ -30,19 +30,38 @@ function formatWhen(value) {
   });
 }
 
+// Matches the --dur-2 token used by the panel's close animation.
+const PANEL_ANIMATION_MS = 240;
+
 export default function NotificationBell() {
   const { user, refresh } = useAuth();
   const [open, setOpen] = useState(false);
+  const [panelMounted, setPanelMounted] = useState(false);
   const [items, setItems] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [error, setError] = useState(null);
   const wrapRef = useRef(null);
   const mountedRef = useRef(true);
+  const closeTimerRef = useRef(null);
+
+  const closePanel = useCallback(() => {
+    setOpen(false);
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+    }
+    closeTimerRef.current = setTimeout(() => {
+      closeTimerRef.current = null;
+      setPanelMounted(false);
+    }, PANEL_ANIMATION_MS);
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      if (closeTimerRef.current) {
+        clearTimeout(closeTimerRef.current);
+      }
     };
   }, []);
 
@@ -87,12 +106,12 @@ export default function NotificationBell() {
     }
     const onPointerDown = (event) => {
       if (wrapRef.current && !wrapRef.current.contains(event.target)) {
-        setOpen(false);
+        closePanel();
       }
     };
     const onKeyDown = (event) => {
       if (event.key === 'Escape') {
-        setOpen(false);
+        closePanel();
       }
     };
     document.addEventListener('mousedown', onPointerDown);
@@ -101,19 +120,28 @@ export default function NotificationBell() {
       document.removeEventListener('mousedown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [open]);
+  }, [open, closePanel]);
 
   if (!user) {
     return null;
   }
 
-  const toggle = () => {
-    if (open) {
-      setOpen(false);
-      return;
+  const openPanel = () => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
     }
+    setPanelMounted(true);
     setOpen(true);
     load({ refreshRole: true });
+  };
+
+  const toggle = () => {
+    if (open) {
+      closePanel();
+      return;
+    }
+    openPanel();
   };
 
   const markRead = async (item) => {
@@ -177,8 +205,12 @@ export default function NotificationBell() {
         <BellIcon />
         {unreadCount > 0 ? <span className="notif-badge">{badge}</span> : null}
       </button>
-      {open ? (
-        <div className="notif-panel" role="region" aria-label="Notifications">
+      {(open || panelMounted) && user ? (
+        <div
+          className={`notif-panel ${open ? '' : 'is-closing'}`.trim()}
+          role="region"
+          aria-label="Notifications"
+        >
           <div className="notif-head">
             <strong>Notifications</strong>
             {unreadCount > 0 ? (

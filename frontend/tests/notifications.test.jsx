@@ -94,6 +94,25 @@ describe('notification bell', () => {
     expect(await screen.findByRole('button', { name: 'Notifications' })).toBeInTheDocument();
   });
 
+  it('keeps the panel mounted while the close animation finishes', async () => {
+    render(<NotificationBell />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Notifications, 1 unread' }));
+    expect(screen.getByRole('region', { name: 'Notifications' })).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByRole('region', { name: 'Notifications' })).toHaveClass('is-closing');
+    expect(
+      screen.getByRole('button', { name: 'Notifications, 1 unread' }),
+    ).toHaveAttribute('aria-expanded', 'false');
+
+    await waitFor(
+      () => {
+        expect(screen.queryByRole('region', { name: 'Notifications' })).not.toBeInTheDocument();
+      },
+      { timeout: 1500 },
+    );
+  });
+
   it('renders without a user and shows an inline error when the fetch fails', async () => {
     state.user = null;
     const signedOut = render(<NotificationBell />);
