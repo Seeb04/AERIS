@@ -2,10 +2,21 @@ import { useState } from 'react';
 
 import { api } from '../../shared/api.js';
 import { ROLE_LABELS, useAuth, useViewer } from '../../shared/auth.jsx';
-import { Card, Modal, PageHeader, SectionHeader } from '../../shared/ui.jsx';
+import { Card, Modal, PageHeader, SectionHeader, StatusTag } from '../../shared/ui.jsx';
 
 const EMPTY_EMAIL = { newEmail: '', currentPassword: '' };
 const EMPTY_PASSWORD = { currentPassword: '', newPassword: '', confirm: '' };
+
+function formatRequestedAt(value) {
+  if (!value) {
+    return null;
+  }
+  return new Date(value).toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
 
 export default function AccountPage() {
   const viewer = useViewer();
@@ -17,6 +28,7 @@ export default function AccountPage() {
   const [roleBusy, setRoleBusy] = useState(false);
   const [roleNotice, setRoleNotice] = useState(null);
   const [roleError, setRoleError] = useState(null);
+  const [roleActionError, setRoleActionError] = useState(null);
 
   const [emailForm, setEmailForm] = useState(EMPTY_EMAIL);
   const [emailNotice, setEmailNotice] = useState(null);
@@ -116,7 +128,23 @@ export default function AccountPage() {
     setRoleChoice(next);
     setRoleError(null);
     setRoleNotice(null);
+    setRoleActionError(null);
     setRoleOpen(true);
+  };
+
+  const cancelRole = async () => {
+    setRoleBusy(true);
+    setRoleActionError(null);
+    setRoleNotice(null);
+    try {
+      await api.auth.cancelRoleRequest();
+      await refresh();
+      setRoleNotice('Role request cancelled.');
+    } catch (failure) {
+      setRoleActionError(failure.message);
+    } finally {
+      setRoleBusy(false);
+    }
   };
 
   const submitRole = async (event) => {
@@ -197,10 +225,23 @@ export default function AccountPage() {
           </div>
           {viewer?.requestedRole ? (
             <div>
-              <dt>Requested role</dt>
+              <dt>Role request</dt>
               <dd>
-                {ROLE_LABELS[viewer.requestedRole] ?? viewer.requestedRole} · waiting for an
-                administrator
+                <span>{ROLE_LABELS[viewer.requestedRole] ?? viewer.requestedRole}</span>
+                <StatusTag tone="requested">Pending approval</StatusTag>
+                {viewer.roleRequestedAt ? (
+                  <span className="u-micro">
+                    Requested {formatRequestedAt(viewer.roleRequestedAt)}
+                  </span>
+                ) : null}
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-small"
+                  onClick={cancelRole}
+                  disabled={roleBusy}
+                >
+                  {roleBusy ? 'Cancelling…' : 'Cancel request'}
+                </button>
               </dd>
             </div>
           ) : null}
@@ -229,6 +270,7 @@ export default function AccountPage() {
         </dl>
         {verifyNotice ? <p className="card-footnote">{verifyNotice}</p> : null}
         {verifyError ? <p className="form-error">{verifyError}</p> : null}
+        {roleActionError ? <p className="form-error">{roleActionError}</p> : null}
         {roleNotice ? <p className="card-footnote">{roleNotice}</p> : null}
       </Card>
 

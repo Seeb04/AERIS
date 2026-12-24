@@ -18,9 +18,7 @@ vi.mock('../src/shared/auth.jsx', async (importOriginal) => {
     ...actual,
     useViewer: () => state.user,
     useAuth: () => ({
-      refresh: async () => {
-        state.user = { ...state.user, requestedRole: 'manager' };
-      },
+      refresh: async () => {},
     }),
   };
 });
@@ -35,7 +33,7 @@ let calls;
 
 beforeEach(() => {
   calls = [];
-  state.user = { ...state.user, requestedRole: null };
+  state.user = { ...state.user, requestedRole: null, roleRequestedAt: null };
   vi.stubGlobal(
     'fetch',
     vi.fn((url, options = {}) => {
@@ -44,8 +42,17 @@ beforeEach(() => {
       if (target.includes('/auth/csrf')) {
         return reply({ token: 'test-token' });
       }
-      if (target.includes('/auth/role-request')) {
-        return reply({ ...state.user, requestedRole: 'manager' });
+      if (target.includes('/auth/role-request') && options.method === 'POST') {
+        state.user = {
+          ...state.user,
+          requestedRole: JSON.parse(options.body).role,
+          roleRequestedAt: '2026-12-24T08:00:00.000Z',
+        };
+        return reply(state.user);
+      }
+      if (target.includes('/auth/role-request') && options.method === 'DELETE') {
+        state.user = { ...state.user, requestedRole: null, roleRequestedAt: null };
+        return reply(state.user);
       }
       return reply({});
     }),
@@ -57,7 +64,7 @@ afterEach(() => {
 });
 
 describe('account role request', () => {
-  it('requests a role change and shows it waiting for an administrator', async () => {
+  it('requests a role change and shows the pending status', async () => {
     render(<AccountPage />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Request role change' }));
@@ -69,12 +76,34 @@ describe('account role request', () => {
     expect(
       await screen.findByText(/Role change to MRO Manager requested/),
     ).toBeInTheDocument();
-    expect(await screen.findByText(/waiting for an administrator/)).toBeInTheDocument();
+    expect(await screen.findByText('Pending approval')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel request' })).toBeInTheDocument();
     await waitFor(() => {
       const call = calls.find((item) => item.url.includes('/auth/role-request'));
       expect(call).toBeDefined();
       expect(call.method).toBe('POST');
       expect(JSON.parse(call.body)).toEqual({ role: 'manager' });
     });
+  });
+
+  it('cancels a pending role request from the account page', async () => {
+    state.user = {
+      ...state.user,
+      requestedRole: 'manager',
+      roleRequestedAt: '2026-12-24T08:00:00.000Z',
+    };
+    render(<AccountPage />);
+
+    expect(screen.getByText('Pending approval')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel request' }));
+
+    expect(await screen.findByText('Role request cancelled.')).toBeInTheDocument();
+    await waitFor(() => {
+      const call = calls.find(
+        (item) => item.url.includes('/auth/role-request') && item.method === 'DELETE',
+      );
+      expect(call).toBeDefined();
+    });
+    expect(screen.queryByText('Pending approval')).not.toBeInTheDocument();
   });
 });

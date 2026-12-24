@@ -101,6 +101,7 @@ export const api = {
     sendVerification: () => request('/auth/verification', { method: 'POST' }),
     requestRoleChange: (payload) =>
       request('/auth/role-request', { method: 'POST', body: JSON.stringify(payload) }),
+    cancelRoleRequest: () => request('/auth/role-request', { method: 'DELETE' }),
   },
   clients: {
     list: (params) => request(`/clients${query(params)}`),
