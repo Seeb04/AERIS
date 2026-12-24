@@ -22,6 +22,10 @@ vi.mock('../src/shared/useHealth.js', () => ({
   useHealth: () => ({ status: 'online', database: 'connected' }),
 }));
 
+vi.mock('../src/shared/NotificationBell.jsx', () => ({
+  default: () => null,
+}));
+
 import AppShell from '../src/app/AppShell.jsx';
 import RequireRole from '../src/app/RequireRole.jsx';
 

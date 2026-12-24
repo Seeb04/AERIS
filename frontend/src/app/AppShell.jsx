@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 
 import { ROLE_LABELS, useAuth } from '../shared/auth.jsx';
+import NotificationBell from '../shared/NotificationBell.jsx';
 import ThemeToggle from '../shared/ThemeToggle.jsx';
 import { useHealth } from '../shared/useHealth.js';
 import { canSeeAdministration, canSeeDashboard, groupsForRole } from './navigation.js';
@@ -194,6 +195,7 @@ export default function AppShell() {
             <div className="topbar-crumb">{topbarCrumb(location.pathname)}</div>
           </div>
           <div className="topbar-right">
+            <NotificationBell />
             <ThemeToggle />
             <span className={`api-chip api-${health.status}`}>
               <span className="api-dot" aria-hidden="true" />

@@ -103,6 +103,11 @@ export const api = {
       request('/auth/role-request', { method: 'POST', body: JSON.stringify(payload) }),
     cancelRoleRequest: () => request('/auth/role-request', { method: 'DELETE' }),
   },
+  notifications: {
+    list: () => request('/notifications'),
+    read: (id) => request(`/notifications/${id}/read`, { method: 'POST' }),
+    readAll: () => request('/notifications/read-all', { method: 'POST' }),
+  },
   clients: {
     list: (params) => request(`/clients${query(params)}`),
     create: (payload) => request('/clients', { method: 'POST', body: JSON.stringify(payload) }),
