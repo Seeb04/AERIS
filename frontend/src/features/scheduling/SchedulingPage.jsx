@@ -58,6 +58,21 @@ function addDays(value, days) {
   return date;
 }
 
+function formatRange(start, end) {
+  const sameYear = start.getFullYear() === end.getFullYear();
+  const startLabel = start.toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    ...(sameYear ? {} : { year: 'numeric' }),
+  });
+  const endLabel = end.toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+  return `${startLabel} – ${endLabel}`;
+}
+
 function timeLabel(value) {
   return new Date(value).toLocaleTimeString('en-GB', {
     hour: '2-digit',
@@ -716,6 +731,7 @@ function ManualScheduleModal({ request, onClose, onDone }) {
 export default function SchedulingPage() {
   const [tab, setTab] = useState('Assign staff');
   const [range, setRange] = useState(7);
+  const [calendarAnchor, setCalendarAnchor] = useState(() => startOfDay(new Date()));
   const [generating, setGenerating] = useState(false);
   const [repairing, setRepairing] = useState(null);
   const [busyId, setBusyId] = useState(null);
@@ -835,19 +851,20 @@ export default function SchedulingPage() {
     return [...groups.values()].sort((left, right) => left.code.localeCompare(right.code));
   }, [manualTasks]);
 
-  const calendarStart = startOfDay(
-    calendarEntries.length
-      ? calendarEntries.reduce(
-          (earliest, item) =>
-            new Date(item.startAt) < earliest ? new Date(item.startAt) : earliest,
-          new Date(calendarEntries[0].startAt),
-        )
-      : new Date(),
-  );
+  const calendarStart = startOfDay(calendarAnchor);
 
   const calendarDays = Array.from({ length: range }, (_, index) =>
     addDays(calendarStart, index),
   );
+  const calendarEnd = addDays(calendarStart, range - 1);
+
+  const shiftCalendar = (days) => {
+    setCalendarAnchor((current) => addDays(current, days));
+  };
+
+  const resetCalendar = () => {
+    setCalendarAnchor(startOfDay(new Date()));
+  };
 
   const byDay = new Map();
   for (const item of calendarEntries) {
@@ -1114,17 +1131,43 @@ export default function SchedulingPage() {
               title="Schedule calendar"
               hint="Approved bookings are solid; proposals are dashed"
               action={
-                <div className="range-row">
-                  {[3, 7, 30].map((value) => (
+                <div className="calendar-actions">
+                  <span className="calendar-range u-mono">
+                    {formatRange(calendarStart, calendarEnd)}
+                  </span>
+                  <div className="calendar-nav">
                     <button
-                      key={value}
                       type="button"
-                      className={`chip ${range === value ? 'is-active' : ''}`.trim()}
-                      onClick={() => setRange(value)}
+                      className="chip"
+                      onClick={() => shiftCalendar(-range)}
+                      aria-label={`Previous ${range} days`}
                     >
-                      {value} days
+                      Prev
                     </button>
-                  ))}
+                    <button type="button" className="chip" onClick={resetCalendar}>
+                      Today
+                    </button>
+                    <button
+                      type="button"
+                      className="chip"
+                      onClick={() => shiftCalendar(range)}
+                      aria-label={`Next ${range} days`}
+                    >
+                      Next
+                    </button>
+                  </div>
+                  <div className="range-row">
+                    {[3, 7, 30].map((value) => (
+                      <button
+                        key={value}
+                        type="button"
+                        className={`chip ${range === value ? 'is-active' : ''}`.trim()}
+                        onClick={() => setRange(value)}
+                      >
+                        {value} days
+                      </button>
+                    ))}
+                  </div>
                 </div>
               }
             />

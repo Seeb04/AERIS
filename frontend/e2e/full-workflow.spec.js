@@ -303,6 +303,7 @@ test('work orders and tasks are record-addressable', async ({ page }) => {
 });
 
 test('scheduling capsules open task and conflict detail popups', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-12T10:00:00+05:00') });
   await page.goto('/login');
   await page.getByLabel('Email').fill('admin@aeris.example');
   await page.getByLabel('Password').fill('ChangeMe-12345');
@@ -401,6 +402,7 @@ test('theme toggle switches modes and persists across reloads', async ({ page })
 });
 
 test('manual scheduling uses drag, confirmation, and cancelling a dragged booking', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-12T10:00:00+05:00') });
   await page.goto('/login');
   await page.getByLabel('Email').fill('admin@aeris.example');
   await page.getByLabel('Password').fill('ChangeMe-12345');

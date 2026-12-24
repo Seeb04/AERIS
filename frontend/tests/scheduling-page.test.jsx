@@ -4,6 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SchedulingPage from '../src/features/scheduling/SchedulingPage.jsx';
 
+function localIso(daysFromToday, hour = 3) {
+  const date = new Date();
+  date.setHours(0, 0, 0, 0);
+  date.setDate(date.getDate() + daysFromToday);
+  date.setHours(hour, 0, 0, 0);
+  return date.toISOString();
+}
+
 const proposed = {
   id: 'schedule-1',
   kind: 'initial',
@@ -18,8 +26,8 @@ const proposed = {
         status: 'scheduled',
         workOrderId: { id: 'wo1', code: 'WO-0001' },
       },
-      startAt: '2026-12-14T03:00:00.000Z',
-      endAt: '2026-12-14T04:00:00.000Z',
+      startAt: localIso(0, 3),
+      endAt: localIso(0, 4),
       technicianIds: [{ id: 'r1', name: 'Ayesha Khan', code: 'TEC-01' }],
       bayId: { id: 'b1', name: 'Bay 1', code: 'BAY-01' },
       status: 'proposed',
@@ -32,8 +40,8 @@ const proposed = {
         code: 'T-02',
         title: 'Electrical inspection',
         workOrderId: { id: 'wo1', code: 'WO-0001' },
-        windowStart: '2026-12-15T03:00:00.000Z',
-        windowEnd: '2026-12-15T05:00:00.000Z',
+        windowStart: localIso(1, 3),
+        windowEnd: localIso(1, 5),
       },
       reason: 'No feasible slot',
       conflicts: ['Electrical: 0 of 1 available · booked by WO-0002'],
@@ -218,6 +226,31 @@ describe('scheduling page', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '30 days' }));
     expect(container.querySelectorAll('.month-cell')).toHaveLength(30);
+  });
+
+  it('starts the calendar on the current date and can move between ranges', async () => {
+    const { container } = renderPage();
+
+    await screen.findByText(/Manual task/);
+    const today = new Date();
+    const labelFor = (value) =>
+      value.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric' });
+
+    expect(container.querySelector('.calendar-day .calendar-head')).toHaveTextContent(
+      labelFor(today),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Previous 7 days' }));
+    const previous = new Date(today);
+    previous.setDate(previous.getDate() - 7);
+    expect(container.querySelector('.calendar-day .calendar-head')).toHaveTextContent(
+      labelFor(previous),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Today' }));
+    expect(container.querySelector('.calendar-day .calendar-head')).toHaveTextContent(
+      labelFor(today),
+    );
   });
 
   it('opens a task detail popup from a calendar capsule', async () => {
