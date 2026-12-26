@@ -820,7 +820,16 @@
   }
 
   .ops-column {
+    display: block;
     grid-row: auto;
+  }
+
+  .ops-column .ops-panel {
+    overflow: visible;
+  }
+
+  .ops-column .ops-panel + .ops-panel {
+    margin-top: var(--sp-3);
   }
 
   .ops-attention {
@@ -835,5 +844,34 @@
   .queue-list {
     max-height: none;
     overflow-y: visible;
+  }
+}
+
+@media (max-width: 640px) {
+  .ops-att-row {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 8px 10px;
+  }
+
+  .ops-att-main {
+    flex: 1 1 calc(100% - 44px);
+  }
+
+  .ops-att-main span {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+  }
+
+  .ops-att-row .ops-sev {
+    margin-left: 42px;
+  }
+
+  .ops-att-action {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin-left: auto;
   }
 }

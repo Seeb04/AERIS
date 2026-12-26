@@ -117,6 +117,25 @@ test.describe('phone', () => {
 
   test('scheduling opens on a one-day view and the tap-to-schedule dialog fits the phone', async ({ page }) => {
     await signIn(page);
+
+    // Create a pending task through the phone UI so this spec does not depend on
+    // which seeded tasks earlier desktop specs have already scheduled.
+    await page.goto('/work-orders');
+    await page.getByRole('button', { name: 'New work order' }).click();
+    const form = page.getByRole('dialog');
+    await form.getByLabel('Client').selectOption({ label: 'Northstar Aviation' });
+    await form.getByLabel('Aircraft').selectOption({ index: 1 });
+    await form.getByLabel('Title').fill('Phone layout check');
+    await form.getByRole('button', { name: 'Add task' }).click();
+    const taskCard = form.locator('.task-draft-card').first();
+    await taskCard.getByLabel('Task title').fill('Phone check task');
+    await taskCard.getByLabel('Duration (minutes)').fill('60');
+    await taskCard
+      .getByLabel('Qualification slots (name:count, comma separated)')
+      .fill('General:1');
+    await form.getByRole('button', { name: 'Create work order' }).click();
+    await expect(page.getByRole('heading', { name: 'Phone layout check' })).toBeVisible();
+
     await page.goto('/scheduling');
     await expect(page.getByRole('heading', { name: 'Scheduling' })).toBeVisible();
 
@@ -124,7 +143,10 @@ test.describe('phone', () => {
     await expect(page.locator('.calendar-day')).toHaveCount(1);
     await expectNoPageOverflow(page);
 
-    const schedule = page.getByRole('button', { name: 'Schedule…' }).first();
+    const schedule = page
+      .locator('.manual-task-item')
+      .filter({ hasText: 'Phone check task' })
+      .getByRole('button', { name: 'Schedule…' });
     await expect(schedule).toBeVisible();
     const scheduleBox = await schedule.boundingBox();
     expect(scheduleBox.height).toBeGreaterThanOrEqual(44);
@@ -154,7 +176,41 @@ test.describe('phone', () => {
     await expectNoPageOverflow(page);
   });
 
-  // Task 4 adds its phone route sweep here.
+  test('every main route fits 390px and 360px without page-level horizontal scrolling', async ({ page }) => {
+    test.setTimeout(180_000);
+    await signIn(page);
+    const routes = [
+      '/',
+      '/queue',
+      '/work-orders',
+      '/scheduling',
+      '/clients',
+      '/resources',
+      '/inventory',
+      '/finance',
+      '/reports',
+      '/administration',
+      '/account',
+    ];
+
+    for (const width of [390, 360]) {
+      await page.setViewportSize({ width, height: 800 });
+      for (const route of routes) {
+        await page.goto(route);
+        await expect(page.locator('h1').first()).toBeVisible();
+        await expectNoPageOverflow(page);
+        if (process.env.MOBILE_AUDIT === '1') {
+          const name = route === '/' ? 'dashboard' : route.slice(1).replaceAll('/', '-');
+          // Let the 280ms page-enter animation finish so screenshots are not faded.
+          await page.waitForTimeout(350);
+          await page.screenshot({
+            path: `test-results/mobile-audit-${width}-${name}.png`,
+            fullPage: true,
+          });
+        }
+      }
+    }
+  });
 });
 
 test.describe('desktop', () => {

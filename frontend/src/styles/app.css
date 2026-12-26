@@ -4319,4 +4319,21 @@ textarea {
     flex-direction: row;
     gap: 6px;
   }
+
+  /* Detail lists (account, modal details): label above value, values wrap. */
+  .detail-list > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .account-detail dd {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: var(--sp-2);
+  }
+
+  .account-detail dd > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
 }
