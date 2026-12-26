@@ -19,9 +19,9 @@ vi.mock('../src/shared/NotificationBell.jsx', () => ({ default: () => null }));
 
 import AppShell from '../src/app/AppShell.jsx';
 
-function renderShell() {
+function renderShell(path = '/') {
   return render(
-    <MemoryRouter initialEntries={['/']}>
+    <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route element={<AppShell />}>
           <Route index element={<div>dashboard body</div>} />
@@ -79,5 +79,23 @@ describe('mobile navigation drawer', () => {
     expect(shell).not.toHaveClass('is-mobile-nav-open');
     expect(document.body).not.toHaveClass('nav-open');
     expect(menu).toHaveFocus();
+  });
+
+  it('moves focus into the drawer when it opens', () => {
+    renderShell();
+    fireEvent.click(screen.getByRole('button', { name: 'Open menu' }));
+    expect(screen.getByRole('button', { name: 'Close menu' })).toHaveFocus();
+  });
+
+  it('closes the drawer when the link for the current page is tapped', () => {
+    const { container } = renderShell('/queue');
+    const shell = container.querySelector('.shell');
+    fireEvent.click(screen.getByRole('button', { name: 'Open menu' }));
+    expect(shell).toHaveClass('is-mobile-nav-open');
+
+    fireEvent.click(within(screen.getByRole('navigation')).getByRole('link', { name: 'Queue' }));
+
+    expect(shell).not.toHaveClass('is-mobile-nav-open');
+    expect(document.body).not.toHaveClass('nav-open');
   });
 });

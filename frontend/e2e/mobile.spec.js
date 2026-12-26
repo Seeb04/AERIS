@@ -63,6 +63,9 @@ test.describe('phone', () => {
   test('headers, action bars and tabs fit the phone width with 44px targets', async ({ page }) => {
     await signIn(page);
 
+    const opsLinkBox = await page.locator('.ops-link').first().boundingBox();
+    expect(opsLinkBox.height).toBeGreaterThanOrEqual(44);
+
     await page.goto('/work-orders');
     await expect(page.getByRole('heading', { name: 'Work orders' })).toBeVisible();
     await expectNoPageOverflow(page);
@@ -70,6 +73,7 @@ test.describe('phone', () => {
     const actionBox = await newWorkOrder.boundingBox();
     expect(actionBox.x).toBeGreaterThanOrEqual(0);
     expect(actionBox.x + actionBox.width).toBeLessThanOrEqual(390);
+    expect(actionBox.height).toBeGreaterThanOrEqual(44);
 
     await page.goto('/inventory');
     await expect(page.getByRole('heading', { name: 'Inventory' })).toBeVisible();
@@ -80,6 +84,13 @@ test.describe('phone', () => {
     await page.goto('/scheduling');
     const chipBox = await page.getByRole('button', { name: '7 days', exact: true }).boundingBox();
     expect(chipBox.height).toBeGreaterThanOrEqual(44);
+
+    await page.getByRole('button', { name: 'Open menu' }).click();
+    const groupBox = await page
+      .getByRole('navigation')
+      .getByRole('button', { name: 'Maintenance' })
+      .boundingBox();
+    expect(groupBox.height).toBeGreaterThanOrEqual(44);
   });
 
   test('a tall modal opens as a bottom sheet that stays inside the viewport', async ({ page }) => {

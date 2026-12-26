@@ -4225,6 +4225,25 @@ textarea {
     width: 44px;
     height: 44px;
   }
+
+  .nav-group-label {
+    min-height: 44px;
+  }
+
+  .link-button,
+  .back-link,
+  .ops-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .login-skip {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+  }
 }
 
 /* ---------- phone scheduling: one column, single day by default (<=640px) ---------- */
@@ -4299,8 +4318,8 @@ textarea {
   }
 
   .month-capsule-button {
-    min-height: 36px;
-    padding: 6px 10px;
+    min-height: 44px;
+    padding: 14px 10px;
     border: 1px solid var(--line);
     border-radius: var(--r-control);
     background: var(--surface);

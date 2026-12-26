@@ -50,6 +50,7 @@ export default function AppShell() {
   );
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const menuButtonRef = useRef(null);
+  const closeButtonRef = useRef(null);
 
   const toggleSidebar = () => {
     setSidebarOpen((open) => {
@@ -67,13 +68,14 @@ export default function AppShell() {
 
   useEffect(() => {
     setMobileNavOpen(false);
-  }, [location.pathname]);
+  }, [location.key]);
 
   useEffect(() => {
     if (!mobileNavOpen) {
       return undefined;
     }
     document.body.classList.add('nav-open');
+    closeButtonRef.current?.focus();
     const onKeyDown = (event) => {
       if (event.key === 'Escape') {
         closeMobileNav(true);
@@ -140,6 +142,7 @@ export default function AppShell() {
             ‹
           </button>
           <button
+            ref={closeButtonRef}
             type="button"
             className="sidebar-close"
             onClick={() => closeMobileNav(true)}
