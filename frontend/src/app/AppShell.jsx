@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 
 import { ROLE_LABELS, useAuth } from '../shared/auth.jsx';
@@ -48,6 +48,8 @@ export default function AppShell() {
   const [sidebarOpen, setSidebarOpen] = useState(
     () => localStorage.getItem('aeris.sidebar') !== 'collapsed',
   );
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const menuButtonRef = useRef(null);
 
   const toggleSidebar = () => {
     setSidebarOpen((open) => {
@@ -55,6 +57,34 @@ export default function AppShell() {
       return !open;
     });
   };
+
+  const closeMobileNav = (restoreFocus = false) => {
+    setMobileNavOpen(false);
+    if (restoreFocus) {
+      menuButtonRef.current?.focus();
+    }
+  };
+
+  useEffect(() => {
+    setMobileNavOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!mobileNavOpen) {
+      return undefined;
+    }
+    document.body.classList.add('nav-open');
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        closeMobileNav(true);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.classList.remove('nav-open');
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mobileNavOpen]);
 
   const role = auth.user?.role ?? 'manager';
   const groups = groupsForRole(role);
@@ -71,7 +101,13 @@ export default function AppShell() {
   }, [location.pathname, groups]);
 
   return (
-    <div className={`shell ${sidebarOpen ? '' : 'is-sidebar-collapsed'}`.trim()}>
+    <div
+      className={`shell ${sidebarOpen ? '' : 'is-sidebar-collapsed'} ${
+        mobileNavOpen ? 'is-mobile-nav-open' : ''
+      }`
+        .replace(/\s+/g, ' ')
+        .trim()}
+    >
       {sidebarOpen ? null : (
         <button
           type="button"
@@ -80,7 +116,14 @@ export default function AppShell() {
           aria-label="Show menu"
         />
       )}
-      <aside className="sidebar">
+      {mobileNavOpen ? (
+        <div
+          className="sidebar-backdrop"
+          role="presentation"
+          onClick={() => closeMobileNav(true)}
+        />
+      ) : null}
+      <aside id="app-sidebar" className="sidebar">
         <div className="brand">
           <BrandMark />
           <div>
@@ -95,6 +138,14 @@ export default function AppShell() {
             aria-expanded={sidebarOpen}
           >
             ‹
+          </button>
+          <button
+            type="button"
+            className="sidebar-close"
+            onClick={() => closeMobileNav(true)}
+            aria-label="Close menu"
+          >
+            ×
           </button>
         </div>
 
@@ -191,6 +242,25 @@ export default function AppShell() {
       <div className="main">
         <header className="topbar">
           <div className="topbar-left">
+            <button
+              ref={menuButtonRef}
+              type="button"
+              className="topbar-menu"
+              onClick={() => setMobileNavOpen(true)}
+              aria-label="Open menu"
+              aria-controls="app-sidebar"
+              aria-expanded={mobileNavOpen}
+            >
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+                <path
+                  d="M4 7h16M4 12h16M4 17h16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </button>
             <div className="topbar-crumb">{topbarCrumb(location.pathname)}</div>
           </div>
           <div className="topbar-right">
