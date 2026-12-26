@@ -812,3 +812,28 @@
   height: 11px;
   flex-shrink: 0;
 }
+
+@media (max-width: 720px) {
+  .ops-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: auto;
+  }
+
+  .ops-column {
+    grid-row: auto;
+  }
+
+  .ops-attention {
+    grid-column: auto;
+  }
+
+  .ops-tile {
+    min-width: 0;
+    padding: 10px 12px;
+  }
+
+  .queue-list {
+    max-height: none;
+    overflow-y: visible;
+  }
+}

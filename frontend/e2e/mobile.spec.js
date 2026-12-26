@@ -60,7 +60,62 @@ test.describe('phone', () => {
     await expect(page.locator('#app-sidebar')).toBeVisible();
   });
 
-  // Tasks 2-4 add their phone tests here.
+  test('headers, action bars and tabs fit the phone width with 44px targets', async ({ page }) => {
+    await signIn(page);
+
+    await page.goto('/work-orders');
+    await expect(page.getByRole('heading', { name: 'Work orders' })).toBeVisible();
+    await expectNoPageOverflow(page);
+    const newWorkOrder = page.getByRole('button', { name: 'New work order' });
+    const actionBox = await newWorkOrder.boundingBox();
+    expect(actionBox.x).toBeGreaterThanOrEqual(0);
+    expect(actionBox.x + actionBox.width).toBeLessThanOrEqual(390);
+
+    await page.goto('/inventory');
+    await expect(page.getByRole('heading', { name: 'Inventory' })).toBeVisible();
+    await expectNoPageOverflow(page);
+    const tabBox = await page.getByRole('tab').first().boundingBox();
+    expect(tabBox.height).toBeGreaterThanOrEqual(44);
+
+    await page.goto('/scheduling');
+    const chipBox = await page.getByRole('button', { name: '7 days', exact: true }).boundingBox();
+    expect(chipBox.height).toBeGreaterThanOrEqual(44);
+  });
+
+  test('a tall modal opens as a bottom sheet that stays inside the viewport', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/work-orders');
+    await page.getByRole('button', { name: 'New work order' }).click();
+
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    // The sheet slides up over 220ms; poll until its bottom edge has settled.
+    await expect
+      .poll(async () => {
+        const current = await dialog.boundingBox();
+        return Math.round(current.y + current.height);
+      })
+      .toBeLessThanOrEqual(844);
+    const box = await dialog.boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(Math.round(box.x + box.width)).toBeLessThanOrEqual(390);
+    expect(box.y).toBeGreaterThan(0);
+    expect(Math.round(box.y + box.height)).toBeLessThanOrEqual(844);
+
+    const create = dialog.getByRole('button', { name: 'Create work order' });
+    await create.scrollIntoViewIfNeeded();
+    await expect(create).toBeInViewport();
+
+    const close = dialog.locator('.modal-close');
+    const closeBox = await close.boundingBox();
+    expect(closeBox.width).toBeGreaterThanOrEqual(44);
+    expect(closeBox.height).toBeGreaterThanOrEqual(44);
+    await close.click();
+    await expect(dialog).toBeHidden();
+    await expectNoPageOverflow(page);
+  });
+
+  // Tasks 3-4 add their phone tests here.
 });
 
 test.describe('desktop', () => {
