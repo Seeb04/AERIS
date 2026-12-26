@@ -281,6 +281,33 @@ describe('scheduling page', () => {
     );
   });
 
+  it('opens on a single day on phone-width viewports and steps one day at a time', async () => {
+    vi.stubGlobal('matchMedia', (query) => ({
+      matches: query === '(max-width: 640px)',
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    const { container } = renderPage();
+    await screen.findByText(/Manual task/);
+
+    expect(screen.getByRole('button', { name: '1 day' })).toHaveClass('is-active');
+    expect(container.querySelectorAll('.calendar-day')).toHaveLength(1);
+
+    const today = new Date();
+    const labelFor = (value) =>
+      value.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric' });
+    expect(container.querySelector('.calendar-day .calendar-head')).toHaveTextContent(labelFor(today));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next day' }));
+    const tomorrow = new Date(today);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    expect(container.querySelector('.calendar-day .calendar-head')).toHaveTextContent(labelFor(tomorrow));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Previous day' }));
+    expect(container.querySelector('.calendar-day .calendar-head')).toHaveTextContent(labelFor(today));
+  });
+
   it('shows tasks held by a proposed schedule as locked instead of hiding them', async () => {
     const { container } = renderPage();
 

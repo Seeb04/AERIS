@@ -1036,6 +1036,10 @@ a.user-name:hover {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.calendar-1 {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .calendar-day {
   min-height: 210px;
   background: var(--surface);
@@ -4220,5 +4224,99 @@ textarea {
   .modal-close {
     width: 44px;
     height: 44px;
+  }
+}
+
+/* ---------- phone scheduling: one column, single day by default (<=640px) ---------- */
+
+@media (max-width: 640px) {
+  .scheduling-assign-layout {
+    gap: var(--sp-4);
+  }
+
+  .scheduling-assign-layout > .manual-palette,
+  .scheduling-assign-layout > .calendar-panel {
+    max-height: none;
+    overflow-y: visible;
+    padding: var(--sp-4);
+    scrollbar-gutter: auto;
+  }
+
+  .calendar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .calendar-day {
+    min-height: auto;
+  }
+
+  .calendar-head {
+    padding: 10px 12px;
+  }
+
+  .calendar-body {
+    gap: 6px;
+    padding: 8px;
+  }
+
+  .capsule {
+    padding: 8px 8px 8px 10px;
+  }
+
+  .capsule-title {
+    font-size: 14px;
+  }
+
+  .capsule-task-button {
+    justify-content: center;
+    min-height: 44px;
+  }
+
+  .calendar-actions {
+    justify-content: flex-start;
+  }
+
+  .month-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .month-cell {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-height: 56px;
+    padding: 8px 10px;
+  }
+
+  .month-day-button {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 8px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-control);
+    background: var(--surface);
+    font-weight: 600;
+  }
+
+  .month-capsule-button {
+    min-height: 36px;
+    padding: 6px 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-control);
+    background: var(--surface);
+  }
+
+  .day-agenda {
+    max-height: none;
+  }
+
+  .day-agenda-item {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .day-agenda-time {
+    flex-direction: row;
+    gap: 6px;
   }
 }

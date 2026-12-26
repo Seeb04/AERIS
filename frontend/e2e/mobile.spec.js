@@ -115,7 +115,46 @@ test.describe('phone', () => {
     await expectNoPageOverflow(page);
   });
 
-  // Tasks 3-4 add their phone tests here.
+  test('scheduling opens on a one-day view and the tap-to-schedule dialog fits the phone', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/scheduling');
+    await expect(page.getByRole('heading', { name: 'Scheduling' })).toBeVisible();
+
+    await expect(page.getByRole('button', { name: '1 day', exact: true })).toHaveClass(/is-active/);
+    await expect(page.locator('.calendar-day')).toHaveCount(1);
+    await expectNoPageOverflow(page);
+
+    const schedule = page.getByRole('button', { name: 'Schedule…' }).first();
+    await expect(schedule).toBeVisible();
+    const scheduleBox = await schedule.boundingBox();
+    expect(scheduleBox.height).toBeGreaterThanOrEqual(44);
+
+    await schedule.click();
+    const dialog = page.getByRole('dialog', { name: 'Confirm manual schedule' });
+    await expect(dialog).toBeVisible();
+    await expect
+      .poll(async () => {
+        const current = await dialog.boundingBox();
+        return Math.round(current.y + current.height);
+      })
+      .toBeLessThanOrEqual(844);
+    const box = await dialog.boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(Math.round(box.x + box.width)).toBeLessThanOrEqual(390);
+    expect(Math.round(box.y + box.height)).toBeLessThanOrEqual(844);
+    await dialog.locator('.modal-close').click();
+    await expect(dialog).toBeHidden();
+
+    await page.getByRole('button', { name: '7 days', exact: true }).click();
+    await expect(page.locator('.calendar-day')).toHaveCount(7);
+    await expectNoPageOverflow(page);
+
+    await page.getByRole('button', { name: '30 days', exact: true }).click();
+    await expect(page.locator('.month-cell')).toHaveCount(30);
+    await expectNoPageOverflow(page);
+  });
+
+  // Task 4 adds its phone route sweep here.
 });
 
 test.describe('desktop', () => {

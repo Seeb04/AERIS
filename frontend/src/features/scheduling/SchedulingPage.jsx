@@ -58,18 +58,31 @@ function addDays(value, days) {
 }
 
 function formatRange(start, end) {
+  const endLabel = end.toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+  if (start.toDateString() === end.toDateString()) {
+    return endLabel;
+  }
   const sameYear = start.getFullYear() === end.getFullYear();
   const startLabel = start.toLocaleDateString('en-GB', {
     day: '2-digit',
     month: 'short',
     ...(sameYear ? {} : { year: 'numeric' }),
   });
-  const endLabel = end.toLocaleDateString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
   return `${startLabel} – ${endLabel}`;
+}
+
+const PHONE_QUERY = '(max-width: 640px)';
+
+function initialRange() {
+  return typeof window.matchMedia === 'function' && window.matchMedia(PHONE_QUERY).matches ? 1 : 7;
+}
+
+function rangeDaysLabel(value) {
+  return value === 1 ? '1 day' : `${value} days`;
 }
 
 function timeLabel(value) {
@@ -800,7 +813,7 @@ function ManualScheduleModal({ request, onClose, onDone }) {
 
 export default function SchedulingPage() {
   const [tab, setTab] = useState('Assign staff');
-  const [range, setRange] = useState(7);
+  const [range, setRange] = useState(initialRange);
   const [calendarAnchor, setCalendarAnchor] = useState(() => startOfDay(new Date()));
   const [generating, setGenerating] = useState(false);
   const [repairing, setRepairing] = useState(null);
@@ -935,6 +948,7 @@ export default function SchedulingPage() {
     addDays(calendarStart, index),
   );
   const calendarEnd = addDays(calendarStart, range - 1);
+  const rangeUnit = range === 1 ? 'day' : `${range} days`;
 
   const shiftCalendar = (days) => {
     setCalendarAnchor((current) => addDays(current, days));
@@ -1233,7 +1247,7 @@ export default function SchedulingPage() {
                       type="button"
                       className="chip"
                       onClick={() => shiftCalendar(-range)}
-                      aria-label={`Previous ${range} days`}
+                      aria-label={`Previous ${rangeUnit}`}
                     >
                       Prev
                     </button>
@@ -1244,20 +1258,20 @@ export default function SchedulingPage() {
                       type="button"
                       className="chip"
                       onClick={() => shiftCalendar(range)}
-                      aria-label={`Next ${range} days`}
+                      aria-label={`Next ${rangeUnit}`}
                     >
                       Next
                     </button>
                   </div>
                   <div className="range-row">
-                    {[3, 7, 30].map((value) => (
+                    {[1, 3, 7, 30].map((value) => (
                       <button
                         key={value}
                         type="button"
                         className={`chip ${range === value ? 'is-active' : ''}`.trim()}
                         onClick={() => setRange(value)}
                       >
-                        {value} days
+                        {rangeDaysLabel(value)}
                       </button>
                     ))}
                   </div>
@@ -1326,7 +1340,11 @@ export default function SchedulingPage() {
                 })}
               </div>
             ) : (
-              <div className={`calendar ${range === 3 ? 'calendar-3' : ''}`.trim()}>
+              <div
+                className={`calendar ${
+                  range === 1 ? 'calendar-1' : range === 3 ? 'calendar-3' : ''
+                }`.trim()}
+              >
                 {calendarDays.map((day) => {
                   const key = localDayKey(day);
                   const items = byDay.get(key) ?? [];
