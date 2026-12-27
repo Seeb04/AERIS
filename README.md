@@ -20,10 +20,10 @@ real aircraft maintenance.
 ## Repository layout
 
 ```
-backend/                 Express API, domain modules, seed scripts
-frontend/                React application and browser tests
-solver/                  Python CSP / A* scheduler and pytest suite
-scripts/                 Local MongoDB start/stop helpers
+backend/ Express API, domain modules, seed scripts
+frontend/ React application and browser tests
+solver/ Python CSP / A* scheduler and pytest suite
+scripts/ Local MongoDB start/stop helpers
 ```
 
 Detailed planning, UI inventory and design documents are kept in the workspace
