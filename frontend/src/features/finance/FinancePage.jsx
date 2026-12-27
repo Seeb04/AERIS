@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
 import { api } from '../../shared/api.js';
+import { useViewerRole } from '../../shared/auth.jsx';
 import { money } from '../../shared/format.js';
+import { canManageFinance } from '../../shared/permissions.js';
 import { useResource } from '../../shared/useResource.js';
 import {
   Alert,
@@ -387,7 +389,7 @@ function InvoiceContent({ invoice, payments, onPay }) {
   );
 }
 
-function InvoiceDetailView({ invoice, payments, onBack, onPay, onIssue, busy }) {
+function InvoiceDetailView({ invoice, payments, onBack, onPay, onIssue, busy, canWrite }) {
   return (
     <>
       <button type="button" className="back-link" onClick={onBack}>
@@ -399,7 +401,7 @@ function InvoiceDetailView({ invoice, payments, onBack, onPay, onIssue, busy }) 
         context={`${invoice.clientId?.displayName ?? '—'} · ${invoice.workOrderId?.code ?? 'No work order'}`}
         actions={
           <>
-            {invoice.status === 'draft' ? (
+            {canWrite && invoice.status === 'draft' ? (
               <button
                 type="button"
                 className="btn btn-primary"
@@ -428,6 +430,7 @@ function InvoiceDetailView({ invoice, payments, onBack, onPay, onIssue, busy }) 
 export default function FinancePage() {
   const navigate = useNavigate();
   const { invoiceId } = useParams();
+  const canWrite = canManageFinance(useViewerRole());
   const [tab, setTab] = useState('Invoices');
   const [filter, setFilter] = useState('All');
   const [creating, setCreating] = useState(false);
@@ -485,8 +488,9 @@ export default function FinancePage() {
             invoice={selectedInvoice}
             payments={payments}
             busy={busyId === selectedInvoice.id}
+            canWrite={canWrite}
             onBack={() => navigate('/finance')}
-            onPay={(invoice) => setPaying(invoice)}
+            onPay={canWrite ? (invoice) => setPaying(invoice) : undefined}
             onIssue={issue}
           />
         ) : status === 'loading' ? (
@@ -503,9 +507,11 @@ export default function FinancePage() {
         title="Finance"
         context="Issued invoices, recorded payments and outstanding balances"
         actions={
-          <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
-            New invoice
-          </button>
+          canWrite ? (
+            <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
+              New invoice
+            </button>
+          ) : undefined
         }
       />
 
@@ -602,7 +608,7 @@ export default function FinancePage() {
                       >
                         View
                       </button>
-                      {row.status === 'draft' ? (
+                      {canWrite && row.status === 'draft' ? (
                         <button
                           type="button"
                           className="link-button"
@@ -620,7 +626,7 @@ export default function FinancePage() {
                           PDF
                         </a>
                       ) : null}
-                      {row.status === 'issued' && row.outstandingMinor > 0 ? (
+                      {canWrite && row.status === 'issued' && row.outstandingMinor > 0 ? (
                         <button type="button" className="link-button" onClick={() => setPaying(row)}>
                           Payment
                         </button>

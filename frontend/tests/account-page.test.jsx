@@ -106,4 +106,15 @@ describe('account role request', () => {
     });
     expect(screen.queryByText('Pending approval')).not.toBeInTheDocument();
   });
+
+  it('shows a viewer a read-only profile with no account actions', () => {
+    state.user = { ...state.user, role: 'viewer', emailVerified: false };
+    render(<AccountPage />);
+
+    expect(screen.getByText('Viewer (read-only)')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change email' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change password' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Request role change' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Verify email' })).not.toBeInTheDocument();
+  });
 });

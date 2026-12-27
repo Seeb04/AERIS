@@ -1,6 +1,7 @@
 export const HOME_BY_ROLE = {
   manager: '/',
   admin: '/',
+  viewer: '/',
   technician: '/my-tasks',
   inventory_finance: '/finance',
 };
@@ -22,17 +23,16 @@ const FINANCE = [
   { to: '/reports', label: 'Reports' },
 ];
 
+const FULL_GROUPS = [
+  { label: 'Maintenance', items: MAINTENANCE },
+  { label: 'Management', items: MANAGEMENT },
+  { label: 'Finance & Insights', items: FINANCE },
+];
+
 export const GROUPS_BY_ROLE = {
-  admin: [
-    { label: 'Maintenance', items: MAINTENANCE },
-    { label: 'Management', items: MANAGEMENT },
-    { label: 'Finance & Insights', items: FINANCE },
-  ],
-  manager: [
-    { label: 'Maintenance', items: MAINTENANCE },
-    { label: 'Management', items: MANAGEMENT },
-    { label: 'Finance & Insights', items: FINANCE },
-  ],
+  admin: FULL_GROUPS,
+  manager: FULL_GROUPS,
+  viewer: FULL_GROUPS,
   technician: [
     {
       label: 'Maintenance',
@@ -57,26 +57,26 @@ export function groupsForRole(role) {
 }
 
 export function canSeeDashboard(role) {
-  return role === 'manager' || role === 'admin';
+  return role === 'manager' || role === 'admin' || role === 'viewer';
 }
 
 export function canSeeAdministration(role) {
-  return role === 'admin';
+  return role === 'admin' || role === 'viewer';
 }
 
-const ALL_ROLES = ['manager', 'admin', 'technician', 'inventory_finance'];
+const ALL_ROLES = ['manager', 'admin', 'viewer', 'technician', 'inventory_finance'];
 
 export const ROUTE_ROLES = {
-  dashboard: ['manager', 'admin'],
-  queue: ['manager', 'admin'],
+  dashboard: ['manager', 'admin', 'viewer'],
+  queue: ['manager', 'admin', 'viewer'],
   account: ALL_ROLES,
   workOrders: ALL_ROLES,
   myTasks: ['technician'],
-  scheduling: ['manager', 'admin'],
+  scheduling: ['manager', 'admin', 'viewer'],
   clients: ALL_ROLES,
   resources: ALL_ROLES,
   inventory: ALL_ROLES,
-  finance: ['manager', 'inventory_finance', 'admin'],
-  reports: ['manager', 'inventory_finance', 'admin'],
-  administration: ['admin'],
+  finance: ['manager', 'inventory_finance', 'admin', 'viewer'],
+  reports: ['manager', 'inventory_finance', 'admin', 'viewer'],
+  administration: ['admin', 'viewer'],
 };

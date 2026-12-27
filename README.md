@@ -34,6 +34,7 @@ Detailed planning, UI inventory and design documents are kept in the workspace
 | Role | Home | Access |
 | --- | --- | --- |
 | Administrator | `/` | Full workspace, staff accounts and reference data |
+| Viewer (read-only) | `/` | Reads everything an administrator sees; cannot make any change |
 | MRO Manager | `/` | Operations, scheduling, finance and reports |
 | Technician | `/my-tasks` | Assigned tasks and read-only operational records |
 | Inventory/Finance | `/finance` | Inventory, finance and reports |

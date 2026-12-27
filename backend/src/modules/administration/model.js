@@ -4,12 +4,14 @@ import { toJSONTransform } from '../clients-aircraft/model.js';
 
 const { Schema } = mongoose;
 
-export const ROLES = ['manager', 'technician', 'inventory_finance', 'admin'];
+export const READ_ONLY_ROLE = 'viewer';
+export const ROLES = ['manager', 'technician', 'inventory_finance', 'admin', READ_ONLY_ROLE];
 export const ROLE_LABELS = {
   manager: 'MRO Manager',
   technician: 'Technician',
   inventory_finance: 'Inventory/Finance',
   admin: 'Administrator',
+  [READ_ONLY_ROLE]: 'Viewer (read-only)',
 };
 export const USER_STATUSES = ['active', 'disabled', 'pending'];
 

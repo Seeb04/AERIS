@@ -80,4 +80,5 @@ export const ROLE_LABELS = {
   technician: 'Technician',
   inventory_finance: 'Inventory/Finance',
   admin: 'Administrator',
+  viewer: 'Viewer (read-only)',
 };

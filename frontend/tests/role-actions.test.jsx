@@ -13,6 +13,13 @@ import ClientsPage from '../src/features/clients/ClientsPage.jsx';
 import InventoryPage from '../src/features/inventory/InventoryPage.jsx';
 import ResourcesPage from '../src/features/resources/ResourcesPage.jsx';
 import WorkOrdersPage from '../src/features/work-orders/WorkOrdersPage.jsx';
+import {
+  canAdvanceTask,
+  canManageFinance,
+  canManageInventory,
+  canManageRecords,
+  isReadOnly,
+} from '../src/shared/permissions.js';
 
 function reply(data) {
   return Promise.resolve({ ok: true, status: 200, json: async () => ({ data }) });
@@ -266,5 +273,66 @@ describe('work order write access', () => {
     const actions = (await screen.findByText('Task information')).closest('.card');
     expect(within(actions).getByRole('button', { name: 'Start work' })).toBeInTheDocument();
     expect(within(actions).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+  });
+});
+
+describe('viewer read-only access', () => {
+  it('grants no write permission helpers to the viewer', () => {
+    expect(canManageRecords('viewer')).toBe(false);
+    expect(canManageInventory('viewer')).toBe(false);
+    expect(canManageFinance('viewer')).toBe(false);
+    expect(canAdvanceTask('viewer')).toBe(false);
+    expect(isReadOnly('viewer')).toBe(true);
+    expect(isReadOnly('admin')).toBe(false);
+  });
+
+  it('shows viewers a read-only client list', async () => {
+    state.role = 'viewer';
+    renderPage(<ClientsPage />);
+
+    expect(await screen.findByText('Northstar Aviation')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Register client' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Register aircraft' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the resources calendar but hides every viewer write action', async () => {
+    state.role = 'viewer';
+    renderPage(<ResourcesPage />);
+
+    expect(await screen.findByText('Ayesha Khan')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Calendar' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add resource' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Preview' })).not.toBeInTheDocument();
+  });
+
+  it('shows viewers the parts catalog without stock controls', async () => {
+    state.role = 'viewer';
+    renderPage(<InventoryPage />);
+
+    expect(await screen.findByText('Seal Kit B')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New part' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Receive' })).not.toBeInTheDocument();
+  });
+
+  it('lets viewers browse work orders and task details with no actions', async () => {
+    state.role = 'viewer';
+    renderPage(<WorkOrdersPage />);
+
+    expect(await screen.findByText('WO-0001')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New work order' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('WO-0001').closest('button'));
+    expect(await screen.findByText('T-01')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add task' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Start work' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('T-01').closest('a'));
+    expect(await screen.findByText('Task information')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Start work' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Complete task' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
   });
 });

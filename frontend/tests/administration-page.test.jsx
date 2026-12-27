@@ -8,7 +8,11 @@ const authState = vi.hoisted(() => ({ user: null }));
 
 vi.mock('../src/shared/auth.jsx', async (importOriginal) => {
   const actual = await importOriginal();
-  return { ...actual, useViewer: () => authState.user };
+  return {
+    ...actual,
+    useViewer: () => authState.user,
+    useViewerRole: () => authState.user?.role ?? 'manager',
+  };
 });
 
 let calls;
@@ -273,5 +277,37 @@ describe('administration page', () => {
     expect(await screen.findByText('Current account')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Disable' })).not.toBeInTheDocument();
+  });
+
+  it('lets a viewer read the staff directory, reference data and audit history with no controls', async () => {
+    authState.user = { id: 'u9', name: 'AERIS Viewer', email: 'aeris.demo@aeris.test', role: 'viewer' };
+    renderPage();
+
+    expect(await screen.findByText('Danish Qureshi')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add staff' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reset password' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Disable' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Approve role' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Reference Data' }));
+    expect(await screen.findByText('Activity categories')).toBeInTheDocument();
+    expect(screen.getByText('Technician qualifications')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add' })).not.toBeInTheDocument();
+    expect(screen.getAllByText('Viewer (read-only)').length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Activity History' }));
+    expect(await screen.findByText('schedule.approve')).toBeInTheDocument();
+  });
+
+  it('lets a viewer read a staff detail page without account actions', async () => {
+    authState.user = { id: 'u9', name: 'AERIS Viewer', email: 'aeris.demo@aeris.test', role: 'viewer' };
+    renderStaff('u1');
+
+    expect(await screen.findByRole('heading', { name: 'Danish Qureshi' })).toBeInTheDocument();
+    expect(screen.getByText('danish@aeris.test')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit account' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reset password' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Disable account' })).not.toBeInTheDocument();
   });
 });

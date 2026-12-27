@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { api } from '../../shared/api.js';
+import { useViewerRole } from '../../shared/auth.jsx';
+import { canManageRecords } from '../../shared/permissions.js';
 import { useResource } from '../../shared/useResource.js';
 import {
   Alert,
@@ -814,6 +816,7 @@ function ManualScheduleModal({ request, onClose, onDone }) {
 export default function SchedulingPage() {
   const [tab, setTab] = useState('Assign staff');
   const [range, setRange] = useState(initialRange);
+  const canWrite = canManageRecords(useViewerRole());
   const [calendarAnchor, setCalendarAnchor] = useState(() => startOfDay(new Date()));
   const [generating, setGenerating] = useState(false);
   const [repairing, setRepairing] = useState(null);
@@ -1094,9 +1097,11 @@ export default function SchedulingPage() {
         title="Scheduling"
         context="Assign staff to pending tasks, or use Generate proposal for a bulk auto-suggestion. Bookings are revalidated on confirm."
         actions={
-          <button type="button" className="btn btn-primary" onClick={() => setGenerating(true)}>
-            Generate proposal
-          </button>
+          canWrite ? (
+            <button type="button" className="btn btn-primary" onClick={() => setGenerating(true)}>
+              Generate proposal
+            </button>
+          ) : undefined
         }
       />
 
@@ -1168,7 +1173,11 @@ export default function SchedulingPage() {
         <div className="manual-palette scroll-panel scroll-panel-lg">
               <SectionHeader
                 title="Assign staff"
-                hint="Pick an unscheduled task, drag it onto a day, or use Schedule… to choose time, technicians and bay. Tasks held in a proposed schedule wait for approval."
+                hint={
+                  canWrite
+                    ? 'Pick an unscheduled task, drag it onto a day, or use Schedule… to choose time, technicians and bay. Tasks held in a proposed schedule wait for approval.'
+                    : 'View-only: unscheduled tasks and the current allocation. Tasks held in a proposed schedule wait for approval.'
+                }
               />
               {manualTasks.length === 0 ? (
                 <EmptyState title="No unscheduled tasks">
@@ -1192,9 +1201,9 @@ export default function SchedulingPage() {
                             <div
                               key={task.id}
                               className={`manual-task-item ${inProposal ? 'is-locked' : ''}`.trim()}
-                              draggable={!inProposal}
+                              draggable={canWrite && !inProposal}
                               onDragStart={(event) => {
-                                if (!inProposal) {
+                                if (canWrite && !inProposal) {
                                   startDrag(event, { kind: 'manual', taskId: task.id });
                                 }
                               }}
@@ -1214,7 +1223,7 @@ export default function SchedulingPage() {
                               </div>
                               {inProposal ? (
                                 <StatusTag tone="proposed">In proposal</StatusTag>
-                              ) : (
+                              ) : canWrite ? (
                                 <button
                                   type="button"
                                   className="btn btn-secondary btn-small"
@@ -1222,7 +1231,7 @@ export default function SchedulingPage() {
                                 >
                                   Schedule…
                                 </button>
-                              )}
+                              ) : null}
                             </div>
                           );
                         })}
@@ -1313,9 +1322,9 @@ export default function SchedulingPage() {
                           type="button"
                           className="month-capsule-button u-mono"
                           key={item.id}
-                          draggable={item.kind === 'task'}
+                          draggable={canWrite && item.kind === 'task'}
                           onDragStart={(event) => {
-                            if (item.kind === 'task') {
+                            if (canWrite && item.kind === 'task') {
                               startDrag(event, { ...item, kind: 'reschedule' });
                             }
                           }}
@@ -1382,11 +1391,11 @@ export default function SchedulingPage() {
                                   : item.scheduleStatus === 'approved'
                                     ? 'capsule-approved'
                                     : 'capsule-proposed'
-                              } ${item.kind === 'task' ? 'is-draggable' : ''}`.trim()}
+                              } ${canWrite && item.kind === 'task' ? 'is-draggable' : ''}`.trim()}
                               key={item.id}
-                              draggable={item.kind === 'task'}
+                              draggable={canWrite && item.kind === 'task'}
                               onDragStart={(event) => {
-                                if (item.kind === 'task') {
+                                if (canWrite && item.kind === 'task') {
                                   startDrag(event, { ...item, kind: 'reschedule' });
                                 }
                               }}
@@ -1472,7 +1481,8 @@ export default function SchedulingPage() {
                   key: 'actions',
                   label: '',
                   align: 'right',
-                  render: (row) => (
+                  render: (row) =>
+                    !canWrite ? null : (
                     <span className="row-actions">
                       <button
                         type="button"
@@ -1524,7 +1534,8 @@ export default function SchedulingPage() {
                   key: 'actions',
                   label: '',
                   align: 'right',
-                  render: (row) => (
+                  render: (row) =>
+                    !canWrite ? null : (
                     <span className="row-actions">
                       <button
                         type="button"
@@ -1605,7 +1616,9 @@ export default function SchedulingPage() {
       <ScheduleTaskModal
         item={taskPopup}
         onClose={() => setTaskPopup(null)}
-        onReschedule={(item) => openReschedule(item, new Date(item.startAt))}
+        onReschedule={
+          canWrite ? (item) => openReschedule(item, new Date(item.startAt)) : undefined
+        }
       />
       <ScheduleConflictModal
         item={conflictPopup}

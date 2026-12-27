@@ -9,6 +9,7 @@ import { Counter, Task, WorkOrder } from '../src/modules/maintenance/model.js';
 import { Resource } from '../src/modules/resources/model.js';
 import { Schedule } from '../src/modules/scheduling/model.js';
 import { DEMO_REFERENCE_NOW, seedDemoData } from '../src/seed/demo-data.js';
+import { verifyPassword } from '../src/shared/security/password.js';
 import { resourceAvailable } from '../src/shared/time/availability.js';
 
 import { startTestApp } from './support/test-app.js';
@@ -127,7 +128,7 @@ beforeAll(async () => {
   const first = await seedDemoData({ reset: true, allowAnyDatabase: true });
   expect(first.skipped).toBe(false);
   expect(first.counts).toMatchObject({
-    users: 8,
+    users: 9,
     clients: 12,
     aircraft: 20,
     technicians: 10,
@@ -149,7 +150,7 @@ describe('demo seed volume', () => {
   it('creates the requested base dataset', async () => {
     const data = await loadData();
 
-    expect(data.users).toHaveLength(8);
+    expect(data.users).toHaveLength(9);
     expect(data.clients).toHaveLength(12);
     expect(data.aircraft).toHaveLength(20);
     expect(data.technicians).toHaveLength(10);
@@ -164,14 +165,17 @@ describe('demo seed volume', () => {
     expect(data.counters).toHaveLength(26);
 
     expect(new Set(data.users.map((user) => user.role))).toEqual(
-      new Set(['manager', 'technician', 'inventory_finance', 'admin']),
+      new Set(['manager', 'technician', 'inventory_finance', 'admin', 'viewer']),
     );
     expect(
       data.users.filter((user) => user.role === 'inventory_finance'),
     ).toHaveLength(2);
-    expect(
-      new Set(data.users.map((user) => user.passwordHash)).size,
-    ).toBe(1);
+    const staff = data.users.filter((user) => user.role !== 'viewer');
+    expect(new Set(staff.map((user) => user.passwordHash)).size).toBe(1);
+    const viewer = data.users.find((user) => user.role === 'viewer');
+    expect(viewer.email).toBe('aeris.demo@aeris.test');
+    expect(await verifyPassword(viewer.passwordHash, 'aeris.demo.test')).toBe(true);
+    expect(viewer.passwordHash).not.toBe(staff[0].passwordHash);
 
     const statusCounts = {};
     for (const order of data.workOrders) {

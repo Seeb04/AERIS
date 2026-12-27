@@ -38,6 +38,8 @@ import { resourceAvailable } from '../shared/time/availability.js';
 
 export const DEMO_SEED = 20261212;
 export const DEMO_PASSWORD = 'AerisDemo-2026!';
+export const DEMO_VIEWER_EMAIL = 'aeris.demo@aeris.test';
+export const DEMO_VIEWER_PASSWORD = 'aeris.demo.test';
 export const DEMO_REFERENCE_NOW = new Date('2026-12-12T10:00:00+05:00');
 export const DEMO_MARKER_EMAIL = 'admin1@demo.aeris.test';
 
@@ -498,6 +500,19 @@ async function buildDemoData({ scale, database }) {
       nameIndex += 1;
     }
   }
+  const viewerCreatedAt = new Date(pkt('2026-10-01', 9 * 60).getTime() + nameIndex * 60_000);
+  users.push({
+    _id: nextId(),
+    name: 'AERIS Viewer',
+    email: DEMO_VIEWER_EMAIL,
+    passwordHash: await hashPassword(DEMO_VIEWER_PASSWORD),
+    role: 'viewer',
+    status: 'active',
+    lastLoginAt: null,
+    passwordChangedAt: viewerCreatedAt,
+    createdAt: viewerCreatedAt,
+    updatedAt: viewerCreatedAt,
+  });
   const manager = users.find((user) => user.role === 'manager');
   const financeActor = users.find((user) => user.role === 'inventory_finance');
   const admin = users.find((user) => user.role === 'admin');

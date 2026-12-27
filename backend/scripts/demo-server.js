@@ -44,6 +44,14 @@ await User.create({
   status: 'active',
 });
 
+await User.create({
+  name: 'AERIS Demo Viewer',
+  email: 'aeris.demo@aeris.test',
+  passwordHash: await hashPassword('aeris.demo.test'),
+  role: 'viewer',
+  status: 'active',
+});
+
 const northstar = await Client.create({
   type: 'organization',
   displayName: 'Northstar Aviation',

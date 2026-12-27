@@ -1,6 +1,7 @@
 import { Router } from 'express';
 
 import { ipThrottle, loginThrottle } from '../../shared/middleware/login-throttle.js';
+import { denyReadOnly } from '../../shared/middleware/require-role.js';
 import { requireAuth } from '../../shared/middleware/require-auth.js';
 import { validate } from '../../shared/middleware/validate.js';
 
@@ -60,12 +61,14 @@ authRouter.post('/logout', requireAuth, controller.logout);
 authRouter.patch(
   '/password',
   requireAuth,
+  denyReadOnly,
   validate({ body: changePasswordSchema }),
   controller.changePassword,
 );
 authRouter.patch(
   '/email',
   requireAuth,
+  denyReadOnly,
   ipThrottle('email-change', 5),
   validate({ body: changeEmailSchema }),
   controller.changeEmail,
@@ -79,7 +82,8 @@ authRouter.post(
 authRouter.post(
   '/role-request',
   requireAuth,
+  denyReadOnly,
   validate({ body: roleRequestSchema }),
   controller.requestRoleChange,
 );
-authRouter.delete('/role-request', requireAuth, controller.cancelRoleRequest);
+authRouter.delete('/role-request', requireAuth, denyReadOnly, controller.cancelRoleRequest);

@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
 import { api } from '../../shared/api.js';
-import { ROLE_LABELS, useViewer } from '../../shared/auth.jsx';
+import { ROLE_LABELS, useViewer, useViewerRole } from '../../shared/auth.jsx';
+import { isReadOnly } from '../../shared/permissions.js';
 import { useResource } from '../../shared/useResource.js';
 import {
   Alert,
@@ -151,7 +152,7 @@ function AddStaffModal({ open, onClose, onDone, technicians }) {
   );
 }
 
-function StaffDetailView({ user, technicians, onBack, onEdit, onReset, onDisable, onApproveRole, onRejectRole, busy, isSelf }) {
+function StaffDetailView({ user, technicians, onBack, onEdit, onReset, onDisable, onApproveRole, onRejectRole, busy, isSelf, canWrite }) {
   const linked = technicians.find(
     (technician) => String(technician.id) === String(user.technicianId),
   );
@@ -166,12 +167,12 @@ function StaffDetailView({ user, technicians, onBack, onEdit, onReset, onDisable
         context={`${ROLE_LABELS[user.role] ?? user.role} · ${user.email}`}
         actions={
           <>
-            {isSelf ? null : (
+            {canWrite && !isSelf ? (
               <button type="button" className="btn btn-secondary" onClick={onEdit}>
                 Edit account
               </button>
-            )}
-            {!isSelf && user.requestedRole ? (
+            ) : null}
+            {canWrite && !isSelf && user.requestedRole ? (
               <>
                 <button
                   type="button"
@@ -191,10 +192,12 @@ function StaffDetailView({ user, technicians, onBack, onEdit, onReset, onDisable
                 </button>
               </>
             ) : null}
-            <button type="button" className="btn btn-secondary" onClick={onReset}>
-              Reset password
-            </button>
-            {!isSelf && user.status === 'active' ? (
+            {canWrite ? (
+              <button type="button" className="btn btn-secondary" onClick={onReset}>
+                Reset password
+              </button>
+            ) : null}
+            {canWrite && !isSelf && user.status === 'active' ? (
               <button
                 type="button"
                 className="btn btn-secondary"
@@ -282,6 +285,7 @@ export default function AdministrationPage() {
   const navigate = useNavigate();
   const { userId } = useParams();
   const viewer = useViewer();
+  const canWrite = !isReadOnly(useViewerRole());
   const [tab, setTab] = useState('Staff Accounts');
   const [creating, setCreating] = useState(false);
   const [busyId, setBusyId] = useState(null);
@@ -451,6 +455,7 @@ export default function AdministrationPage() {
             user={selectedUser}
             technicians={technicians}
             busy={busyId === selectedUser.id}
+            canWrite={canWrite}
             isSelf={Boolean(viewer && String(viewer.id) === String(selectedUser.id))}
             onBack={() => navigate('/administration')}
             onEdit={() => openEdit(selectedUser)}
@@ -477,9 +482,11 @@ export default function AdministrationPage() {
         title="Administration"
         context="Staff access roles, reference data and administrative history"
         actions={
-          <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
-            Add staff
-          </button>
+          canWrite ? (
+            <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
+              Add staff
+            </button>
+          ) : undefined
         }
       />
 
@@ -615,6 +622,9 @@ export default function AdministrationPage() {
                   label: '',
                   align: 'right',
                   render: (row) => {
+                    if (!canWrite) {
+                      return null;
+                    }
                     const isSelfRow =
                       viewer && String(viewer.id) === String(row.id);
                     return (
@@ -712,6 +722,7 @@ export default function AdministrationPage() {
               <div>
                 <h3>Activity categories</h3>
                 <p className="section-hint">Filtered by qualification in technician assignment forms.</p>
+                {canWrite ? (
                 <form className="inline-form" onSubmit={addCategory}>
                   <input
                     className="field"
@@ -737,6 +748,7 @@ export default function AdministrationPage() {
                     {savingCategory ? 'Saving…' : 'Add'}
                   </button>
                 </form>
+                ) : null}
                 {categoryError ? <p className="form-error">{categoryError}</p> : null}
                 {categories.length === 0 ? (
                   <EmptyState title="No activity categories" />
@@ -767,6 +779,7 @@ export default function AdministrationPage() {
                 { role: 'Technician', scope: 'Assigned tasks and progress' },
                 { role: 'Inventory/Finance', scope: 'Parts, invoices, payments' },
                 { role: 'Administrator', scope: 'Accounts, roles, reference data' },
+                { role: 'Viewer (read-only)', scope: 'Reads everything; changes nothing' },
               ]}
             />
           </>

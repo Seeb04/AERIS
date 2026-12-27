@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { api } from '../../shared/api.js';
 import { ROLE_LABELS, useAuth, useViewer } from '../../shared/auth.jsx';
+import { isReadOnly } from '../../shared/permissions.js';
 import { Card, Modal, PageHeader, SectionHeader, StatusTag } from '../../shared/ui.jsx';
 
 const EMPTY_EMAIL = { newEmail: '', currentPassword: '' };
@@ -20,6 +21,7 @@ function formatRequestedAt(value) {
 
 export default function AccountPage() {
   const viewer = useViewer();
+  const readOnly = isReadOnly(viewer?.role);
   const { refresh } = useAuth();
   const [emailOpen, setEmailOpen] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
@@ -187,40 +189,46 @@ export default function AccountPage() {
           <div>
             <dt>Email</dt>
             <dd>
-              <span>{viewer?.email ?? '—'}</span>
-              <button
-                type="button"
-                className="btn btn-secondary btn-small"
-                onClick={() => setEmailOpen(true)}
-              >
-                Change email
-              </button>
+              <span>{viewer?.email ?? '–'}</span>
+              {readOnly ? null : (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-small"
+                  onClick={() => setEmailOpen(true)}
+                >
+                  Change email
+                </button>
+              )}
             </dd>
           </div>
           <div>
             <dt>Password</dt>
             <dd>
               <span aria-hidden="true">••••••••</span>
-              <button
-                type="button"
-                className="btn btn-secondary btn-small"
-                onClick={() => setPasswordOpen(true)}
-              >
-                Change password
-              </button>
+              {readOnly ? null : (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-small"
+                  onClick={() => setPasswordOpen(true)}
+                >
+                  Change password
+                </button>
+              )}
             </dd>
           </div>
           <div>
             <dt>Role</dt>
             <dd>
-              <span>{ROLE_LABELS[viewer?.role] ?? viewer?.role ?? '—'}</span>
-              <button
-                type="button"
-                className="btn btn-secondary btn-small"
-                onClick={openRole}
-              >
-                Request role change
-              </button>
+              <span>{ROLE_LABELS[viewer?.role] ?? viewer?.role ?? '–'}</span>
+              {readOnly ? null : (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-small"
+                  onClick={openRole}
+                >
+                  Request role change
+                </button>
+              )}
             </dd>
           </div>
           {viewer?.requestedRole ? (
@@ -234,14 +242,16 @@ export default function AccountPage() {
                     Requested {formatRequestedAt(viewer.roleRequestedAt)}
                   </span>
                 ) : null}
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-small"
-                  onClick={cancelRole}
-                  disabled={roleBusy}
-                >
-                  {roleBusy ? 'Cancelling…' : 'Cancel request'}
-                </button>
+                {readOnly ? null : (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-small"
+                    onClick={cancelRole}
+                    disabled={roleBusy}
+                  >
+                    {roleBusy ? 'Cancelling…' : 'Cancel request'}
+                  </button>
+                )}
               </dd>
             </div>
           ) : null}
@@ -249,7 +259,7 @@ export default function AccountPage() {
             <dt>Email verified</dt>
             <dd>
               <span>{viewer?.emailVerified ? 'Yes' : 'No'}</span>
-              {viewer?.emailVerified ? null : (
+              {viewer?.emailVerified || readOnly ? null : (
                 <button
                   type="button"
                   className="btn btn-secondary btn-small"

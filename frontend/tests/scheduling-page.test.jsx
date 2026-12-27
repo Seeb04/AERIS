@@ -2,6 +2,13 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const roleState = vi.hoisted(() => ({ role: 'manager' }));
+
+vi.mock('../src/shared/auth.jsx', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, useViewerRole: () => roleState.role };
+});
+
 import SchedulingPage from '../src/features/scheduling/SchedulingPage.jsx';
 
 function localIso(daysFromToday, hour = 3) {
@@ -116,6 +123,7 @@ function reply(data) {
 
 beforeEach(() => {
   calls = [];
+  roleState.role = 'manager';
   vi.stubGlobal(
     'fetch',
     vi.fn((url, options = {}) => {
@@ -452,5 +460,32 @@ describe('scheduling page', () => {
       expect(JSON.parse(call.body)).toHaveProperty('endAt');
     });
     expect(await screen.findByText(/T-01 moved/)).toBeInTheDocument();
+  });
+
+  it('shows viewers the calendar and lists without any scheduling controls', async () => {
+    roleState.role = 'viewer';
+    const { container } = renderPage();
+    await screen.findByText(/Manual task/);
+
+    expect(screen.getByText('Schedule calendar')).toBeInTheDocument();
+    expect(container.querySelectorAll('.calendar-day').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Generate proposal' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Schedule…' })).not.toBeInTheDocument();
+
+    const manualTask = container.querySelector('.manual-task-item');
+    expect(manualTask).not.toBeNull();
+    expect(manualTask.getAttribute('draggable')).toBe('false');
+    const capsule = container.querySelector('.capsule');
+    expect(capsule).not.toBeNull();
+    expect(capsule.getAttribute('draggable')).toBe('false');
+    expect(container.querySelector('.capsule.is-draggable')).toBeNull();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Proposals' }));
+    expect(await screen.findByText('SCH-DULE-1')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Approved' }));
+    expect(screen.queryByRole('button', { name: 'Request repair' })).not.toBeInTheDocument();
   });
 });

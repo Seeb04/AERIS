@@ -2,6 +2,13 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const roleState = vi.hoisted(() => ({ role: 'manager' }));
+
+vi.mock('../src/shared/auth.jsx', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, useViewerRole: () => roleState.role };
+});
+
 import FinancePage from '../src/features/finance/FinancePage.jsx';
 
 const issuedInvoice = {
@@ -58,6 +65,7 @@ function reply(data) {
 
 beforeEach(() => {
   calls = [];
+  roleState.role = 'manager';
   invoices = [issuedInvoice];
   vi.stubGlobal(
     'fetch',
@@ -231,5 +239,41 @@ describe('finance page', () => {
     fireEvent.click(await screen.findByRole('link', { name: 'INV-0001' }));
     expect(await screen.findByRole('heading', { name: 'INV-0001' })).toBeInTheDocument();
     expect(screen.getByText('Inspection labor')).toBeInTheDocument();
+  });
+
+  it('shows viewers invoices and payments with no finance write actions', async () => {
+    roleState.role = 'viewer';
+    invoices = [issuedInvoice, draftInvoice];
+    renderPage();
+
+    expect(await screen.findByText('INV-0002')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New invoice' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Issue' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Payment' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'PDF' }).length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Payments' }));
+    expect(await screen.findByText('bank transfer')).toBeInTheDocument();
+  });
+
+  it('keeps invoice details readable for viewers without issue or payment controls', async () => {
+    roleState.role = 'viewer';
+    invoices = [issuedInvoice, draftInvoice];
+    renderInvoice('i1');
+
+    expect(await screen.findByRole('heading', { name: 'INV-0001' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Download PDF' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Record payment' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Issue invoice' })).not.toBeInTheDocument();
+  });
+
+  it('hides the issue action on a draft invoice detail for viewers', async () => {
+    roleState.role = 'viewer';
+    invoices = [issuedInvoice, draftInvoice];
+    renderInvoice('i2');
+
+    expect(await screen.findByRole('heading', { name: 'INV-0002' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Issue invoice' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Record payment' })).not.toBeInTheDocument();
   });
 });
