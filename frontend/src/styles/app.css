@@ -3966,6 +3966,8 @@ textarea {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  /* Closed drawer leaves layout entirely: no hidden fixed 100dvh layer for the
+     browser to resize while the URL bar shows/hides during scroll. */
   .shell .sidebar,
   .shell.is-sidebar-collapsed .sidebar {
     position: fixed;
@@ -3973,22 +3975,26 @@ textarea {
     bottom: 0;
     left: 0;
     z-index: 80;
+    display: none;
     width: min(300px, 86vw);
-    height: 100dvh;
+    height: auto;
     padding: var(--sp-5) var(--sp-4) var(--sp-6);
     overflow: hidden;
     border-right: 0;
-    transform: translateX(-100%);
-    visibility: hidden;
-    transition:
-      transform var(--dur-2) var(--ease),
-      visibility 0s linear var(--dur-2);
   }
 
   .shell.is-mobile-nav-open .sidebar {
-    transform: translateX(0);
-    visibility: visible;
-    transition: transform var(--dur-2) var(--ease);
+    display: flex;
+    animation: sidebar-drawer-in var(--dur-2) var(--ease);
+  }
+
+  @keyframes sidebar-drawer-in {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(0);
+    }
   }
 
   .sidebar-backdrop {
@@ -4150,7 +4156,6 @@ textarea {
   }
 
   .table-wrap {
-    -webkit-overflow-scrolling: touch;
     overscroll-behavior-x: contain;
   }
 
@@ -4354,5 +4359,34 @@ textarea {
   .account-detail dd > span {
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+}
+
+/* ---------- phone scrolling: one vertical scroll surface (<=640px) ---------- */
+
+@media (max-width: 640px) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  body {
+    text-rendering: auto;
+  }
+
+  /* Lists and tables grow with the page; no capped inner scroll boxes. */
+  .table-wrap,
+  .strip-list,
+  .task-list,
+  .alert-list,
+  .check-list,
+  .manual-tech-list {
+    max-height: none;
+    overflow-y: visible;
+    overscroll-behavior-y: auto;
+    padding-right: 0;
+  }
+
+  .table-wrap {
+    scrollbar-gutter: auto;
   }
 }

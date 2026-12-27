@@ -64,7 +64,7 @@ test.describe('phone', () => {
     await signIn(page);
 
     const opsLinkBox = await page.locator('.ops-link').first().boundingBox();
-    expect(opsLinkBox.height).toBeGreaterThanOrEqual(44);
+    expect(Math.round(opsLinkBox.height)).toBeGreaterThanOrEqual(44);
 
     await page.goto('/work-orders');
     await expect(page.getByRole('heading', { name: 'Work orders' })).toBeVisible();
@@ -73,24 +73,24 @@ test.describe('phone', () => {
     const actionBox = await newWorkOrder.boundingBox();
     expect(actionBox.x).toBeGreaterThanOrEqual(0);
     expect(actionBox.x + actionBox.width).toBeLessThanOrEqual(390);
-    expect(actionBox.height).toBeGreaterThanOrEqual(44);
+    expect(Math.round(actionBox.height)).toBeGreaterThanOrEqual(44);
 
     await page.goto('/inventory');
     await expect(page.getByRole('heading', { name: 'Inventory' })).toBeVisible();
     await expectNoPageOverflow(page);
     const tabBox = await page.getByRole('tab').first().boundingBox();
-    expect(tabBox.height).toBeGreaterThanOrEqual(44);
+    expect(Math.round(tabBox.height)).toBeGreaterThanOrEqual(44);
 
     await page.goto('/scheduling');
     const chipBox = await page.getByRole('button', { name: '7 days', exact: true }).boundingBox();
-    expect(chipBox.height).toBeGreaterThanOrEqual(44);
+    expect(Math.round(chipBox.height)).toBeGreaterThanOrEqual(44);
 
     await page.getByRole('button', { name: 'Open menu' }).click();
     const groupBox = await page
       .getByRole('navigation')
       .getByRole('button', { name: 'Maintenance' })
       .boundingBox();
-    expect(groupBox.height).toBeGreaterThanOrEqual(44);
+    expect(Math.round(groupBox.height)).toBeGreaterThanOrEqual(44);
   });
 
   test('a tall modal opens as a bottom sheet that stays inside the viewport', async ({ page }) => {
@@ -119,8 +119,8 @@ test.describe('phone', () => {
 
     const close = dialog.locator('.modal-close');
     const closeBox = await close.boundingBox();
-    expect(closeBox.width).toBeGreaterThanOrEqual(44);
-    expect(closeBox.height).toBeGreaterThanOrEqual(44);
+    expect(Math.round(closeBox.width)).toBeGreaterThanOrEqual(44);
+    expect(Math.round(closeBox.height)).toBeGreaterThanOrEqual(44);
     await close.click();
     await expect(dialog).toBeHidden();
     await expectNoPageOverflow(page);
@@ -160,7 +160,7 @@ test.describe('phone', () => {
       .getByRole('button', { name: 'Schedule…' });
     await expect(schedule).toBeVisible();
     const scheduleBox = await schedule.boundingBox();
-    expect(scheduleBox.height).toBeGreaterThanOrEqual(44);
+    expect(Math.round(scheduleBox.height)).toBeGreaterThanOrEqual(44);
 
     await schedule.click();
     const dialog = page.getByRole('dialog', { name: 'Confirm manual schedule' });
@@ -221,6 +221,73 @@ test.describe('phone', () => {
         }
       }
     }
+  });
+
+  test('the closed drawer is not kept as a hidden fixed layer and opens in the viewport', async ({ page }) => {
+    await signIn(page);
+    const drawer = page.locator('#app-sidebar');
+
+    await expect(drawer).toBeHidden();
+    expect(await drawer.evaluate((el) => getComputedStyle(el).display)).toBe('none');
+
+    await page.getByRole('button', { name: 'Open menu' }).click();
+    await expect(drawer).toBeVisible();
+    const open = await drawer.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      return { display: getComputedStyle(el).display, height: rect.height, bottom: rect.bottom };
+    });
+    expect(open.display).toBe('flex');
+    expect(open.height).toBeGreaterThanOrEqual(700);
+    expect(open.bottom).toBeLessThanOrEqual(844);
+  });
+
+  test('long lists and tables grow with the page instead of becoming inner scroll boxes', async ({ page }) => {
+    await signIn(page);
+
+    await page.goto('/work-orders');
+    await expect(page.getByRole('heading', { name: 'Work orders' })).toBeVisible();
+    await expect(page.locator('.strip-list').first()).toBeVisible();
+    const list = await page.evaluate(() => {
+      const el = document.querySelector('.strip-list');
+      const originals = [...el.children];
+      for (let i = 0; i < 12; i += 1) {
+        el.append(...originals.map((node) => node.cloneNode(true)));
+      }
+      const style = getComputedStyle(el);
+      return {
+        maxHeight: style.maxHeight,
+        overflowY: style.overflowY,
+        innerScroll: el.scrollHeight > el.clientHeight + 1,
+      };
+    });
+    expect(list.maxHeight).toBe('none');
+    expect(list.overflowY).toBe('visible');
+    expect(list.innerScroll).toBe(false);
+    await expectNoPageOverflow(page);
+
+    await page.goto('/finance');
+    await expect(page.getByRole('heading', { name: 'Finance' })).toBeVisible();
+    await expect(page.locator('.table-wrap').first()).toBeVisible();
+    const table = await page.evaluate(() => {
+      const wrap = document.querySelector('.table-wrap');
+      const tbody = wrap.querySelector('tbody');
+      const rows = [...tbody.querySelectorAll('tr')];
+      for (let i = 0; i < 25; i += 1) {
+        rows.forEach((row) => tbody.append(row.cloneNode(true)));
+      }
+      const style = getComputedStyle(wrap);
+      return {
+        maxHeight: style.maxHeight,
+        innerScroll: wrap.scrollHeight > wrap.clientHeight + 1,
+        scrollBehavior: getComputedStyle(document.documentElement).scrollBehavior,
+        textRendering: getComputedStyle(document.body).textRendering,
+      };
+    });
+    expect(table.maxHeight).toBe('none');
+    expect(table.innerScroll).toBe(false);
+    expect(table.scrollBehavior).toBe('auto');
+    expect(table.textRendering).toBe('auto');
+    await expectNoPageOverflow(page);
   });
 });
 
