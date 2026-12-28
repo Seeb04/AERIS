@@ -714,9 +714,9 @@ function ManualScheduleModal({ request, onClose, onDone }) {
   const validWindow = !timeError;
   const isManual = request.kind === 'manual';
 
-  // Start from the earliest slot the feasibility check finds, not just the raw window.
+  // Start from the earliest feasible slot (manual scheduling, or moving an expired booking).
   useEffect(() => {
-    if (!isManual) {
+    if (!isManual && !request.autoFuture) {
       return undefined;
     }
     const qualifications = request.requirements ?? [];
@@ -1677,13 +1677,25 @@ export default function SchedulingPage() {
     if (!item?.scheduleId || !item?.taskId) {
       return;
     }
+    const task =
+      openTasks.find((candidate) => String(candidate.id) === String(item.taskId)) ?? null;
     const originalStart = new Date(item.startAt);
     const originalEnd = new Date(item.endAt);
     const durationMinutes = Math.max(1, Math.round((originalEnd - originalStart) / 60000));
+    const windowStart = task?.windowStart ?? item.windowStart ?? null;
+    const windowEnd = task?.windowEnd ?? item.windowEnd ?? null;
     let startAt = originalStart;
     if (targetDayKey && targetDayKey !== facilityDayKey(item.startAt)) {
       const parts = facilityParts(item.startAt);
       startAt = dayKeyToPktDate(targetDayKey, parts.hour, parts.minute);
+    }
+    let autoFuture = false;
+    if (startAt.getTime() < Date.now() - 60000) {
+      autoFuture = true;
+      startAt = manualDefaults(
+        { durationMinutes, windowStart, windowEnd },
+        null,
+      ).startAt;
     }
     const endAt = new Date(startAt.getTime() + durationMinutes * 60000);
     const fallbackOrder = workOrderById.get(String(item.workOrderId));
@@ -1698,12 +1710,24 @@ export default function SchedulingPage() {
       workOrderId: item.workOrderId,
       workOrderCode: item.workOrderCode ?? fallbackOrder?.code ?? null,
       durationMinutes,
-      windowStart: item.windowStart ?? null,
-      windowEnd: item.windowEnd ?? null,
+      windowStart,
+      windowEnd,
       originalStartAt: item.startAt,
       originalEndAt: item.endAt,
       startAt,
       endAt,
+      autoFuture,
+      dayKey: autoFuture ? null : targetDayKey ?? null,
+      requirements: task?.qualificationRequirements ?? [],
+      bayRequired: Boolean(task?.bayRequired),
+      parts: (task?.parts ?? [])
+        .map((requirement) => ({
+          partId: String(
+            requirement.partId?.id ?? requirement.partId?._id ?? requirement.partId ?? '',
+          ),
+          requiredQty: requirement.requiredQty,
+        }))
+        .filter((requirement) => requirement.partId && requirement.requiredQty > 0),
       technicians: item.technicians ?? [],
       bayName: item.bayName ?? null,
     });

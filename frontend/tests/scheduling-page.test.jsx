@@ -647,6 +647,26 @@ describe('scheduling page', () => {
     });
   });
 
+  it('defaults an expired booking to a future slot when rescheduling', async () => {
+    const expired = mock.schedules[0].assignments.find(
+      (assignment) => assignment.taskId.id === 't1',
+    );
+    expired.startAt = iso(-2, 9);
+    expired.endAt = iso(-2, 10);
+
+    renderPage('/scheduling?task=t1&reschedule=1');
+    const dialog = await screen.findByRole('dialog', { name: 'Confirm reschedule' });
+    const startIso = fromFacilityInput(within(dialog).getByLabelText('Start').value);
+    const endIso = fromFacilityInput(within(dialog).getByLabelText('End').value);
+    expect(new Date(startIso).getTime()).toBeGreaterThan(Date.now());
+    expect(new Date(endIso).getTime() - new Date(startIso).getTime()).toBe(60 * 60000);
+    expect(within(dialog).queryByText('The slot cannot start in the past.')).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Confirm move' })).toBeEnabled();
+    expect(dialog.querySelector('.time-capsule-requested').textContent).toContain(
+      formatDayKey(facilityDayKey(iso(-2, 9)), { weekday: true }),
+    );
+  });
+
   it('opens the reschedule dialog for a task held in a proposed schedule', async () => {
     renderPage('/scheduling?task=t4&assign=1');
     const dialog = await screen.findByRole('dialog', { name: 'Confirm reschedule' });
