@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DashboardPage from '../src/features/dashboard/DashboardPage.jsx';
+import { facilityDayKey } from '../src/shared/time.js';
 
 function reply(data) {
   return Promise.resolve({ ok: true, status: 200, json: async () => ({ data }) });
@@ -49,6 +50,7 @@ beforeEach(() => {
                   status: 'completed',
                   workOrderId: 'wo1',
                 },
+                status: 'approved',
                 startAt: new Date(Date.now() - 48 * 3600 * 1000).toISOString(),
                 endAt: new Date(Date.now() - 47 * 3600 * 1000).toISOString(),
               },
@@ -60,6 +62,7 @@ beforeEach(() => {
                   status: 'scheduled',
                   workOrderId: 'wo1',
                 },
+                status: 'approved',
                 startAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
                 endAt: new Date(Date.now() + 25 * 3600 * 1000).toISOString(),
               },
@@ -141,8 +144,9 @@ describe('dashboard', () => {
       .filter((url) => url.includes('/reports/workload'))
       .map((url) => new URL(url, 'http://localhost'))
       .at(-1);
-    expect(new Date(workload.searchParams.get('from')).getDate()).toBe(1);
-    expect(new Date(workload.searchParams.get('from')).getMonth()).toBe(11);
-    expect(new Date(workload.searchParams.get('to')).getDate()).toBe(15);
+    expect(workload.searchParams.get('from')).toBe('2026-12-01T00:00:00+05:00');
+    expect(facilityDayKey(workload.searchParams.get('from'))).toBe('2026-12-01');
+    expect(facilityDayKey(workload.searchParams.get('to'))).toBe('2026-12-15');
+    expect(workload.searchParams.get('to')).toBe('2026-12-15T18:59:59.999Z');
   });
 });

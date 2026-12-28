@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { api } from '../../shared/api.js';
+import { formatDateTime as formatWhen } from '../../shared/time.js';
 import { useResource } from '../../shared/useResource.js';
 import {
   Alert,
@@ -44,18 +45,6 @@ function sortForQueue(tasks) {
       ? new Date(right.assignment.startAt).getTime()
       : Number.MAX_SAFE_INTEGER;
     return leftStart - rightStart;
-  });
-}
-
-function formatWhen(value) {
-  if (!value) {
-    return '—';
-  }
-  return new Date(value).toLocaleString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
   });
 }
 

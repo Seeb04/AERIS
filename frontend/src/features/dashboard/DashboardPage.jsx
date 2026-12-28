@@ -3,6 +3,17 @@ import { useMemo, useState } from 'react';
 
 import { api } from '../../shared/api.js';
 import { money } from '../../shared/format.js';
+import {
+  addDaysToDayKey,
+  dayKeyToPktDate,
+  dayKeyWeekday,
+  dayKeyWeekdayIndex,
+  facilityDayKey,
+  facilityToday,
+  formatTime,
+  fromFacilityInput,
+  shortDateTime,
+} from '../../shared/time.js';
 import { useResource } from '../../shared/useResource.js';
 import {
   Alert,
@@ -32,38 +43,12 @@ const STATUS_LABELS = {
   cancelled: 'Cancelled',
 };
 
-function startOfWeek(value) {
-  const date = new Date(value);
-  const day = (date.getDay() + 6) % 7;
-  date.setHours(0, 0, 0, 0);
-  date.setDate(date.getDate() - day);
-  return date;
-}
-
-function addDays(value, days) {
-  const date = new Date(value);
-  date.setDate(date.getDate() + days);
-  return date;
-}
-
-function sameDay(left, right) {
-  return (
-    left.getFullYear() === right.getFullYear() &&
-    left.getMonth() === right.getMonth() &&
-    left.getDate() === right.getDate()
-  );
-}
-
 function shortDay(value) {
-  return new Date(value).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
-}
-
-function shortTime(value) {
-  return new Date(value).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  return shortDateTime(value).split(',')[0];
 }
 
 function windowLabel(startAt, endAt) {
-  return `${shortDay(startAt)} · ${shortTime(startAt)}–${shortTime(endAt)}`;
+  return `${shortDay(startAt)} · ${shortDateTime(startAt).split(', ')[1]}–${formatTime(endAt)}`;
 }
 
 function percent(value, total) {
@@ -80,38 +65,35 @@ const PERIODS = [
   { key: 'custom', label: 'Custom' },
 ];
 
-function dateValue(date) {
-  const offset = date.getTimezoneOffset();
-  return new Date(date.getTime() - offset * 60000).toISOString().slice(0, 10);
-}
-
 function periodRange(key, customFrom, customTo) {
   if (key === 'custom') {
-    const start = new Date(`${customFrom}T00:00:00`);
-    const end = new Date(`${customTo}T23:59:59.999`);
-    if (!Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime()) && end > start) {
-      return { from: start.toISOString(), to: end.toISOString() };
+    const start = fromFacilityInput(`${customFrom}T00:00`);
+    const end = fromFacilityInput(`${customTo}T23:59`);
+    if (start && end && new Date(end) > new Date(start)) {
+      return {
+        from: start,
+        to: new Date(new Date(end).getTime() + 59999).toISOString(),
+      };
     }
   }
-  const now = new Date();
-  const from = new Date(now);
-  const to = new Date(now);
-  to.setHours(23, 59, 59, 999);
-  if (key === 'day') {
-    from.setHours(0, 0, 0, 0);
-  } else if (key === 'week') {
-    from.setDate(from.getDate() - 6);
-  } else {
-    from.setDate(1);
+  const todayKey = facilityToday().dayKey;
+  let startKey = todayKey;
+  if (key === 'week') {
+    startKey = addDaysToDayKey(todayKey, -6);
+  } else if (key === 'month') {
+    startKey = `${todayKey.slice(0, 8)}01`;
   }
-  return { from: from.toISOString(), to: to.toISOString() };
+  return {
+    from: `${startKey}T00:00:00+05:00`,
+    to: new Date(dayKeyToPktDate(addDaysToDayKey(todayKey, 1)).getTime() - 1).toISOString(),
+  };
 }
 
 export default function DashboardPage() {
   const [chart, setChart] = useState(null);
   const [period, setPeriod] = useState('month');
-  const [customFrom, setCustomFrom] = useState(() => dateValue(new Date()));
-  const [customTo, setCustomTo] = useState(() => dateValue(new Date()));
+  const [customFrom, setCustomFrom] = useState(() => facilityToday().dayKey);
+  const [customTo, setCustomTo] = useState(() => facilityToday().dayKey);
   const { status, data, error, reload } = useResource(
     () =>
       Promise.all([
@@ -152,7 +134,17 @@ export default function DashboardPage() {
 
   const finance = dashboard?.finance ?? {};
   const proposed = schedules.filter((schedule) => schedule.status === 'proposed');
-  const assignments = schedules.flatMap((schedule) => schedule.assignments ?? []);
+  const assignments = schedules.flatMap((schedule) =>
+    (schedule.assignments ?? []).filter((assignment) => {
+      if (assignment.status === 'superseded') {
+        return false;
+      }
+      if (schedule.status === 'approved' && assignment.status !== 'approved') {
+        return false;
+      }
+      return !assignment.taskId || !['completed', 'cancelled'].includes(assignment.taskId.status);
+    }),
+  );
   const unscheduledItems = schedules.flatMap((schedule) =>
     (schedule.unscheduled ?? []).map((item) => ({ ...item, schedule })),
   );
@@ -236,10 +228,16 @@ export default function DashboardPage() {
   const pipelineTotal = pipeline.reduce((sum, row) => sum + row.count, 0);
   const bookedOrders = new Set(assignments.map((a) => String(a.taskId?.workOrderId?.id ?? a.taskId?.workOrderId ?? ''))).size;
 
-  const weekStart = startOfWeek(new Date());
-  const weekDays = Array.from({ length: 7 }, (_, index) => addDays(weekStart, index));
-  const bookingsOn = (day) =>
-    assignments.filter((assignment) => sameDay(new Date(assignment.startAt), day)).length;
+  const todayKey = facilityToday().dayKey;
+  const weekStartKey = addDaysToDayKey(
+    todayKey,
+    -((dayKeyWeekdayIndex(todayKey) + 6) % 7),
+  );
+  const weekDays = Array.from({ length: 7 }, (_, index) =>
+    addDaysToDayKey(weekStartKey, index),
+  );
+  const bookingsOn = (dayKey) =>
+    assignments.filter((assignment) => facilityDayKey(assignment.startAt) === dayKey).length;
 
   const loadRows = (workload?.rows ?? []).slice(0, 4);
   const maxHours = Math.max(1, ...loadRows.map((row) => row.hours ?? 0));
@@ -505,14 +503,14 @@ export default function DashboardPage() {
                 </Link>
               </div>
               <div className="ops-week">
-                {weekDays.map((day) => (
+                {weekDays.map((dayKey) => (
                   <div
-                    className={`ops-day ${sameDay(day, new Date()) ? 'is-today' : ''}`.trim()}
-                    key={day.toISOString()}
+                    className={`ops-day ${dayKey === todayKey ? 'is-today' : ''}`.trim()}
+                    key={dayKey}
                   >
-                    <span>{day.toLocaleDateString('en-GB', { weekday: 'short' }).toUpperCase()}</span>
-                    <b>{day.getDate()}</b>
-                    <em>{bookingsOn(day)}</em>
+                    <span>{dayKeyWeekday(dayKey).toUpperCase()}</span>
+                    <b>{Number(dayKey.slice(-2))}</b>
+                    <em>{bookingsOn(dayKey)}</em>
                   </div>
                 ))}
               </div>

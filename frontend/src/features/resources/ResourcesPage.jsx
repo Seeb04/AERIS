@@ -4,6 +4,18 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../../shared/api.js';
 import { useViewerRole } from '../../shared/auth.jsx';
 import { canManageRecords } from '../../shared/permissions.js';
+import {
+  addDaysToDayKey,
+  dayKeyToPktDate,
+  facilityDayKey,
+  facilityParts,
+  facilityToday,
+  formatDateTime,
+  formatDayKey,
+  formatTime,
+  fromFacilityInput,
+  toFacilityInput,
+} from '../../shared/time.js';
 import { useResource } from '../../shared/useResource.js';
 import {
   Alert,
@@ -20,30 +32,6 @@ import {
 } from '../../shared/ui.jsx';
 
 const EMPTY_FORM = { type: 'technician', code: '', name: '', qualifications: '' };
-
-function localInput(date) {
-  const offset = date.getTimezoneOffset();
-  return new Date(date.getTime() - offset * 60000).toISOString().slice(0, 16);
-}
-
-function dateInput(date) {
-  const offset = date.getTimezoneOffset();
-  return new Date(date.getTime() - offset * 60000).toISOString().slice(0, 10);
-}
-
-function dayKey(value) {
-  const date = new Date(value);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
-    date.getDate(),
-  ).padStart(2, '0')}`;
-}
-
-function timeLabel(value) {
-  return new Date(value).toLocaleTimeString('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
 
 function CalendarSkeleton() {
   return (
@@ -67,19 +55,20 @@ const BOOKING_VIEWS = [
 ];
 
 function bookingRange(view, date, customFrom, customTo) {
-  const selected = new Date(`${date}T00:00:00`);
+  const selected = dayKeyToPktDate(date);
   if (view === 'custom') {
-    const start = new Date(`${customFrom}T00:00:00`);
-    const end = new Date(`${customTo}T00:00:00`);
-    if (!Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime()) && end > start) {
+    const start = dayKeyToPktDate(customFrom);
+    const end = dayKeyToPktDate(customTo);
+    if (!Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime()) && end >= start) {
       return { start, end: new Date(end.getTime() + 24 * 60 * 60 * 1000) };
     }
   }
   if (view === 'month') {
-    return {
-      start: new Date(selected.getFullYear(), selected.getMonth(), 1),
-      end: new Date(selected.getFullYear(), selected.getMonth() + 1, 1),
-    };
+    const [year, month] = date.split('-').map(Number);
+    const monthKey = `${year}-${String(month).padStart(2, '0')}-01`;
+    const nextKey =
+      month === 12 ? `${year + 1}-01-01` : `${year}-${String(month + 1).padStart(2, '0')}-01`;
+    return { start: dayKeyToPktDate(monthKey), end: dayKeyToPktDate(nextKey) };
   }
   const length = view === 'day' ? 1 : 7;
   return {
@@ -90,10 +79,10 @@ function bookingRange(view, date, customFrom, customTo) {
 
 function ResourceBookings({ resource }) {
   const [view, setView] = useState('week');
-  const [date, setDate] = useState(() => dateInput(new Date()));
-  const [customFrom, setCustomFrom] = useState(() => dateInput(new Date()));
+  const [date, setDate] = useState(() => facilityToday().dayKey);
+  const [customFrom, setCustomFrom] = useState(() => facilityToday().dayKey);
   const [customTo, setCustomTo] = useState(() =>
-    dateInput(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)),
+    addDaysToDayKey(facilityToday().dayKey, 7),
   );
 
   const { start: base, end } = bookingRange(view, date, customFrom, customTo);
@@ -114,12 +103,13 @@ function ResourceBookings({ resource }) {
   }
 
   const bookings = data?.bookings ?? [];
+  const startKey = facilityDayKey(base.toISOString());
   const days = Array.from({ length: span }, (_, index) =>
-    new Date(base.getTime() + index * 24 * 60 * 60 * 1000),
+    addDaysToDayKey(startKey, index),
   );
   const byDay = new Map();
   for (const booking of bookings) {
-    const key = dayKey(booking.startAt);
+    const key = facilityDayKey(booking.startAt);
     byDay.set(key, [...(byDay.get(key) ?? []), booking]);
   }
 
@@ -178,12 +168,12 @@ function ResourceBookings({ resource }) {
 
       {data && view === 'week' ? (
         <div className="calendar">
-          {days.map((day) => {
-            const items = byDay.get(dayKey(day)) ?? [];
+          {days.map((dayKey) => {
+            const items = byDay.get(dayKey) ?? [];
             return (
-              <div className="calendar-day" key={dayKey(day)}>
+              <div className="calendar-day" key={dayKey}>
                 <div className="calendar-head u-mono">
-                  {day.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric' })}
+                  {formatDayKey(dayKey, { weekday: true, year: false })}
                 </div>
                 <div className="calendar-body">
                   {items.length === 0 ? (
@@ -196,7 +186,7 @@ function ResourceBookings({ resource }) {
                         </span>
                         <span className="capsule-title">{booking.taskTitle}</span>
                         <span className="capsule-time u-mono">
-                          {timeLabel(booking.startAt)}–{timeLabel(booking.endAt)}
+                          {formatTime(booking.startAt)}–{formatTime(booking.endAt)}
                         </span>
                       </div>
                     ))
@@ -210,16 +200,16 @@ function ResourceBookings({ resource }) {
 
       {data && (view === 'month' || view === 'custom') ? (
         <div className="month-grid">
-          {days.map((day) => {
-            const items = byDay.get(dayKey(day)) ?? [];
+          {days.map((dayKey) => {
+            const items = byDay.get(dayKey) ?? [];
             return (
-              <div className="month-cell" key={dayKey(day)}>
-                <span className="month-day u-mono">{day.getDate()}</span>
+              <div className="month-cell" key={dayKey}>
+                <span className="month-day u-mono">{Number(dayKey.slice(-2))}</span>
                 {items.slice(0, 2).map((booking) => (
                   <span
                     className="month-capsule"
                     key={`${booking.scheduleId}-${booking.taskCode}-${booking.startAt}`}
-                    title={`${booking.workOrderCode ?? 'WO'} / ${booking.taskCode} · ${booking.taskTitle} · ${timeLabel(booking.startAt)}–${timeLabel(booking.endAt)}`}
+                    title={`${booking.workOrderCode ?? 'WO'} / ${booking.taskCode} · ${booking.taskTitle} · ${formatTime(booking.startAt)}–${formatTime(booking.endAt)}`}
                   >
                     {booking.workOrderCode ?? 'WO'} / {booking.taskCode}
                   </span>
@@ -237,8 +227,12 @@ function ResourceBookings({ resource }) {
         <div className="day-agenda">
           {hours.map((hour) => {
             const items = bookings.filter((booking) => {
-              const start = new Date(booking.startAt);
-              return dayKey(start) === date && start.getHours() <= hour && start.getHours() + 1 > hour;
+              const parts = facilityParts(booking.startAt);
+              return (
+                facilityDayKey(booking.startAt) === date &&
+                parts.hour <= hour &&
+                parts.hour + 1 > hour
+              );
             });
             return (
               <div className="day-row" key={hour}>
@@ -292,26 +286,30 @@ function availabilityTag(candidate) {
 
 // Default to the next hour inside the Mon-Sat 08:00-18:00 shift, so the page
 // does not open on "outside hours" for everyone after the shift ends.
-function defaultWindow() {
-  const start = new Date();
-  const at = (date) => date.getHours() * 60 + date.getMinutes();
-  const isWorkingDay = (date) => date.getDay() !== 0;
-  if (!isWorkingDay(start) || at(start) < 8 * 60) {
-    if (!isWorkingDay(start)) {
-      start.setDate(start.getDate() + 1);
+function defaultWindow(now = new Date()) {
+  const today = facilityToday(now).dayKey;
+  const parts = facilityParts(now);
+  const at = parts.hour * 60 + parts.minute;
+  let dayKey = today;
+  let start;
+  if (parts.weekday === 0 || at < 8 * 60) {
+    if (parts.weekday === 0) {
+      dayKey = addDaysToDayKey(dayKey, 1);
     }
-    start.setHours(8, 0, 0, 0);
-  } else if (at(start) >= 18 * 60) {
-    start.setDate(start.getDate() + 1);
-    start.setHours(8, 0, 0, 0);
-    if (!isWorkingDay(start)) {
-      start.setDate(start.getDate() + 1);
-      start.setHours(8, 0, 0, 0);
+    start = dayKeyToPktDate(dayKey, 8, 0);
+  } else if (at >= 18 * 60) {
+    dayKey = addDaysToDayKey(dayKey, 1);
+    const nextParts = facilityParts(dayKeyToPktDate(dayKey, 12, 0));
+    if (nextParts.weekday === 0) {
+      dayKey = addDaysToDayKey(dayKey, 1);
     }
+    start = dayKeyToPktDate(dayKey, 8, 0);
+  } else {
+    start = now;
   }
-  const end = new Date(start.getTime() + 60 * 60 * 1000);
-  if (at(end) > 18 * 60) {
-    end.setHours(18, 0, 0, 0);
+  let end = new Date(start.getTime() + 60 * 60 * 1000);
+  if (facilityDayKey(end) !== facilityDayKey(start) || facilityParts(end).hour * 60 + facilityParts(end).minute > 18 * 60) {
+    end = dayKeyToPktDate(facilityDayKey(start), 18, 0);
   }
   return { start, end };
 }
@@ -371,8 +369,7 @@ function ResourceDetailView({ resource, candidate, canWrite, onAssign, onBack, w
           <div>
             <dt>Selected window</dt>
             <dd className="u-mono">
-              {new Date(windowStart).toLocaleString('en-GB')} →{' '}
-              {new Date(windowEnd).toLocaleString('en-GB')}
+              {formatDateTime(windowStart)} → {formatDateTime(windowEnd)}
             </dd>
           </div>
         </dl>
@@ -398,8 +395,8 @@ export default function ResourcesPage() {
   const [query, setQuery] = useState('');
   const [qualification, setQualification] = useState('');
   const [availabilityFilter, setAvailabilityFilter] = useState('');
-  const [windowStart, setWindowStart] = useState(() => localInput(defaultWindow().start));
-  const [windowEnd, setWindowEnd] = useState(() => localInput(defaultWindow().end));
+  const [windowStart, setWindowStart] = useState(() => toFacilityInput(defaultWindow().start));
+  const [windowEnd, setWindowEnd] = useState(() => toFacilityInput(defaultWindow().end));
   const [creating, setCreating] = useState(false);
   const [preview, setPreview] = useState(null);
   const [calendarResource, setCalendarResource] = useState(null);
@@ -419,12 +416,11 @@ export default function ResourcesPage() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState(null);
 
-  const windowReady =
-    Boolean(windowStart && windowEnd) &&
-    !Number.isNaN(new Date(windowStart).getTime()) &&
-    !Number.isNaN(new Date(windowEnd).getTime());
+  const windowStartIso = fromFacilityInput(windowStart);
+  const windowEndIso = fromFacilityInput(windowEnd);
+  const windowReady = Boolean(windowStartIso && windowEndIso);
   const windowOrdered =
-    windowReady && new Date(windowEnd).getTime() > new Date(windowStart).getTime();
+    windowReady && new Date(windowEndIso).getTime() > new Date(windowStartIso).getTime();
   const reference = useResource(
     () => Promise.all([api.reference.qualifications(), api.reference.activityCategories()]),
     [],
@@ -443,8 +439,8 @@ export default function ResourcesPage() {
       }
       return api.resources
         .availability({
-          startAt: new Date(windowStart).toISOString(),
-          endAt: new Date(windowEnd).toISOString(),
+          startAt: windowStartIso,
+          endAt: windowEndIso,
           qualification: qualification || undefined,
         })
         .then((rows) => {
@@ -528,8 +524,8 @@ export default function ResourcesPage() {
         taskId: previewTaskId,
         technicianId: preview.id,
         activityCategoryId: previewCategoryId,
-        startAt: new Date(windowStart).toISOString(),
-        endAt: new Date(windowEnd).toISOString(),
+        startAt: windowStartIso,
+        endAt: windowEndIso,
       });
       setNotice(`Proposal saved for ${preview.name}. Review it in Scheduling.`);
       setPreview(null);
@@ -1038,8 +1034,7 @@ export default function ResourcesPage() {
               <div>
                 <dt>Window</dt>
                 <dd className="u-mono">
-                  {new Date(windowStart).toLocaleString('en-GB')} →{' '}
-                  {new Date(windowEnd).toLocaleString('en-GB')}
+                  {formatDateTime(windowStart)} → {formatDateTime(windowEnd)}
                 </dd>
               </div>
               <div>

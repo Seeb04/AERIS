@@ -8,6 +8,7 @@ import {
   canAdvanceTask,
   canManageRecords,
 } from '../../shared/permissions.js';
+import { formatDateTime as formatWhen } from '../../shared/time.js';
 import { useResource } from '../../shared/useResource.js';
 import {
   Alert,
@@ -46,18 +47,6 @@ const LABELS = {
 
 function Status({ value }) {
   return <StatusTag tone={TONES[value] ?? 'requested'}>{LABELS[value] ?? value}</StatusTag>;
-}
-
-function formatWhen(value) {
-  if (!value) {
-    return '—';
-  }
-  return new Date(value).toLocaleString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
 }
 
 const SUPPLY_MARKUP_PERCENT = 15;
@@ -919,13 +908,7 @@ function WorkOrderView({ id, onBack, parts }) {
                 {
                   key: 'at',
                   label: 'Recorded',
-                  render: (row) =>
-                    new Date(row.at).toLocaleString('en-GB', {
-                      day: '2-digit',
-                      month: 'short',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    }),
+                  render: (row) => formatWhen(row.at),
                 },
               ]}
               rows={activityRows}

@@ -3,6 +3,20 @@ import { Link } from 'react-router-dom';
 
 import { api } from '../../shared/api.js';
 import { useViewerRole } from '../../shared/auth.jsx';
+import {
+  addDaysToDayKey,
+  dayKeyToPktDate,
+  dayKeyToRangeLabel,
+  facilityDayKey,
+  facilityParts,
+  facilityToday,
+  formatDateTime as formatWhen,
+  formatDayKey,
+  formatLongDayKey,
+  formatTime as timeLabel,
+  fromFacilityInput,
+  toFacilityInput,
+} from '../../shared/time.js';
 import { canManageRecords } from '../../shared/permissions.js';
 import { useResource } from '../../shared/useResource.js';
 import {
@@ -25,56 +39,16 @@ const STATUS_TONES = {
   superseded: 'draft',
 };
 
-function formatWhen(value) {
-  if (!value) {
-    return '—';
-  }
-  const date = new Date(value);
-  return `${date.toLocaleDateString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-  })} · ${timeLabel(value)}`;
-}
-
 function shortId(id) {
   return `SCH-${String(id).slice(-6).toUpperCase()}`;
 }
 
-function localDayKey(value) {
-  const date = new Date(value);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
-    date.getDate(),
-  ).padStart(2, '0')}`;
+function localInput(value) {
+  return toFacilityInput(value);
 }
 
-function startOfDay(value) {
-  const date = new Date(value);
-  date.setHours(0, 0, 0, 0);
-  return date;
-}
-
-function addDays(value, days) {
-  const date = new Date(value);
-  date.setDate(date.getDate() + days);
-  return date;
-}
-
-function formatRange(start, end) {
-  const endLabel = end.toLocaleDateString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
-  if (start.toDateString() === end.toDateString()) {
-    return endLabel;
-  }
-  const sameYear = start.getFullYear() === end.getFullYear();
-  const startLabel = start.toLocaleDateString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    ...(sameYear ? {} : { year: 'numeric' }),
-  });
-  return `${startLabel} – ${endLabel}`;
+function isoOrNull(value) {
+  return fromFacilityInput(value);
 }
 
 const PHONE_QUERY = '(max-width: 640px)';
@@ -87,52 +61,23 @@ function rangeDaysLabel(value) {
   return value === 1 ? '1 day' : `${value} days`;
 }
 
-function timeLabel(value) {
-  return new Date(value).toLocaleTimeString('en-US', {
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-  });
+function moveToDay(startAt, endAt, dayKey) {
+  const start = facilityParts(startAt);
+  const duration = Math.max(30 * 60000, new Date(endAt).getTime() - new Date(startAt).getTime());
+  const target = dayKeyToPktDate(dayKey, start.hour, start.minute);
+  return { startAt: target, endAt: new Date(target.getTime() + duration) };
 }
 
-function localInput(date) {
-  const offset = date.getTimezoneOffset();
-  return new Date(date.getTime() - offset * 60000).toISOString().slice(0, 16);
-}
-
-function moveToDay(startAt, endAt, day) {
-  const originalStart = new Date(startAt);
-  const originalEnd = new Date(endAt);
-  const duration = Math.max(30 * 60000, originalEnd.getTime() - originalStart.getTime());
-  const target = new Date(day);
-  target.setHours(originalStart.getHours(), originalStart.getMinutes(), 0, 0);
-  return {
-    startAt: target,
-    endAt: new Date(target.getTime() + duration),
-  };
-}
-
-function defaultWindowForTask(task, day) {
+function defaultWindowForTask(task, dayKey) {
   const duration = Math.max(30, Number(task.durationMinutes) || 60);
-  const target = new Date(day);
+  let target;
   if (task.windowStart) {
-    const requested = new Date(task.windowStart);
-    target.setHours(requested.getHours(), requested.getMinutes(), 0, 0);
+    const requested = facilityParts(task.windowStart);
+    target = dayKeyToPktDate(dayKey, requested.hour, requested.minute);
   } else {
-    target.setHours(8, 0, 0, 0);
+    target = dayKeyToPktDate(dayKey, 8, 0);
   }
-  return {
-    startAt: target,
-    endAt: new Date(target.getTime() + duration * 60000),
-  };
-}
-
-function isoOrNull(value) {
-  if (!value) {
-    return null;
-  }
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+  return { startAt: target, endAt: new Date(target.getTime() + duration * 60000) };
 }
 
 function GenerateModal({ open, workOrders, onClose, onDone }) {
@@ -159,8 +104,8 @@ function GenerateModal({ open, workOrders, onClose, onDone }) {
       await api.schedules.propose({
         workOrderIds: selected,
         horizon: {
-          startAt: new Date(startAt).toISOString(),
-          endAt: new Date(endAt).toISOString(),
+          startAt: fromFacilityInput(startAt),
+          endAt: fromFacilityInput(endAt),
         },
         slotMinutes: 30,
       });
@@ -466,12 +411,7 @@ function DayScheduleModal({ day, items, onClose }) {
   return (
     <Modal
       open
-      title={day.toLocaleDateString('en-GB', {
-        weekday: 'long',
-        day: '2-digit',
-        month: 'long',
-        year: 'numeric',
-      })}
+      title={formatLongDayKey(day)}
       micro="Day schedule"
       onClose={onClose}
     >
@@ -529,8 +469,8 @@ function DayScheduleModal({ day, items, onClose }) {
 }
 
 function ManualScheduleModal({ request, onClose, onDone }) {
-  const [startAtInput, setStartAtInput] = useState(() => localInput(new Date(request.startAt)));
-  const [endAtInput, setEndAtInput] = useState(() => localInput(new Date(request.endAt)));
+  const [startAtInput, setStartAtInput] = useState(() => localInput(request.startAt));
+  const [endAtInput, setEndAtInput] = useState(() => localInput(request.endAt));
   const [selectedTechIds, setSelectedTechIds] = useState([]);
   const [bayId, setBayId] = useState('');
   const [saving, setSaving] = useState(false);
@@ -817,7 +757,7 @@ export default function SchedulingPage() {
   const [tab, setTab] = useState('Assign staff');
   const [range, setRange] = useState(initialRange);
   const canWrite = canManageRecords(useViewerRole());
-  const [calendarAnchor, setCalendarAnchor] = useState(() => startOfDay(new Date()));
+  const [calendarAnchor, setCalendarAnchor] = useState(() => facilityToday().dayKey);
   const [generating, setGenerating] = useState(false);
   const [repairing, setRepairing] = useState(null);
   const [busyId, setBusyId] = useState(null);
@@ -945,28 +885,25 @@ export default function SchedulingPage() {
     return [...groups.values()].sort((left, right) => left.code.localeCompare(right.code));
   }, [manualTasks]);
 
-  const calendarStart = startOfDay(calendarAnchor);
-
   const calendarDays = Array.from({ length: range }, (_, index) =>
-    addDays(calendarStart, index),
+    addDaysToDayKey(calendarAnchor, index),
   );
-  const calendarEnd = addDays(calendarStart, range - 1);
   const rangeUnit = range === 1 ? 'day' : `${range} days`;
 
   const shiftCalendar = (days) => {
-    setCalendarAnchor((current) => addDays(current, days));
+    setCalendarAnchor((current) => addDaysToDayKey(current, days));
   };
 
   const resetCalendar = () => {
-    setCalendarAnchor(startOfDay(new Date()));
+    setCalendarAnchor(facilityToday().dayKey);
   };
 
   const byDay = new Map();
   for (const item of calendarEntries) {
-    const key = localDayKey(item.startAt);
+    const key = facilityDayKey(item.startAt);
     byDay.set(key, [...(byDay.get(key) ?? []), item]);
   }
-  const dayPopupItems = dayPopup ? byDay.get(localDayKey(dayPopup)) ?? [] : [];
+  const dayPopupItems = dayPopup ? byDay.get(dayPopup) ?? [] : [];
 
   const act = async (schedule, action) => {
     setBusyId(schedule.id);
@@ -992,7 +929,11 @@ export default function SchedulingPage() {
     if (!item?.scheduleId || !item?.taskId) {
       return;
     }
-    const window = moveToDay(item.startAt, item.endAt, targetDay);
+    const window = moveToDay(
+      item.startAt,
+      item.endAt,
+      targetDay ?? facilityDayKey(item.startAt) ?? facilityToday().dayKey,
+    );
     const fallbackOrder = workOrders.find(
       (order) => String(order.id) === String(item.workOrderId),
     );
@@ -1016,7 +957,7 @@ export default function SchedulingPage() {
   };
 
   const openManual = (task, targetDay) => {
-    const window = defaultWindowForTask(task, targetDay ?? calendarStart);
+    const window = defaultWindowForTask(task, targetDay ?? calendarAnchor);
     setManualRequest({
       kind: 'manual',
       taskId: task.id,
@@ -1249,7 +1190,7 @@ export default function SchedulingPage() {
               action={
                 <div className="calendar-actions">
                   <span className="calendar-range u-mono">
-                    {formatRange(calendarStart, calendarEnd)}
+                    {dayKeyToRangeLabel(calendarDays[0], calendarDays[calendarDays.length - 1])}
                   </span>
                   <div className="calendar-nav">
                     <button
@@ -1290,32 +1231,27 @@ export default function SchedulingPage() {
 
             {range === 30 ? (
               <div className="month-grid">
-                {calendarDays.map((day) => {
-                  const key = localDayKey(day);
-                  const items = byDay.get(key) ?? [];
+                {calendarDays.map((dayKey) => {
+                  const items = byDay.get(dayKey) ?? [];
                   return (
                     <div
-                      className={`month-cell is-clickable ${dragOverKey === key ? 'is-drop-target' : ''}`.trim()}
-                      key={key}
-                      onClick={() => setDayPopup(day)}
-                      onDragOver={(event) => dragOver(event, key)}
-                      onDragLeave={(event) => dragLeave(event, key)}
-                      onDrop={(event) => handleDrop(event, day)}
+                      className={`month-cell is-clickable ${dragOverKey === dayKey ? 'is-drop-target' : ''}`.trim()}
+                      key={dayKey}
+                      onClick={() => setDayPopup(dayKey)}
+                      onDragOver={(event) => dragOver(event, dayKey)}
+                      onDragLeave={(event) => dragLeave(event, dayKey)}
+                      onDrop={(event) => handleDrop(event, dayKey)}
                     >
                       <button
                         type="button"
                         className="month-day month-day-button u-mono"
                         onClick={(event) => {
                           event.stopPropagation();
-                          setDayPopup(day);
+                          setDayPopup(dayKey);
                         }}
-                        aria-label={`View schedule for ${day.toLocaleDateString('en-GB', {
-                          weekday: 'long',
-                          day: 'numeric',
-                          month: 'long',
-                        })}`}
+                        aria-label={`View schedule for ${formatLongDayKey(dayKey, { year: false })}`}
                       >
-                        {day.getDate()}
+                        {Number(dayKey.slice(-2))}
                       </button>
                       {items.slice(0, 2).map((item) => (
                         <button
@@ -1354,30 +1290,26 @@ export default function SchedulingPage() {
                   range === 1 ? 'calendar-1' : range === 3 ? 'calendar-3' : ''
                 }`.trim()}
               >
-                {calendarDays.map((day) => {
-                  const key = localDayKey(day);
-                  const items = byDay.get(key) ?? [];
+                {calendarDays.map((dayKey) => {
+                  const items = byDay.get(dayKey) ?? [];
                   return (
                     <div
-                      className={`calendar-day is-clickable ${dragOverKey === key ? 'is-drop-target' : ''}`.trim()}
-                      key={key}
-                      onClick={() => setDayPopup(day)}
-                      onDragOver={(event) => dragOver(event, key)}
-                      onDragLeave={(event) => dragLeave(event, key)}
-                      onDrop={(event) => handleDrop(event, day)}
+                      className={`calendar-day is-clickable ${dragOverKey === dayKey ? 'is-drop-target' : ''}`.trim()}
+                      key={dayKey}
+                      onClick={() => setDayPopup(dayKey)}
+                      onDragOver={(event) => dragOver(event, dayKey)}
+                      onDragLeave={(event) => dragLeave(event, dayKey)}
+                      onDrop={(event) => handleDrop(event, dayKey)}
                     >
                       <button
                         type="button"
                         className="calendar-head calendar-head-button u-mono"
                         onClick={(event) => {
                           event.stopPropagation();
-                          setDayPopup(day);
+                          setDayPopup(dayKey);
                         }}
                       >
-                        {day.toLocaleDateString('en-GB', {
-                          weekday: 'short',
-                          day: 'numeric',
-                        })}
+                        {formatDayKey(dayKey, { weekday: true, year: false })}
                       </button>
                       <div className="calendar-body">
                         {items.length === 0 ? (
@@ -1617,7 +1549,7 @@ export default function SchedulingPage() {
         item={taskPopup}
         onClose={() => setTaskPopup(null)}
         onReschedule={
-          canWrite ? (item) => openReschedule(item, new Date(item.startAt)) : undefined
+          canWrite ? (item) => openReschedule(item, facilityDayKey(item.startAt)) : undefined
         }
       />
       <ScheduleConflictModal

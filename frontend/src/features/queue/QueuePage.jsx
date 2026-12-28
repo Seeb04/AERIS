@@ -3,20 +3,9 @@ import { Link } from 'react-router-dom';
 
 import { api } from '../../shared/api.js';
 import { money } from '../../shared/format.js';
+import { formatDateTime as shortWhen } from '../../shared/time.js';
 import { useResource } from '../../shared/useResource.js';
 import { Alert, EmptyState, ListSkeleton, PageHeader } from '../../shared/ui.jsx';
-
-function shortWhen(value) {
-  if (!value) {
-    return '—';
-  }
-  return new Date(value).toLocaleString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
 
 export default function QueuePage() {
   const [selectedKey, setSelectedKey] = useState(null);
