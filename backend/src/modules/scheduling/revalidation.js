@@ -67,6 +67,9 @@ export async function revalidateSchedule(schedule, session, options = {}) {
   const assignments = (schedule.assignments ?? []).filter(
     (assignment) => assignment.status !== 'superseded',
   );
+  const onlyTaskIds = options.onlyTaskIds
+    ? new Set([...options.onlyTaskIds].map(String))
+    : null;
 
   let unchangedTaskIds = options.unchangedTaskIds
     ? new Set([...options.unchangedTaskIds].map(String))
@@ -93,9 +96,15 @@ export async function revalidateSchedule(schedule, session, options = {}) {
 
   const managed = [];
   for (const assignment of assignments) {
-    const task = taskMap.get(String(assignment.taskId));
+    const taskId = String(assignment.taskId);
+    const task = taskMap.get(taskId);
     if (!task) {
-      conflicts.push(`Task ${assignment.taskId} no longer exists`);
+      if (!onlyTaskIds || onlyTaskIds.has(taskId)) {
+        conflicts.push(`Task ${assignment.taskId} no longer exists`);
+      }
+      continue;
+    }
+    if (onlyTaskIds && !onlyTaskIds.has(taskId)) {
       continue;
     }
     if (IMMUTABLE_TASK_STATUSES.has(task.status)) {
@@ -178,18 +187,38 @@ export async function revalidateSchedule(schedule, session, options = {}) {
     }
   }
 
-  for (let left = 0; left < managed.length; left += 1) {
-    for (let right = left + 1; right < managed.length; right += 1) {
-      const a = managed[left];
-      const b = managed[right];
-      if (String(a.taskId) === String(b.taskId) || !overlaps(a, b)) {
-        continue;
+  if (onlyTaskIds) {
+    for (const changed of managed) {
+      for (const other of assignments) {
+        if (
+          other === changed ||
+          String(other.taskId) === String(changed.taskId) ||
+          !overlaps(changed, other)
+        ) {
+          continue;
+        }
+        if (sharesTechnician(changed, other)) {
+          conflicts.push('Two tasks in this schedule assign the same technician at once');
+        }
+        if (sharesBay(changed, other)) {
+          conflicts.push('Two tasks in this schedule use the same bay at once');
+        }
       }
-      if (sharesTechnician(a, b)) {
-        conflicts.push('Two tasks in this schedule assign the same technician at once');
-      }
-      if (sharesBay(a, b)) {
-        conflicts.push('Two tasks in this schedule use the same bay at once');
+    }
+  } else {
+    for (let left = 0; left < managed.length; left += 1) {
+      for (let right = left + 1; right < managed.length; right += 1) {
+        const a = managed[left];
+        const b = managed[right];
+        if (String(a.taskId) === String(b.taskId) || !overlaps(a, b)) {
+          continue;
+        }
+        if (sharesTechnician(a, b)) {
+          conflicts.push('Two tasks in this schedule assign the same technician at once');
+        }
+        if (sharesBay(a, b)) {
+          conflicts.push('Two tasks in this schedule use the same bay at once');
+        }
       }
     }
   }
@@ -238,6 +267,7 @@ export async function revalidateSchedule(schedule, session, options = {}) {
       }
       const prerequisiteAssignment =
         managed.find((item) => String(item.taskId) === String(prerequisiteId)) ??
+        assignments.find((item) => String(item.taskId) === String(prerequisiteId)) ??
         live.find((item) => item.taskId === String(prerequisiteId));
       if (!prerequisiteAssignment) {
         conflicts.push(`Prerequisite ${prerequisiteId} is not scheduled`);

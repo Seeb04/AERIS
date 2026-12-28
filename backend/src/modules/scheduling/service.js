@@ -767,7 +767,9 @@ export async function rescheduleAssignment(scheduleId, taskId, input, actor, req
     assignment.startAt = startAt;
     assignment.endAt = endAt;
 
-    const conflicts = await revalidateSchedule(schedule, session);
+    const conflicts = await revalidateSchedule(schedule, session, {
+      onlyTaskIds: [String(taskId)],
+    });
     if (conflicts.length > 0) {
       throw new AppError(
         'REVALIDATION_FAILED',
@@ -1080,11 +1082,14 @@ export async function rescheduleWorkOrderBookings(workOrderId, actor, request) {
     for (const schedule of schedulesToSave.values()) {
       await schedule.save({ session });
     }
+    const movedTaskIds = moves.map((move) => move.taskId);
     for (const schedule of schedulesToSave.values()) {
       if (schedule.status !== 'approved') {
         continue;
       }
-      const conflicts = await revalidateSchedule(schedule, session);
+      const conflicts = await revalidateSchedule(schedule, session, {
+        onlyTaskIds: movedTaskIds,
+      });
       if (conflicts.length > 0) {
         throw new AppError(
           'REVALIDATION_FAILED',

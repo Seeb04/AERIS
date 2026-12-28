@@ -750,6 +750,70 @@ describe('manual scheduling and drag rescheduling', () => {
     );
   });
 
+  it('reschedules one work order inside a shared schedule without touching other orders', async () => {
+    const scenario = await seedScenario();
+    await Task.updateMany(
+      { workOrderId: scenario.workOrder.id },
+      { $set: { windowStart: null, windowEnd: null, status: 'scheduled' } },
+    );
+    const otherOrder = await WorkOrder.create({
+      code: 'WO-9000',
+      clientId: scenario.workOrder.clientId,
+      aircraftId: scenario.workOrder.aircraftId,
+      title: 'Other shared job',
+      status: 'open',
+    });
+    const otherTask = await Task.create({
+      code: 'T-01',
+      workOrderId: otherOrder.id,
+      title: 'Other task',
+      durationMinutes: 60,
+      status: 'scheduled',
+      qualificationRequirements: [{ qualification: 'General', count: 1 }],
+    });
+    const schedule = await Schedule.create({
+      kind: 'initial',
+      status: 'approved',
+      version: 1,
+      approvedAt: pkt(-5, 8).toISOString(),
+      assignments: [
+        {
+          taskId: scenario.first.id,
+          status: 'approved',
+          startAt: pkt(-5, 9),
+          endAt: pkt(-5, 10),
+          technicianIds: [scenario.general.id],
+          bayId: null,
+        },
+        {
+          taskId: otherTask.id,
+          status: 'approved',
+          startAt: pkt(-5, 10),
+          endAt: pkt(-5, 11),
+          technicianIds: [scenario.general.id],
+          bayId: null,
+        },
+      ],
+      unscheduled: [],
+    });
+
+    const before = Date.now();
+    const response = await deliver(`/api/v1/work-orders/${scenario.workOrder.id}/reschedule`, {});
+    expect(response.status).toBe(200);
+    expect(response.body.data.count).toBe(1);
+
+    const updated = await Schedule.findById(schedule.id);
+    const moved = updated.assignments.find(
+      (item) => String(item.taskId) === String(scenario.first.id),
+    );
+    const untouched = updated.assignments.find(
+      (item) => String(item.taskId) === String(otherTask.id),
+    );
+    expect(new Date(moved.startAt).getTime()).toBeGreaterThanOrEqual(before);
+    expect(new Date(untouched.startAt).toISOString()).toBe(pkt(-5, 10).toISOString());
+    expect(updated.status).toBe('approved');
+  });
+
   it('collapses duplicate approved slots to one booking per task when rescheduling', async () => {
     const scenario = await seedScenario();
     await Task.updateMany(
