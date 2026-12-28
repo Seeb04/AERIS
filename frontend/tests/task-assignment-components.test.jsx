@@ -52,6 +52,17 @@ describe('task form parsing', () => {
     expect(
       parseTaskForm({ ...form, parts: [{ partId: 'p1', quantity: 50 }] }).errors,
     ).toEqual([]);
+    const duplicate = parseTaskForm({
+      ...emptyTaskForm(),
+      title: 'Hydraulic check',
+      durationMinutes: 60,
+      qualifications: [{ qualification: 'General', count: 1 }],
+      parts: [
+        { partId: 'p1', quantity: 1 },
+        { partId: 'p1', quantity: 2 },
+      ],
+    });
+    expect(duplicate.errors.join(' ')).toMatch(/only once/i);
   });
 
   it('shows stock and reorder guidance for a selected part and caps the quantity at 50', () => {

@@ -552,7 +552,8 @@ export async function updateTask(id, input, actor, request) {
   const partsInUse = (task.parts ?? []).some(
     (item) => item.reservedQty > 0 || item.issuedQty > 0,
   );
-  if (input.parts && partsInUse) {
+  const partsChanged = input.parts !== undefined && !sameParts(input.parts, task.parts);
+  if (partsChanged && partsInUse) {
     throw new AppError(
       'TASK_PARTS_IN_USE',
       'Parts already reserved or issued cannot be edited; release them first',
@@ -564,14 +565,19 @@ export async function updateTask(id, input, actor, request) {
   const nextWindowStart = 'windowStart' in input ? input.windowStart : task.windowStart;
   const nextWindowEnd = 'windowEnd' in input ? input.windowEnd : task.windowEnd;
   assertWindowLongEnough(nextWindowStart, nextWindowEnd, nextDuration);
-  Object.assign(task, input);
+  // Unchanged parts stay as stored so reserved and issued quantities are not reset.
+  const updates = { ...input };
+  if (input.parts !== undefined && !partsChanged) {
+    delete updates.parts;
+  }
+  Object.assign(task, updates);
   await task.save();
   await syncWorkOrderStatus(task.workOrderId?._id ?? task.workOrderId);
   await recordWorkOrderActivity({
     workOrderId: task.workOrderId?._id ?? task.workOrderId,
     action: 'task.updated',
     taskCode: task.code,
-    metadata: { taskId: String(task._id), code: task.code, fields: Object.keys(input) },
+    metadata: { taskId: String(task._id), code: task.code, fields: Object.keys(updates) },
     actor,
     request,
   });

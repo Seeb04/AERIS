@@ -93,13 +93,17 @@ export function parseTaskForm(form) {
   }
 
   const parts = [];
+  const seenPartIds = new Set();
   for (const row of form.parts ?? []) {
     const quantity = Number(row.quantity);
     if (!row.partId) {
       errors.push('Choose a part for every parts row, or remove the row.');
     } else if (!Number.isInteger(quantity) || quantity < 1 || quantity > 50) {
       errors.push('Part quantities must be whole numbers from 1 to 50.');
+    } else if (seenPartIds.has(row.partId)) {
+      errors.push('Each part can be listed only once.');
     } else {
+      seenPartIds.add(row.partId);
       parts.push({ partId: row.partId, requiredQty: quantity });
     }
   }

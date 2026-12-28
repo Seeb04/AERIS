@@ -365,12 +365,50 @@ describe('tasks and prerequisites', () => {
       taskId,
     });
 
+    const renamed = await patch(`/api/v1/tasks/${taskId}`, {
+      title: 'Renamed task',
+      parts: [{ partId: part.id, requiredQty: 2 }],
+    });
+    expect(renamed.status).toBe(200);
+    expect(renamed.body.data.title).toBe('Renamed task');
+    expect((await Task.findById(taskId)).parts[0].reservedQty).toBe(2);
+
     const response = await patch(`/api/v1/tasks/${taskId}`, {
-      parts: [{ partId: part.id, requiredQty: 1 }],
+      parts: [{ partId: part.id, requiredQty: 3 }],
     });
 
     expect(response.status).toBe(409);
     expect(response.body.error.code).toBe('TASK_PARTS_IN_USE');
+  });
+
+  it('rejects duplicate part rows on task create and update', async () => {
+    const { workOrder } = await createWorkOrder();
+    const part = await Part.create({ sku: 'P-611', name: 'Gasket', onHandQty: 100 });
+    const duplicate = [
+      { partId: part.id, requiredQty: 50 },
+      { partId: part.id, requiredQty: 50 },
+    ];
+
+    const created = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Duplicate parts task',
+      durationMinutes: 60,
+      parts: duplicate,
+    });
+    expect(created.status).toBe(400);
+    expect(created.body.error.code).toBe('VALIDATION_ERROR');
+
+    const single = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Single row task',
+      durationMinutes: 60,
+      parts: [{ partId: part.id, requiredQty: 50 }],
+    });
+    expect(single.status).toBe(201);
+
+    const updated = await patch(`/api/v1/tasks/${single.body.data.id}`, {
+      parts: duplicate,
+    });
+    expect(updated.status).toBe(400);
+    expect(updated.body.error.code).toBe('VALIDATION_ERROR');
   });
 
   it('creates sequential task codes with requirements', async () => {

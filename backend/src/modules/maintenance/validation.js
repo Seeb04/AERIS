@@ -21,6 +21,20 @@ const partRequirementSchema = z.object({
   requiredQty: z.number().int().min(1).max(PART_REQUIREMENT_MAX),
 });
 
+const partsArraySchema = z.array(partRequirementSchema).superRefine((parts, ctx) => {
+  const seen = new Set();
+  parts.forEach((part, index) => {
+    if (seen.has(part.partId)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [index, 'partId'],
+        message: 'Each part can be listed only once',
+      });
+    }
+    seen.add(part.partId);
+  });
+});
+
 function checkWindowPair(value, ctx) {
   const hasStart = value.windowStart !== undefined && value.windowStart !== null;
   const hasEnd = value.windowEnd !== undefined && value.windowEnd !== null;
@@ -50,7 +64,7 @@ export const createTaskSchema = z
     windowEnd: nullableDate,
     bayRequired: z.boolean().optional(),
     qualificationRequirements: z.array(qualificationRequirementSchema).min(1),
-    parts: z.array(partRequirementSchema).optional(),
+    parts: partsArraySchema.optional(),
   })
   .superRefine(checkWindowPair);
 
@@ -98,7 +112,7 @@ export const updateTaskSchema = z
     windowEnd: nullableDate,
     bayRequired: z.boolean().optional(),
     qualificationRequirements: z.array(qualificationRequirementSchema).min(1).optional(),
-    parts: z.array(partRequirementSchema).optional(),
+    parts: partsArraySchema.optional(),
   })
   .superRefine(checkWindowPair)
   .refine((value) => Object.keys(value).length > 0, {
