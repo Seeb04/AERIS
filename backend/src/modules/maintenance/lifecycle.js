@@ -52,5 +52,9 @@ export async function syncWorkOrderStatusesForTasks(taskIds, session) {
     session,
   );
   const workOrderIds = [...new Set(tasks.map((task) => String(task.workOrderId)))];
-  return Promise.all(workOrderIds.map((workOrderId) => syncWorkOrderStatus(workOrderId, session)));
+  const statuses = [];
+  for (const workOrderId of workOrderIds) {
+    statuses.push(await syncWorkOrderStatus(workOrderId, session));
+  }
+  return statuses;
 }
