@@ -237,6 +237,20 @@ describe('timing truth', () => {
     });
     expect(response.status).toBe(201);
     expect(response.body.data.title).toBe('Valid task');
+
+    response = await deliver(`/api/v1/work-orders/${scenario.workOrder.id}/tasks`, {
+      title: 'Explicit empty window',
+      description: '',
+      durationMinutes: 60,
+      windowStart: null,
+      windowEnd: null,
+      bayRequired: false,
+      qualificationRequirements: [{ qualification: 'General', count: 1 }],
+      parts: [],
+    });
+    expect(response.status).toBe(201);
+    expect(response.body.data.windowStart).toBeNull();
+    expect(response.body.data.windowEnd).toBeNull();
   });
 
   it('blocks timing edits while a live booking exists but allows a title edit', async () => {

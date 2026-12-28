@@ -24,6 +24,26 @@ const PORT = Number(process.env.PORT ?? 4000);
 const EMAIL = 'admin@aeris.example';
 const PASSWORD = 'ChangeMe-12345';
 
+const ALL_DAYS = Array.from({ length: 7 }, (_, day) => ({
+  dayOfWeek: day,
+  startMinute: 8 * 60,
+  endMinute: 18 * 60,
+}));
+
+// Wall-clock PKT (UTC+05:00) time `dayOffset` days from today.
+function pktDate(dayOffset, hour, minute = 0) {
+  const nowPkt = new Date(Date.now() + 5 * 60 * 60 * 1000);
+  return new Date(
+    Date.UTC(
+      nowPkt.getUTCFullYear(),
+      nowPkt.getUTCMonth(),
+      nowPkt.getUTCDate() + dayOffset,
+      hour - 5,
+      minute,
+    ),
+  );
+}
+
 const mongod = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
 const uri = mongod.getUri();
 await mongoose.connect(uri, { dbName: 'aeris_demo' });
@@ -83,17 +103,17 @@ const resources = await Resource.create([
     code: 'TEC-01',
     name: 'Ayesha Khan',
     qualifications: ['Electrical', 'General'],
-    workingHours: [{ dayOfWeek: 0, startMinute: 480, endMinute: 1080 }],
+    workingHours: ALL_DAYS,
   },
   {
     type: 'technician',
     code: 'TEC-02',
     name: 'Bilal Ahmed',
     qualifications: ['General', 'Structures'],
-    workingHours: [{ dayOfWeek: 0, startMinute: 480, endMinute: 1080 }],
+    workingHours: ALL_DAYS,
   },
-  { type: 'bay', code: 'BAY-01', name: 'Bay 1', location: 'Hangar A' },
-  { type: 'bay', code: 'BAY-02', name: 'Bay 2', location: 'Hangar A' },
+  { type: 'bay', code: 'BAY-01', name: 'Bay 1', location: 'Hangar A', workingHours: ALL_DAYS },
+  { type: 'bay', code: 'BAY-02', name: 'Bay 2', location: 'Hangar A', workingHours: ALL_DAYS },
 ]);
 
 await ActivityCategory.create([
@@ -224,8 +244,8 @@ const electricalFollowUp = await Task.create({
   durationMinutes: 120,
   status: 'pending',
   bayRequired: true,
-  windowStart: new Date('2026-12-15T03:00:00Z'),
-  windowEnd: new Date('2026-12-15T05:00:00Z'),
+  windowStart: pktDate(1, 9),
+  windowEnd: pktDate(1, 11),
   prerequisites: [],
   qualificationRequirements: [{ qualification: 'Electrical', count: 1 }],
 });
@@ -237,8 +257,8 @@ await Schedule.create({
   assignments: [
     {
       taskId: finalReview.id,
-      startAt: new Date('2026-12-14T03:00:00Z'),
-      endAt: new Date('2026-12-14T04:00:00Z'),
+      startAt: pktDate(1, 8),
+      endAt: pktDate(1, 9),
       technicianIds: [ayesha.id],
       bayId: null,
       status: 'approved',

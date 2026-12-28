@@ -211,6 +211,17 @@ describe('schedule proposals and approval', () => {
     expect(tasks.every((task) => task.status === 'pending')).toBe(true);
   });
 
+  it('does not propose the same tasks twice while a proposal is waiting', async () => {
+    const scenario = await seedScenario();
+    const first = await propose(scenario.workOrder.id);
+    expect(first.status).toBe(201);
+    expect(first.body.data.assignments).toHaveLength(2);
+
+    const second = await propose(scenario.workOrder.id);
+    expect(second.status).toBe(400);
+    expect(second.body.error.code).toBe('NO_ELIGIBLE_TASKS');
+  });
+
   it('rejects a proposal without approving it', async () => {
     const scenario = await seedScenario();
     const response = await propose(scenario.workOrder.id);

@@ -112,7 +112,19 @@ export async function buildInitialSnapshot({ workOrderIds, horizon, slotMinutes 
     status: { $in: ACTIVE_WORK_ORDER_STATUSES },
   }).select('_id');
   const allowed = new Set(workOrders.map((order) => String(order._id)));
-  const tasks = rawTasks.filter((task) => allowed.has(String(task.workOrderId)));
+  // Tasks already held by a proposed schedule wait for that proposal to be approved or rejected.
+  const proposedSchedules = await Schedule.find({ status: 'proposed' }).select('assignments');
+  const heldTaskIds = new Set();
+  for (const schedule of proposedSchedules) {
+    for (const assignment of schedule.assignments) {
+      if (assignment.status !== 'superseded') {
+        heldTaskIds.add(String(assignment.taskId));
+      }
+    }
+  }
+  const tasks = rawTasks.filter(
+    (task) => allowed.has(String(task.workOrderId)) && !heldTaskIds.has(String(task._id)),
+  );
 
   if (tasks.length === 0) {
     throw new AppError('NO_ELIGIBLE_TASKS', 'There are no pending tasks to schedule', 400);

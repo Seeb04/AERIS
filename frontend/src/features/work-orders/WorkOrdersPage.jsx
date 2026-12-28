@@ -289,6 +289,7 @@ function TaskFormModal({
           form={form}
           onChange={setForm}
           qualifications={reference.data ?? []}
+          qualificationsFailed={reference.status === 'error'}
           parts={parts}
           lockedFields={lockedFields}
           lockNote={lockNote}
@@ -933,8 +934,11 @@ function WorkOrderView({ id, onBack, parts }) {
       ]),
     [id],
   );
-  const activity = useResource(() => api.workOrders.activity(id), [id]);
   const [tab, setTab] = useState('Tasks');
+  const activity = useResource(
+    () => (tab === 'Activity' ? api.workOrders.activity(id) : Promise.resolve(null)),
+    [id, tab],
+  );
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState(null);
@@ -1340,8 +1344,8 @@ function CreateWorkOrderModal({ open, onClose, refs, parts = [], onCreated }) {
         title: form.title,
         description: form.description.trim() || undefined,
         priority: form.priority,
-        requestedStart,
-        requestedEnd,
+        ...(requestedStart ? { requestedStart } : {}),
+        ...(requestedEnd ? { requestedEnd } : {}),
         ...(parsedTasks.length ? { tasks: parsedTasks } : {}),
       });
       setForm({
@@ -1511,6 +1515,7 @@ function CreateWorkOrderModal({ open, onClose, refs, parts = [], onCreated }) {
                       form={task}
                       onChange={(next) => updateTask(index, next)}
                       qualifications={reference.data ?? []}
+                      qualificationsFailed={reference.status === 'error'}
                       parts={parts}
                       titleLabel="Task title"
                     />

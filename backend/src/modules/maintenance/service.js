@@ -233,7 +233,7 @@ export async function createWorkOrder(input, actor, request) {
     );
     for (const taskInput of tasks) {
       const taskSequence = await nextSequence(`task:${workOrder._id}`, session);
-      await Task.create(
+      const [createdTask] = await Task.create(
         [
           {
             ...taskInput,
@@ -244,6 +244,20 @@ export async function createWorkOrder(input, actor, request) {
         ],
         { session },
       );
+      await recordWorkOrderActivity({
+        workOrderId: workOrder._id,
+        action: 'task.created',
+        taskCode: createdTask.code,
+        metadata: {
+          taskId: String(createdTask._id),
+          code: createdTask.code,
+          title: createdTask.title,
+          durationMinutes: createdTask.durationMinutes,
+        },
+        actor,
+        request,
+        session,
+      });
     }
     await recordWorkOrderActivity({
       workOrderId: workOrder._id,

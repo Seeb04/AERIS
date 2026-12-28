@@ -808,10 +808,11 @@ describe('work orders page', () => {
     ];
     renderPage('/work-orders/wo1');
     await screen.findByText('Maintenance tasks');
-    expect(calls.some((call) => call.url.endsWith('/work-orders/wo1/activity'))).toBe(true);
+    expect(calls.some((call) => call.url.endsWith('/work-orders/wo1/activity'))).toBe(false);
 
     fireEvent.click(screen.getByRole('tab', { name: 'Activity' }));
     expect(await screen.findByText('Work order created')).toBeInTheDocument();
+    expect(calls.some((call) => call.url.endsWith('/work-orders/wo1/activity'))).toBe(true);
     expect(screen.getByText('T-01 started')).toBeInTheDocument();
     expect(screen.getByText('T-01 progress 40%')).toBeInTheDocument();
     expect(screen.getByText('Parts released')).toBeInTheDocument();

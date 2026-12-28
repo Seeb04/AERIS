@@ -6,8 +6,8 @@ import {
   WORK_ORDER_STATUSES,
 } from './model.js';
 
-const optionalDate = z.coerce.date().optional();
-const nullableDate = z.union([z.coerce.date(), z.null()]).optional();
+// z.null() must come first: z.coerce.date() would turn null into the epoch date.
+const nullableDate = z.union([z.null(), z.coerce.date()]).optional();
 
 const qualificationRequirementSchema = z.object({
   qualification: z.string().trim().min(1).max(80),
@@ -59,8 +59,8 @@ export const createWorkOrderSchema = z
     title: z.string().trim().min(2).max(160),
     description: z.string().trim().max(2000).optional(),
     priority: z.enum(['low', 'normal', 'high', 'urgent']).optional(),
-    requestedStart: optionalDate,
-    requestedEnd: optionalDate,
+    requestedStart: nullableDate,
+    requestedEnd: nullableDate,
     tasks: z.array(createTaskSchema).max(20).optional(),
   })
   .refine(

@@ -127,6 +127,7 @@ export default function TaskFormFields({
   lockedFields = [],
   lockNote = '',
   titleLabel = 'Title',
+  qualificationsFailed = false,
 }) {
   const prefix = useId();
   const [customRows, setCustomRows] = useState(() => new Set());
@@ -254,10 +255,14 @@ export default function TaskFormFields({
         <span className="field-label">Qualification slots</span>
         <div className="qualification-rows">
           {form.qualifications.map((row, index) => {
+            // While the reference list is still loading, keep the <select> (with placeholder
+            // and Custom…) so the field type does not flip once options arrive.
             const isCustom =
+              qualificationsFailed ||
               customRows.has(index) ||
-              reference.length === 0 ||
-              (row.qualification !== '' && !reference.includes(row.qualification));
+              (row.qualification !== '' &&
+                reference.length > 0 &&
+                !reference.includes(row.qualification));
             const selectValue =
               row.qualification === '' || reference.includes(row.qualification)
                 ? row.qualification

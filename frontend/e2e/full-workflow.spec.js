@@ -9,6 +9,20 @@ async function openNav(page, group, link) {
   await navigation.getByRole('link', { name: link }).click();
 }
 
+// Facility-time (Asia/Karachi, UTC+05:00) inputs for datetime-local fields.
+function pktInput(dayOffset, hour, minute = 0) {
+  const pad = (value) => String(value).padStart(2, '0');
+  const nowPkt = new Date(Date.now() + 5 * 60 * 60 * 1000);
+  const day = new Date(
+    Date.UTC(nowPkt.getUTCFullYear(), nowPkt.getUTCMonth(), nowPkt.getUTCDate() + dayOffset),
+  );
+  return `${day.getUTCFullYear()}-${pad(day.getUTCMonth() + 1)}-${pad(day.getUTCDate())}T${pad(hour)}:${pad(minute)}`;
+}
+
+function pktDayKey(dayOffset) {
+  return pktInput(dayOffset, 0).slice(0, 10);
+}
+
 test('login to reports through the complete maintenance workflow', async ({ page }) => {
   const stamp = Date.now();
   const clientName = `E2E Client ${stamp}`;
@@ -51,11 +65,9 @@ test('login to reports through the complete maintenance workflow', async ({ page
   const taskCard = dialog.locator('.task-draft-card').first();
   await taskCard.getByLabel('Task title').fill(taskTitle);
   await taskCard.getByLabel('Duration (minutes)').fill('60');
-  await taskCard
-    .getByLabel('Qualification slots (name:count, comma separated)')
-    .fill('General:1');
-  await taskCard.getByRole('button', { name: 'Add part requirement' }).click();
-  const partSelect = taskCard.getByLabel('Task 1 part 1', { exact: true });
+  await taskCard.getByLabel('Qualification 1').selectOption('General');
+  await taskCard.getByRole('button', { name: 'Add part' }).click();
+  const partSelect = taskCard.getByLabel('Part 1', { exact: true });
   const partValue = await partSelect
     .locator('option')
     .filter({ hasText: 'P-118' })
@@ -78,6 +90,8 @@ test('login to reports through the complete maintenance workflow', async ({ page
     timeout: 45_000,
   });
   await page.getByRole('button', { name: 'Approve' }).first().click();
+  await page.getByRole('button', { name: 'Confirm approve' }).first().click();
+  await expect(page.getByText(/approved — \d+ bookings? (is|are) live/)).toBeVisible();
 
   await page.getByRole('tab', { name: 'Assign staff' }).click();
   await expect(page.getByText('Schedule calendar')).toBeVisible();
@@ -90,23 +104,27 @@ test('login to reports through the complete maintenance workflow', async ({ page
   await page.getByRole('tab', { name: 'Approved' }).click();
   await expect(page.getByText('Request repair').first()).toBeVisible();
 
-  // Complete the task and work order
+  // Start the task, issue its reserved part before completion, then finish the job
   await openNav(page, 'MAINTENANCE', 'Work Orders');
   await page.getByText(workOrderTitle).first().click();
-  await page.getByRole('button', { name: 'Start work' }).click();
   await page.getByText(taskTitle).first().click();
   await page.getByRole('button', { name: 'Start work' }).click();
-  await page.getByRole('button', { name: 'Complete task' }).click();
-  await page.getByRole('button', { name: 'Back to tasks' }).click();
-  await page.getByRole('button', { name: 'Complete work order' }).click();
+  await expect(page.getByText('In progress').first()).toBeVisible();
 
-  // Issue the reserved part
   await openNav(page, 'MANAGEMENT', 'Inventory');
   await page.getByRole('tab', { name: 'Demand & Reservations' }).click();
   const demandRow = page.getByRole('row').filter({ hasText: 'P-118' });
   await demandRow.getByRole('button', { name: 'Issue' }).click();
   dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Issue parts' }).click();
+
+  await openNav(page, 'MAINTENANCE', 'Work Orders');
+  await page.getByText(workOrderTitle).first().click();
+  await page.getByText(taskTitle).first().click();
+  await page.getByRole('button', { name: 'Complete task' }).click();
+  await page.getByRole('button', { name: 'Back to tasks' }).click();
+  await page.getByRole('button', { name: 'Complete work order' }).click();
+  await expect(page.getByText('Completed').first()).toBeVisible();
 
   // Invoice and payment
   await openNav(page, 'FINANCE & INSIGHTS', 'Finance');
@@ -184,7 +202,7 @@ test('creates a manual technician assignment proposal from Resources', async ({ 
   await expect(page).toHaveURL(/\/resources\/[a-f0-9]{24}$/);
   await expect(page.getByRole('heading', { name: 'Ayesha Khan' })).toBeVisible();
   await expect(page.getByText('Availability calendar')).toBeVisible();
-  await page.getByLabel('Calendar date').fill('2026-12-14');
+  await page.getByLabel('Calendar date').fill(pktDayKey(1));
   await expect(page.getByText(/WO-1001/).first()).toBeVisible();
   await page.getByRole('button', { name: 'Assign to task' }).click();
   await expect(page.getByRole('dialog').getByRole('heading', { name: 'Candidate preview' })).toBeVisible();
@@ -194,13 +212,13 @@ test('creates a manual technician assignment proposal from Resources', async ({ 
   const calendarRow = page.getByRole('row').filter({ hasText: 'Ayesha Khan' });
   await calendarRow.getByRole('button', { name: 'Calendar' }).click();
   const calendarDialog = page.getByRole('dialog');
-  await calendarDialog.getByLabel('Calendar date').fill('2026-12-14');
+  await calendarDialog.getByLabel('Calendar date').fill(pktDayKey(1));
   await expect(calendarDialog.getByText(/T-03/)).toBeVisible();
   await expect(calendarDialog.getByText(/WO-1001/)).toBeVisible();
   await calendarDialog.getByRole('button', { name: 'Close' }).first().click();
 
-  await page.getByLabel('Window start').fill('2026-12-14T10:00');
-  await page.getByLabel('Window end').fill('2026-12-14T11:00');
+  await page.getByLabel('Window start').fill(pktInput(1, 9));
+  await page.getByLabel('Window end').fill(pktInput(1, 11));
 
   const row = page.getByRole('row').filter({ hasText: 'Ayesha Khan' });
   await expect(row.getByRole('button', { name: 'Preview' })).toBeVisible();
@@ -238,7 +256,7 @@ test('technician sees and completes an assigned task', async ({ page }) => {
   await page.getByRole('button', { name: 'Start' }).click();
   await expect(page.getByRole('button', { name: 'Complete' })).toBeVisible();
   await page.getByRole('button', { name: 'Complete' }).click();
-  await expect(page.getByText('Completed', { exact: true })).toBeVisible();
+  await expect(page.getByText('No tasks assigned')).toBeVisible();
 
   await openNav(page, 'MANAGEMENT', 'Inventory');
   await expect(page.getByRole('heading', { name: 'Inventory' })).toBeVisible();
@@ -277,7 +295,7 @@ test('work orders and tasks are record-addressable', async ({ page }) => {
 
   await openNav(page, 'MAINTENANCE', 'Work Orders');
   const workOrderStrip = page.locator('.flight-strip').filter({ hasText: 'WO-1001' });
-  await expect(workOrderStrip.locator('.strip-alert')).toContainText(/task (conflict|unchecked)/);
+  await expect(workOrderStrip.locator('.strip-alert')).toContainText(/tasks? not scheduled/);
   await page.locator('.flight-strip').first().click();
   await page.waitForURL(/\/work-orders\/[a-f0-9]{24}$/);
   const workOrderUrl = page.url();
@@ -303,7 +321,6 @@ test('work orders and tasks are record-addressable', async ({ page }) => {
 });
 
 test('scheduling capsules open task and conflict detail popups', async ({ page }) => {
-  await page.clock.install({ time: new Date('2026-12-12T10:00:00+05:00') });
   await page.goto('/login');
   await page.getByLabel('Email').fill('admin@aeris.example');
   await page.getByLabel('Password').fill('ChangeMe-12345');
@@ -321,7 +338,12 @@ test('scheduling capsules open task and conflict detail popups', async ({ page }
   await expect(dialog.getByText('Day schedule')).toBeVisible();
   await dialog.getByRole('button', { name: 'Close' }).last().click();
 
-  await page.locator('.capsule-task-button').first().click();
+  await page
+    .locator('.capsule')
+    .filter({ hasText: 'T-03' })
+    .first()
+    .locator('.capsule-task-button')
+    .click();
   dialog = page.getByRole('dialog');
   await expect(dialog.getByText('Scheduling state')).toBeVisible();
   await expect(dialog.getByText('Ayesha Khan')).toBeVisible();
@@ -339,7 +361,8 @@ test('scheduling capsules open task and conflict detail popups', async ({ page }
   await dialog.getByRole('button', { name: 'Close' }).last().click();
 
   await page.getByRole('tab', { name: 'Conflicts' }).click();
-  await page.getByRole('button', { name: 'Conflict details' }).first().click();
+  const conflictAlert = page.locator('.alert-list .alert').filter({ hasText: 'T-04' }).first();
+  await conflictAlert.getByRole('button', { name: 'Conflict details' }).click();
   await expect(page.getByRole('dialog').getByText('T-04 · conflict details')).toBeVisible();
 });
 
@@ -407,7 +430,6 @@ test('theme toggle switches modes and persists across reloads', async ({ page })
 });
 
 test('manual scheduling uses drag, confirmation, and cancelling a dragged booking', async ({ page }) => {
-  await page.clock.install({ time: new Date('2026-12-12T10:00:00+05:00') });
   await page.goto('/login');
   await page.getByLabel('Email').fill('admin@aeris.example');
   await page.getByLabel('Password').fill('ChangeMe-12345');
@@ -440,11 +462,11 @@ test('manual scheduling uses drag, confirmation, and cancelling a dragged bookin
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('heading', { name: 'Confirm manual schedule' })).toBeVisible();
   await expect(dialog.getByText(/Schedule WO-/)).toBeVisible();
-  await dialog.getByLabel('Start').fill('2026-12-14T10:00');
-  await dialog.getByLabel('End').fill('2026-12-14T12:00');
+  await dialog.getByLabel('Start').fill(pktInput(1, 10));
+  await dialog.getByLabel('End').fill(pktInput(1, 12));
   await expect(dialog.getByRole('checkbox', { name: /Ayesha Khan/ })).toBeChecked();
   await dialog.getByRole('button', { name: 'Confirm schedule' }).click();
-  await expect(page.getByText('Manual schedule updated')).toBeVisible();
+  await expect(page.getByText(/T-02 scheduled for/)).toBeVisible();
 
   const capsule = page.locator('.capsule.is-draggable').first();
   await expect(capsule).toBeVisible();

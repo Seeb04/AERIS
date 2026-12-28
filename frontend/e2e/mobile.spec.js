@@ -141,11 +141,12 @@ test.describe('phone', () => {
     const taskCard = form.locator('.task-draft-card').first();
     await taskCard.getByLabel('Task title').fill('Phone check task');
     await taskCard.getByLabel('Duration (minutes)').fill('60');
-    await taskCard
-      .getByLabel('Qualification slots (name:count, comma separated)')
-      .fill('General:1');
+    await taskCard.getByLabel('Qualification 1').selectOption('General');
     await form.getByRole('button', { name: 'Create work order' }).click();
     await expect(page.getByRole('heading', { name: 'Phone layout check' })).toBeVisible();
+    await page.getByRole('button', { name: 'Open work order' }).click();
+    await expect(page.getByRole('link', { name: 'Generate proposal' })).toBeVisible();
+    await expect(page.getByText(/1 task not scheduled yet/)).toBeVisible();
 
     await page.goto('/scheduling');
     await expect(page.getByRole('heading', { name: 'Scheduling' })).toBeVisible();

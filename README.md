@@ -55,6 +55,19 @@ authority for access.
 - Maintenance, inventory, finance, workload and historical stock reporting.
 - Staff administration with technician links, audit history and self-lockout protection.
 
+## Workflow rules
+
+- **Work orders follow the work.** `draft → open` is manual. After that the status is derived from the tasks: any task in progress means `in_progress`; otherwise `scheduled` once every active task has a live approved booking; otherwise `open` (an order already `in_progress` never drops back to `open` when an unbooked task is added). `Complete work order` is manual and requires every task to be completed or cancelled. Draft and closed work orders cannot be scheduled.
+- **One live booking per task.** An assignment is live only when its schedule and its assignment are both `approved` and the task is not completed or cancelled. Approving a new schedule supersedes only the replaced tasks; superseded, cancelled and completed assignments no longer block availability, workload, My Tasks or the calendar.
+- **Tasks carry a window and structured qualification slots.** `windowStart`/`windowEnd` are optional but must be a pair, with the end after the start and at least as long as the task duration. At least one qualification slot is required. The task form shows a live assignment check (earliest feasible slot, eligible technicians and bays, part sufficiency) before saving; an infeasible check is a warning, not a block.
+- **Timing is enforced server-side.** Every booking must last exactly the task duration, sit inside the requested window and start in the future. Rescheduling rejects tasks that are in progress. Availability is evaluated slot-by-slot over the task duration inside its window.
+- **Bookings lock task requirements.** While a task has a live approved booking its timing, staffing, parts and new prerequisites are locked until the booking is rescheduled or cancelled.
+- **Work starts only when booked.** Starting a task requires a live approved booking for it and is refused once the booked slot has ended; technicians can only start or progress their own assigned tasks. Progress is recorded with `PATCH /api/v1/tasks/:id/progress` (1–99%).
+- **Parts follow active work.** Parts are reserved on schedule approval, issued only against active tasks and open work orders and never beyond the required quantity, and remaining reservations are released when a task completes or is cancelled.
+- **Schedule task deep links.** `/scheduling?task=<id>&assign=1` opens the manual schedule dialog for that task (prefilled inside its window and exact duration); `&reschedule=1` opens the reschedule dialog for its live booking. A work order's `Generate proposal` link preselects that order.
+- **Work-order activity.** Every work order has an activity feed (created, opened, tasks, schedules, parts, completion) served from the audit log, and technicians receive notifications when their bookings are assigned, moved or removed.
+- **Viewer stays read-only.** The viewer role can read every screen and preview assignment feasibility, but every write is rejected by the API.
+
 ## Design
 
 The frontend follows the AERIS Livery System: white and hangar-gray surfaces, a navy sidebar,
