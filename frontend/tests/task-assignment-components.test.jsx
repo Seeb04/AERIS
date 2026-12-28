@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import AssignmentChip from '../src/shared/AssignmentChip.jsx';
@@ -167,7 +167,20 @@ describe('FeasibilityPanel', () => {
     const chips = document.querySelectorAll('.feasibility-chip');
     expect(chips).toHaveLength(4);
     expect([...chips].every((chip) => chip.tagName === 'SPAN')).toBe(true);
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Tariq Shah/)).not.toBeInTheDocument();
+
+    const more = screen.getByRole('button', { name: 'and 1 more' });
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(more);
+    expect(screen.getByText(/Tariq Shah/)).toBeInTheDocument();
+    expect(document.querySelectorAll('.feasibility-chip')).toHaveLength(5);
+    expect(screen.getByRole('button', { name: 'Show less' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Show less' }));
+    expect(screen.queryByText(/Tariq Shah/)).not.toBeInTheDocument();
+    expect(document.querySelectorAll('.feasibility-chip')).toHaveLength(4);
 
     await waitFor(() => {
       const preview = calls.find((call) => call.url.includes('/availability/feasibility'));

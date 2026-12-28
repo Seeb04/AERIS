@@ -586,11 +586,9 @@ describe('scheduling page', () => {
     const futureItem = container.querySelector('.manual-task-item[data-task-id="t6"]');
     fireEvent.click(within(futureItem).getByRole('button', { name: 'Schedule…' }));
     let dialog = await screen.findByRole('dialog');
-    expect(
-      within(dialog).getByText(
-        `Requested: ${formatDateTime(iso(1, 10))} → ${formatDateTime(iso(1, 12))} · Duration: 15 min`,
-      ),
-    ).toBeInTheDocument();
+    expect(dialog.querySelector('.time-capsule-requested').textContent).toContain('10:00 AM');
+    expect(dialog.querySelector('.time-capsule-requested').textContent).toContain('12:00 PM');
+    expect(dialog.querySelector('.time-capsule-proposed').textContent).toContain('10:15 AM');
     expect(within(dialog).getByLabelText('Start')).toHaveValue(toFacilityInput(iso(1, 10)));
     expect(within(dialog).getByLabelText('End')).toHaveValue(
       toFacilityInput(iso(1, 10, 15)),
@@ -601,7 +599,8 @@ describe('scheduling page', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Review proposed schedule' }));
     let review = await screen.findByRole('dialog', { name: 'Proposed schedule' });
     expect(review.querySelectorAll('.time-capsule')).toHaveLength(2);
-    expect(review.querySelector('.time-capsule-muted').textContent).toContain('12:00 PM');
+    expect(review.querySelector('.time-capsule-requested').textContent).toContain('12:00 PM');
+    expect(review.querySelector('.time-capsule-proposed').textContent).toContain('10:15 AM');
     expect(screen.queryByText('Matches the requested window.')).not.toBeInTheDocument();
     fireEvent.click(within(review).getByRole('button', { name: 'Deny' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -612,7 +611,9 @@ describe('scheduling page', () => {
     const startIso = fromFacilityInput(within(dialog).getByLabelText('Start').value);
     const endIso = fromFacilityInput(within(dialog).getByLabelText('End').value);
     expect(new Date(endIso).getTime() - new Date(startIso).getTime()).toBe(60 * 60000);
-    expect(within(dialog).getByText(/Requested: Any time · Duration: 60 min/)).toBeInTheDocument();
+    expect(dialog.querySelector('.time-capsule-neutral').textContent).toContain('Any time');
+    expect(dialog.querySelector('.time-capsule-neutral').textContent).toContain('60 min task');
+    expect(dialog.querySelector('.time-capsule-proposed').textContent).toContain('60 min');
   });
 
   it('opens the manual dialog from ?task=<id>&assign=1 and the reschedule dialog from ?task=<id>&reschedule=1', async () => {
@@ -628,7 +629,9 @@ describe('scheduling page', () => {
     dialog = await screen.findByRole('dialog', { name: 'Confirm reschedule' });
     expect(within(dialog).getByLabelText('Start')).toHaveValue(toFacilityInput(iso(1, 9)));
     expect(within(dialog).getByLabelText('End')).toHaveValue(toFacilityInput(iso(1, 10)));
-    expect(within(dialog).getByText(/Duration: 60 min/)).toBeInTheDocument();
+    expect(dialog.querySelector('.time-capsule-requested').textContent).toContain('Current booking');
+    expect(dialog.querySelector('.time-capsule-requested').textContent).toContain('9:00 AM');
+    expect(dialog.querySelector('.time-capsule-proposed').textContent).toContain('60 min');
   });
 
   it('auto-opens a draft work order from a task deep link before showing the schedule dialog', async () => {
@@ -669,7 +672,7 @@ describe('scheduling page', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Review proposed schedule' }));
     const review = await screen.findByRole('dialog', { name: 'Proposed schedule' });
     expect(review.querySelectorAll('.time-capsule')).toHaveLength(1);
-    expect(review.querySelector('.time-capsule-muted')).toBeNull();
+    expect(review.querySelector('.time-capsule-requested')).toBeNull();
   });
 
   it('highlights a task from ?task=<id> when no dialog applies and preselects ?workOrder=<id> in Generate proposal', async () => {
@@ -850,7 +853,8 @@ describe('scheduling page', () => {
     const item = document.querySelector('.manual-task-item[data-task-id="t3"]');
     fireEvent.click(within(item).getByRole('button', { name: 'Schedule…' }));
     let dialog = await screen.findByRole('dialog', { name: 'Schedule task' });
-    expect(within(dialog).getByText(/Schedule WO-0001 \/ T-03/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/WO-0001 \/ T-03/)).toBeInTheDocument();
+    expect(dialog.querySelector('.time-capsule-neutral').textContent).toContain('Any time');
 
     await waitFor(() => {
       expect(within(dialog).getByRole('checkbox', { name: /Ayesha Khan/ })).toBeChecked();
@@ -860,12 +864,13 @@ describe('scheduling page', () => {
     dialog = await screen.findByRole('dialog', { name: 'Proposed schedule' });
     expect(within(dialog).getByText(/Approve this proposed schedule for T-03/)).toBeInTheDocument();
     expect(within(dialog).getByText('Ayesha Khan')).toBeInTheDocument();
-    expect(dialog.querySelector('.time-capsule-primary').textContent).toContain(
+    expect(dialog.querySelector('.time-capsule-requested')).toBeNull();
+    expect(dialog.querySelector('.time-capsule-proposed').textContent).toContain(
       formatDayKey(facilityDayKey(iso(1, 10)), { weekday: true }),
     );
-    expect(dialog.querySelector('.time-capsule-primary').textContent).toContain('10:00 AM');
-    expect(dialog.querySelector('.time-capsule-primary').textContent).toContain('11:00 AM');
-    expect(dialog.querySelector('.time-capsule-primary').textContent).toContain('60 min');
+    expect(dialog.querySelector('.time-capsule-proposed').textContent).toContain('10:00 AM');
+    expect(dialog.querySelector('.time-capsule-proposed').textContent).toContain('11:00 AM');
+    expect(dialog.querySelector('.time-capsule-proposed').textContent).toContain('60 min');
     expect(
       calls.some(
         (itemCall) =>
@@ -942,7 +947,7 @@ describe('scheduling page', () => {
     expect(
       within(dialog).getByRole('heading', { name: 'Confirm reschedule' }),
     ).toBeInTheDocument();
-    expect(within(dialog).getByText(/Move WO-0001 \/ T-01/)).toBeInTheDocument();
+    expect(within(dialog).getByText('WO-0001 / T-01')).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm move' }));
 
     await waitFor(() => {

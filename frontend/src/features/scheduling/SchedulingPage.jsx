@@ -101,7 +101,7 @@ function manualDefaults(task, targetDayKey) {
   };
 }
 
-function TimeCapsule({ label, startAt, endAt, durationMinutes = null, tone = 'primary' }) {
+function TimeCapsule({ label, startAt, endAt, durationMinutes = null, tone = 'proposed' }) {
   if (!startAt || !endAt) {
     return null;
   }
@@ -130,7 +130,7 @@ function TimeCapsule({ label, startAt, endAt, durationMinutes = null, tone = 'pr
           ) : null}
           <span className="time-capsule-time">{timeLabel(endAt)}</span>
         </span>
-        {tone === 'primary' ? (
+        {tone === 'proposed' ? (
           <span className="time-capsule-duration">{minutes} min</span>
         ) : null}
       </div>
@@ -713,10 +713,6 @@ function ManualScheduleModal({ request, onClose, onDone }) {
   }
   const validWindow = !timeError;
   const isManual = request.kind === 'manual';
-  const requestedLabel =
-    request.windowStart && request.windowEnd
-      ? `${formatWhen(request.windowStart)} → ${formatWhen(request.windowEnd)}`
-      : 'Any time';
 
   // Start from the earliest slot the feasibility check finds, not just the raw window.
   useEffect(() => {
@@ -869,9 +865,6 @@ function ManualScheduleModal({ request, onClose, onDone }) {
     void commit();
   };
 
-  const intro = isManual
-    ? `Schedule ${request.workOrderCode ? `${request.workOrderCode} / ` : ''}${request.code} · ${request.title} from ${formatWhen(startIso)} to ${formatWhen(endIso)}?`
-    : `Move ${request.workOrderCode ? `${request.workOrderCode} / ` : ''}${request.code} · ${request.title} from ${formatWhen(request.originalStartAt)} to ${formatWhen(startIso)}?`;
   const selectedTechnicians = selectedTechIds
     .map((id) => technicians.find((technician) => technician.id === id))
     .filter(Boolean);
@@ -896,20 +889,20 @@ function ManualScheduleModal({ request, onClose, onDone }) {
           <p className="confirm-message">
             {`Approve this proposed schedule for ${request.code} · ${request.title}?`}
           </p>
+          {hasWindow ? (
+            <TimeCapsule
+              label="Requested window"
+              startAt={request.windowStart}
+              endAt={request.windowEnd}
+              tone="requested"
+            />
+          ) : null}
           <TimeCapsule
             label="Proposed slot"
             startAt={startIso}
             endAt={endIso}
             durationMinutes={durationMinutes}
           />
-          {hasWindow && !slotMatchesWindow ? (
-            <TimeCapsule
-              label="Requested window"
-              startAt={request.windowStart}
-              endAt={request.windowEnd}
-              tone="muted"
-            />
-          ) : null}
           {slotMatchesWindow ? (
             <p className="time-capsule-note">Matches the requested window.</p>
           ) : null}
@@ -981,15 +974,58 @@ function ManualScheduleModal({ request, onClose, onDone }) {
       onClose={onClose}
     >
       <form className="form-grid" onSubmit={submit}>
-        <p className="confirm-message">{intro}</p>
-        <p className="card-footnote u-mono">
-          Requested: {requestedLabel} · Duration: {durationMinutes} min
-        </p>
-        <p className="card-footnote">
-          {isManual
-            ? 'Choose the slot and team, then review the proposed schedule before approving.'
-            : 'Confirming updates the existing booking after the backend revalidates technicians, bays, prerequisites and parts.'}
-        </p>
+        <div className="schedule-form-context">
+          <p className="confirm-message">
+            <span className="u-mono">
+              {request.workOrderCode ? `${request.workOrderCode} / ` : ''}
+              {request.code}
+            </span>
+            {request.title ? ` · ${request.title}` : ''}
+          </p>
+          <p className="card-footnote">
+            {isManual
+              ? 'Compare the requested window with the proposed slot, then pick the team and bay.'
+              : 'Compare the current booking with the new slot, then confirm the move.'}
+          </p>
+        </div>
+
+        <div className="time-capsule-pair">
+          {isManual ? (
+            hasWindow ? (
+              <TimeCapsule
+                label="Requested window"
+                startAt={request.windowStart}
+                endAt={request.windowEnd}
+                tone="requested"
+              />
+            ) : (
+              <div className="time-capsule time-capsule-neutral">
+                <span className="time-capsule-label">Requested window</span>
+                <div className="time-capsule-body">
+                  <span className="time-capsule-anytime">Any time</span>
+                  <span className="time-capsule-duration">{durationMinutes} min task</span>
+                </div>
+              </div>
+            )
+          ) : (
+            <TimeCapsule
+              label="Current booking"
+              startAt={request.originalStartAt}
+              endAt={request.originalEndAt}
+              tone="requested"
+            />
+          )}
+          {startIso && endIso ? (
+            <TimeCapsule label="Proposed slot" startAt={startIso} endAt={endIso} />
+          ) : (
+            <div className="time-capsule time-capsule-proposed">
+              <span className="time-capsule-label">Proposed slot</span>
+              <div className="time-capsule-body">
+                <span className="time-capsule-anytime">Enter a valid start and end time</span>
+              </div>
+            </div>
+          )}
+        </div>
 
         <div className="form-row">
           <div>
@@ -1123,12 +1159,6 @@ function ManualScheduleModal({ request, onClose, onDone }) {
             <div>
               <dt>Bay</dt>
               <dd>{request.bayName ?? 'None'}</dd>
-            </div>
-            <div>
-              <dt>Previous window</dt>
-              <dd className="u-mono">
-                {formatWhen(request.originalStartAt)} → {formatWhen(request.originalEndAt)}
-              </dd>
             </div>
           </dl>
         )}

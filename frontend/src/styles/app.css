@@ -4573,7 +4573,32 @@ textarea {
 }
 .feasibility-chip-name { font-weight: 600; }
 .feasibility-chip-code { font-size: var(--text-micro); color: var(--muted); }
-.feasibility-more, .feasibility-empty { font-size: var(--text-sm); color: var(--muted); }
+.feasibility-empty { font-size: var(--text-sm); color: var(--muted); }
+button.feasibility-more {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 4px 9px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  line-height: 1.35;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-1) var(--ease),
+    border-color var(--dur-1) var(--ease),
+    color var(--dur-1) var(--ease);
+}
+button.feasibility-more:hover,
+button.feasibility-more:focus-visible {
+  border-style: solid;
+  border-color: var(--brass);
+  background: var(--surface-soft);
+  color: var(--ink);
+}
 
 /* Readable scheduling time capsules (proposed schedule review). */
 .time-capsule {
@@ -4599,9 +4624,21 @@ textarea {
   border-radius: 12px;
   background: var(--surface-soft);
 }
-.time-capsule-primary .time-capsule-body {
-  border-left: 3px solid var(--brass);
-  padding-left: 12px;
+.time-capsule-proposed .time-capsule-body {
+  border-color: var(--green);
+  border-left: 3px solid var(--green);
+  background: var(--surface-soft);
+}
+.time-capsule-proposed .time-capsule-label {
+  color: var(--green);
+}
+.time-capsule-requested .time-capsule-body {
+  border-color: var(--red);
+  border-left: 3px solid var(--red);
+  background: var(--surface);
+}
+.time-capsule-requested .time-capsule-label {
+  color: var(--red);
 }
 .time-capsule-date {
   display: inline-flex;
@@ -4647,11 +4684,27 @@ textarea {
   font-weight: 600;
   white-space: nowrap;
 }
-.time-capsule-muted .time-capsule-body {
-  background: var(--surface);
+.time-capsule-neutral .time-capsule-body {
+  border-style: dashed;
+  background: transparent;
+}
+.time-capsule-anytime {
+  margin-right: auto;
+  color: var(--ink-2);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 600;
 }
 .time-capsule-note {
   margin: -2px 0 0;
   color: var(--muted);
   font-size: 12px;
+}
+.schedule-form-context {
+  display: grid;
+  gap: 4px;
+}
+.time-capsule-pair {
+  display: grid;
+  gap: 12px;
 }

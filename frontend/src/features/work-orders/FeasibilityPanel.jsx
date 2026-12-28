@@ -7,8 +7,9 @@ import { StatusTag } from '../../shared/ui.jsx';
 const DEBOUNCE_MS = 350;
 const MAX_CHIPS = 3;
 
-// Button-looking pills that are deliberately plain spans: readable, never clickable.
+// Plain pills for people and bays; only the overflow control is interactive.
 function CapabilityChips({ items, kind }) {
+  const [expanded, setExpanded] = useState(false);
   if (!items.length) {
     return (
       <span className="feasibility-empty">
@@ -16,8 +17,9 @@ function CapabilityChips({ items, kind }) {
       </span>
     );
   }
-  const visible = items.slice(0, MAX_CHIPS);
-  const rest = items.length - visible.length;
+  const collapsible = items.length > MAX_CHIPS;
+  const visible = collapsible && !expanded ? items.slice(0, MAX_CHIPS) : items;
+  const rest = items.length - MAX_CHIPS;
   return (
     <>
       {visible.map((item) => (
@@ -28,7 +30,16 @@ function CapabilityChips({ items, kind }) {
           ) : null}
         </span>
       ))}
-      {rest > 0 ? <span className="feasibility-more">and {rest} more</span> : null}
+      {collapsible ? (
+        <button
+          type="button"
+          className="feasibility-more"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {expanded ? 'Show less' : `and ${rest} more`}
+        </button>
+      ) : null}
     </>
   );
 }
