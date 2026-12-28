@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
 import { api } from '../../shared/api.js';
@@ -960,6 +960,14 @@ function WorkOrderView({ id, onBack, parts }) {
   const [notice, setNotice] = useState(null);
   const [taskNotice, setTaskNotice] = useState(null);
 
+  useEffect(() => {
+    if (!notice) {
+      return undefined;
+    }
+    const timer = setTimeout(() => setNotice(null), 6000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
   if (status === 'loading') {
     return <BlockSkeleton />;
   }
@@ -1063,20 +1071,6 @@ function WorkOrderView({ id, onBack, parts }) {
       <PageHeader
         breadcrumb={`Work Orders / ${order.code}`}
         title={order.title}
-        context={
-          <span className="page-context-tags">
-            <span className="context-pill">
-              <span className="context-pill-label">Aircraft</span>
-              <span className="context-pill-value u-mono">
-                {order.aircraftId?.registration ?? '—'}
-              </span>
-            </span>
-            <span className="context-pill">
-              <span className="context-pill-label">Client</span>
-              <span className="context-pill-value">{order.clientId?.displayName ?? '—'}</span>
-            </span>
-          </span>
-        }
         actions={<Status value={order.status} />}
       />
 
@@ -1107,7 +1101,20 @@ function WorkOrderView({ id, onBack, parts }) {
       ) : null}
 
       {notice ? (
-        <Alert tone="info" title="Work order updated">
+        <Alert
+          tone="info"
+          title="Work order updated"
+          action={
+            <button
+              type="button"
+              className="link-button"
+              aria-label="Dismiss notice"
+              onClick={() => setNotice(null)}
+            >
+              ×
+            </button>
+          }
+        >
           {notice}
         </Alert>
       ) : null}
@@ -1158,14 +1165,13 @@ function WorkOrderView({ id, onBack, parts }) {
 
       <div className="form-actions work-order-actions">
         {canWrite && !isClosed && reschedulableBookings.length > 0 ? (
-          <button
-            type="button"
+          <ConfirmButton
+            label="Reschedule all tasks"
+            confirmLabel={rescheduling ? 'Rescheduling…' : 'Confirm reschedule'}
             className="btn btn-primary"
-            disabled={rescheduling || busy}
-            onClick={rescheduleAll}
-          >
-            {rescheduling ? 'Rescheduling…' : 'Reschedule all tasks'}
-          </button>
+            busy={rescheduling || busy}
+            onConfirm={rescheduleAll}
+          />
         ) : null}
         {canWrite && order.status === 'draft' ? (
           <button

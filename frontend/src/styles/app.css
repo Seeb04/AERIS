@@ -4748,36 +4748,7 @@ button.feasibility-more:focus-visible {
 .time-capsule-plain .time-capsule-compact-label {
   color: var(--ink-2);
 }
-.page-context-tags {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 8px;
-}
-.context-pill {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  padding: 4px 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  background: var(--surface-soft);
-  color: var(--ink);
-  font-size: 13px;
-  line-height: 1.35;
-}
-.context-pill-label {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-.context-pill-value {
-  color: var(--ink);
-  font-weight: 600;
-}
+
 .time-capsule-anytime {
   margin-right: auto;
   color: var(--ink-2);

@@ -349,11 +349,17 @@ describe('work orders page', () => {
     );
   });
 
-  it('reschedules every booked task from the work order with one action', async () => {
+  it('confirms and then reschedules every booked task, with a dismissible notice', async () => {
     renderPage('/work-orders/wo1');
     await screen.findByText('Maintenance tasks');
     fireEvent.click(screen.getByRole('button', { name: 'Reschedule all tasks' }));
+    expect(
+      calls.some(
+        (item) => item.method === 'POST' && item.url.endsWith('/work-orders/wo1/reschedule'),
+      ),
+    ).toBe(false);
 
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm reschedule' }));
     await waitFor(() => {
       const call = calls.find(
         (item) => item.method === 'POST' && item.url.endsWith('/work-orders/wo1/reschedule'),
@@ -363,6 +369,11 @@ describe('work orders page', () => {
     expect(
       await screen.findByText('1 task rescheduled to the next future slots.'),
     ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss notice' }));
+    expect(
+      screen.queryByText('1 task rescheduled to the next future slots.'),
+    ).not.toBeInTheDocument();
   });
 
   it('adds a task with an assignment check and offers Schedule task in the notice', async () => {
@@ -457,12 +468,7 @@ describe('work orders page', () => {
     expect(await screen.findByText('Maintenance tasks')).toBeInTheDocument();
     expect(screen.getByText('Routine inspection package')).toBeInTheDocument();
     expect(screen.getByText(/Priority:/)).toBeInTheDocument();
-    const contextPills = document.querySelectorAll('.page-context .context-pill');
-    expect(contextPills).toHaveLength(2);
-    expect(contextPills[0].textContent).toContain('Aircraft');
-    expect(contextPills[0].textContent).toContain('PK-ABC');
-    expect(contextPills[1].textContent).toContain('Client');
-    expect(contextPills[1].textContent).toContain('Northstar Aviation');
+    expect(document.querySelector('.page-context')).toBeNull();
     const requested = document.querySelector('.work-order-meta .time-capsule');
     expect(requested).toHaveClass('time-capsule-plain');
     expect(requested.textContent).toContain('Requested window');
