@@ -973,14 +973,128 @@ export async function rescheduleWorkOrderBookings(workOrderId, actor, request) {
     }
   }
 
-  for (const move of moves) {
-    await rescheduleAssignment(
-      move.scheduleId,
-      move.taskId,
-      { startAt: move.startAt, endAt: move.endAt },
-      actor,
-      request,
-    );
+  if (moves.length > 0) {
+    await withTransaction(async (session) => {
+      const schedulesToSave = new Map();
+      const applied = [];
+      for (const move of moves) {
+        let schedule = schedulesToSave.get(String(move.scheduleId));
+        if (!schedule) {
+          schedule = await Schedule.findById(move.scheduleId).session(session);
+          if (!schedule) {
+            throw new AppError('SCHEDULE_NOT_FOUND', 'The requested schedule does not exist', 404);
+          }
+          if (!['approved', 'proposed'].includes(schedule.status)) {
+            throw new AppError(
+              'INVALID_SCHEDULE_STATE',
+              `A ${schedule.status} schedule cannot be rescheduled`,
+              409,
+            );
+          }
+          schedulesToSave.set(String(move.scheduleId), schedule);
+        }
+        const assignment = schedule.assignments.find(
+          (item) => String(item.taskId) === move.taskId,
+        );
+        if (!assignment) {
+          throw new AppError(
+            'ASSIGNMENT_NOT_FOUND',
+            'This task is not assigned in the selected schedule',
+            404,
+          );
+        }
+        const previousStartAt = assignment.startAt;
+        const previousEndAt = assignment.endAt;
+        assignment.startAt = move.startAt;
+        assignment.endAt = move.endAt;
+        applied.push({
+          ...move,
+          schedule,
+          assignment,
+          previousStartAt,
+          previousEndAt,
+        });
+      }
+
+      // Save every changed assignment before revalidating so tasks in the same
+      // schedule are judged together, not one-by-one against old expired slots.
+      for (const schedule of schedulesToSave.values()) {
+        await schedule.save({ session });
+      }
+      for (const schedule of schedulesToSave.values()) {
+        const conflicts = await revalidateSchedule(schedule, session);
+        if (conflicts.length > 0) {
+          throw new AppError(
+            'REVALIDATION_FAILED',
+            'The new time does not satisfy current constraints',
+            409,
+            conflicts,
+          );
+        }
+      }
+      for (const schedule of schedulesToSave.values()) {
+        schedule.version += 1;
+        await schedule.save({ session });
+      }
+
+      for (const item of applied) {
+        const task = taskById.get(item.taskId);
+        await recordAudit({
+          actor,
+          action: 'schedule.reschedule',
+          entityType: 'schedule',
+          entityId: item.schedule.id,
+          metadata: {
+            taskId: item.taskId,
+            previousStartAt: item.previousStartAt,
+            previousEndAt: item.previousEndAt,
+            startAt: item.startAt,
+            endAt: item.endAt,
+          },
+          request,
+          session,
+        });
+        await recordWorkOrderActivity({
+          workOrderId: task.workOrderId,
+          action: 'schedule.rescheduled',
+          taskCode: task.code,
+          metadata: {
+            taskId: String(task._id),
+            code: task.code,
+            scheduleId: item.schedule.id,
+            previousStartAt: item.previousStartAt,
+            previousEndAt: item.previousEndAt,
+            startAt: item.startAt,
+            endAt: item.endAt,
+          },
+          actor,
+          request,
+          session,
+        });
+        if (
+          item.schedule.status === 'approved' &&
+          item.assignment.status === 'approved' &&
+          item.assignment.technicianIds?.length
+        ) {
+          await notifyBookingChange({
+            technicianIds: item.assignment.technicianIds.map(String),
+            kind: 'moved',
+            taskId: task._id,
+            taskCode: task.code,
+            taskTitle: task.title,
+            workOrderId: task.workOrderId,
+            workOrderCode: workOrder.code,
+            startAt: item.startAt,
+            endAt: item.endAt,
+            session,
+          });
+        }
+      }
+      await syncWorkOrderStatusesForTasks(
+        applied.map((item) => item.taskId),
+        session,
+      );
+    });
   }
 
   return {

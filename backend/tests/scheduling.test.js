@@ -695,4 +695,58 @@ describe('manual scheduling and drag rescheduling', () => {
     expect(tasks.every((task) => task.status === 'scheduled')).toBe(true);
     expect((await WorkOrder.findById(scenario.workOrder.id)).status).toBe('scheduled');
   });
+
+  it('reschedules tasks in the same schedule together when they depend on each other', async () => {
+    const scenario = await seedScenario();
+    await Task.updateMany(
+      { workOrderId: scenario.workOrder.id },
+      { $set: { windowStart: null, windowEnd: null, status: 'scheduled' } },
+    );
+    const schedule = await Schedule.create({
+      kind: 'initial',
+      status: 'approved',
+      version: 1,
+      approvedAt: pkt(-6, 8).toISOString(),
+      assignments: [
+        {
+          taskId: scenario.first.id,
+          status: 'approved',
+          startAt: pkt(-6, 9),
+          endAt: pkt(-6, 10),
+          technicianIds: [scenario.general.id],
+          bayId: null,
+        },
+        {
+          taskId: scenario.second.id,
+          status: 'approved',
+          startAt: pkt(-6, 10),
+          endAt: pkt(-6, 11),
+          technicianIds: [scenario.electrical.id],
+          bayId: scenario.bay.id,
+        },
+      ],
+      unscheduled: [],
+    });
+
+    const before = Date.now();
+    const response = await deliver(`/api/v1/work-orders/${scenario.workOrder.id}/reschedule`, {});
+    expect(response.status).toBe(200);
+    expect(response.body.data.count).toBe(2);
+
+    const updated = await Schedule.findById(schedule.id);
+    expect(updated.version).toBe(2);
+    const first = updated.assignments.find(
+      (item) => String(item.taskId) === String(scenario.first.id),
+    );
+    const second = updated.assignments.find(
+      (item) => String(item.taskId) === String(scenario.second.id),
+    );
+    expect(new Date(first.startAt).getTime()).toBeGreaterThanOrEqual(before);
+    expect(new Date(second.startAt).getTime()).toBeGreaterThanOrEqual(
+      new Date(first.endAt).getTime(),
+    );
+    expect(new Date(second.endAt).getTime() - new Date(second.startAt).getTime()).toBe(
+      60 * 60000,
+    );
+  });
 });
