@@ -61,6 +61,31 @@ function sameAssignment(a, b) {
   );
 }
 
+function teamMeetsSlots(team, slots) {
+  const used = new Set();
+  function place(index) {
+    if (index === slots.length) {
+      return true;
+    }
+    for (let memberIndex = 0; memberIndex < team.length; memberIndex += 1) {
+      const member = team[memberIndex];
+      if (!member || used.has(memberIndex)) {
+        continue;
+      }
+      if (!(member.qualifications ?? []).includes(slots[index])) {
+        continue;
+      }
+      used.add(memberIndex);
+      if (place(index + 1)) {
+        return true;
+      }
+      used.delete(memberIndex);
+    }
+    return false;
+  }
+  return place(0);
+}
+
 export async function revalidateSchedule(schedule, session, options = {}) {
   const conflicts = [];
   const now = options.now ? new Date(options.now) : new Date();
@@ -151,18 +176,26 @@ export async function revalidateSchedule(schedule, session, options = {}) {
       conflicts.push(`Task ${task.code} assigns the same technician twice`);
     }
 
-    const used = new Set();
-    for (const qualification of slots) {
-      const match = team.find(
-        (member) =>
-          member &&
-          !used.has(String(member._id)) &&
-          (member.qualifications ?? []).includes(qualification),
-      );
-      if (!match) {
-        conflicts.push(`Task ${task.code} lacks a ${qualification}-qualified technician`);
+    if (!teamMeetsSlots(team, slots)) {
+      const missing = [
+        ...new Set(
+          slots.filter(
+            (qualification) =>
+              !team.some(
+                (member) =>
+                  member && (member.qualifications ?? []).includes(qualification),
+              ),
+          ),
+        ),
+      ];
+      if (missing.length) {
+        for (const qualification of missing) {
+          conflicts.push(`Task ${task.code} lacks a ${qualification}-qualified technician`);
+        }
       } else {
-        used.add(String(match._id));
+        conflicts.push(
+          `Task ${task.code} does not have enough qualified technicians for its slots`,
+        );
       }
     }
 

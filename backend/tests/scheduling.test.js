@@ -750,6 +750,54 @@ describe('manual scheduling and drag rescheduling', () => {
     );
   });
 
+  it('matches a flexible team to qualification slots when rescheduling', async () => {
+    const scenario = await seedScenario();
+    await Task.updateOne(
+      { _id: scenario.first.id },
+      {
+        $set: {
+          status: 'scheduled',
+          qualificationRequirements: [
+            { qualification: 'Electrical', count: 1 },
+            { qualification: 'Avionics', count: 1 },
+          ],
+        },
+      },
+    );
+    const avionics = await Resource.create({
+      type: 'technician',
+      code: 'TEC-03',
+      name: 'Flexible Avionics Tech',
+      qualifications: ['Avionics', 'Electrical'],
+      workingHours: WORKING_HOURS,
+    });
+    const schedule = await Schedule.create({
+      kind: 'initial',
+      status: 'approved',
+      version: 1,
+      approvedAt: pkt(1, 8).toISOString(),
+      assignments: [
+        {
+          taskId: scenario.first.id,
+          status: 'approved',
+          startAt: pkt(1, 9),
+          endAt: pkt(1, 10),
+          // First tech can cover either slot; two-slot matching must look ahead.
+          technicianIds: [avionics.id, scenario.electrical.id],
+          bayId: null,
+        },
+      ],
+      unscheduled: [],
+    });
+
+    const response = await deliver(
+      `/api/v1/schedules/${schedule.id}/assignments/${scenario.first.id}`,
+      { startAt: pkt(1, 12).toISOString(), endAt: pkt(1, 13).toISOString() },
+      'patch',
+    );
+    expect(response.status).toBe(200);
+  });
+
   it('previews the before and after slots without moving anything', async () => {
     const scenario = await seedScenario();
     await Task.updateMany(
