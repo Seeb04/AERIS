@@ -1083,6 +1083,9 @@ a.user-name:hover {
 .capsule-proposed { border-left-color: var(--slate); border-left-style: dashed; }
 .capsule-requested { border-left-color: var(--muted); }
 .capsule-conflict { border-left-color: var(--amber); }
+.capsule-in-progress { border-left-color: var(--blue); background: rgba(59, 110, 165, 0.08); }
+.capsule-completed { border-left-color: var(--green); background: var(--surface-soft); opacity: 0.78; }
+.capsule-progress { color: var(--blue); font-weight: 600; }
 
 .capsule-task-button {
   display: flex;
@@ -4427,3 +4430,10 @@ textarea {
 .form-note { margin: 0; font-size: var(--text-sm); color: var(--muted); }
 
 .is-targeted { outline: 2px solid var(--brass); outline-offset: 2px; box-shadow: 0 0 0 4px rgba(255, 107, 44, 0.16); transition: outline-color 0.2s ease, box-shadow 0.2s ease; }
+
+/* Proposal detail, repair moves and inline confirmations */
+.repair-moves { list-style: none; padding: 0; margin: 0 0 10px; display: grid; gap: 8px; }
+.repair-move { display: grid; gap: 2px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.repair-move-line { font-size: var(--text-sm); color: var(--ink-2); }
+.inline-confirm { display: inline-flex; gap: 8px; align-items: center; }
+.checkbox-row.is-disabled { opacity: 0.6; }

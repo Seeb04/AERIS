@@ -1124,6 +1124,11 @@ function WorkOrderView({ id, onBack, parts }) {
             >
               Schedule task
             </Link>
+          ) : null}{' '}
+          {canWrite && order.status === 'open' ? (
+            <Link className="link-button" to={`/scheduling?workOrder=${id}`}>
+              Generate proposal
+            </Link>
           ) : null}
         </p>
       ) : null}

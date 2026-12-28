@@ -74,7 +74,10 @@ function solverUnscheduled(items) {
 
 export async function getSchedule(id) {
   const schedule = await Schedule.findById(id)
-    .populate('assignments.taskId', 'code title status workOrderId windowStart windowEnd')
+    .populate(
+      'assignments.taskId',
+      'code title status workOrderId windowStart windowEnd progressPercent',
+    )
     .populate('assignments.taskId.workOrderId', 'code')
     .populate('assignments.technicianIds', 'name code')
     .populate('assignments.bayId', 'name code')
@@ -101,7 +104,10 @@ export async function listSchedules({ status, kind, taskId } = {}) {
     filter['assignments.taskId'] = taskId;
   }
   return Schedule.find(filter)
-    .populate('assignments.taskId', 'code title status workOrderId windowStart windowEnd')
+    .populate(
+      'assignments.taskId',
+      'code title status workOrderId windowStart windowEnd progressPercent',
+    )
     .populate('assignments.taskId.workOrderId', 'code')
     .populate('assignments.technicianIds', 'name code')
     .populate('assignments.bayId', 'name code')

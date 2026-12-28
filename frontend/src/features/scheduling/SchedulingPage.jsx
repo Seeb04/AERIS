@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 
 import { api } from '../../shared/api.js';
 import { useViewerRole } from '../../shared/auth.jsx';
@@ -15,6 +15,7 @@ import {
   formatLongDayKey,
   formatTime as timeLabel,
   fromFacilityInput,
+  nowRoundedUp30,
   toFacilityInput,
 } from '../../shared/time.js';
 import { canManageRecords } from '../../shared/permissions.js';
@@ -39,16 +40,22 @@ const STATUS_TONES = {
   superseded: 'draft',
 };
 
+const TABS = ['Assign staff', 'Proposals', 'Approved', 'Conflicts'];
+const ACTIVE_WORK_ORDER_STATUSES = new Set(['open', 'scheduled', 'in_progress']);
+const EXCLUDED_TASK_STATUSES = new Set(['completed', 'cancelled']);
+
 function shortId(id) {
   return `SCH-${String(id).slice(-6).toUpperCase()}`;
 }
 
-function localInput(value) {
-  return toFacilityInput(value);
-}
-
-function isoOrNull(value) {
-  return fromFacilityInput(value);
+function kindLabel(kind) {
+  if (kind === 'repair') {
+    return 'A* repair';
+  }
+  if (kind === 'manual') {
+    return 'Manual';
+  }
+  return 'CSP';
 }
 
 const PHONE_QUERY = '(max-width: 640px)';
@@ -61,31 +68,155 @@ function rangeDaysLabel(value) {
   return value === 1 ? '1 day' : `${value} days`;
 }
 
-function moveToDay(startAt, endAt, dayKey) {
-  const start = facilityParts(startAt);
-  const duration = Math.max(30 * 60000, new Date(endAt).getTime() - new Date(startAt).getTime());
-  const target = dayKeyToPktDate(dayKey, start.hour, start.minute);
-  return { startAt: target, endAt: new Date(target.getTime() + duration) };
-}
-
-function defaultWindowForTask(task, dayKey) {
-  const duration = Math.max(30, Number(task.durationMinutes) || 60);
-  let target;
-  if (task.windowStart) {
-    const requested = facilityParts(task.windowStart);
-    target = dayKeyToPktDate(dayKey, requested.hour, requested.minute);
-  } else {
-    target = dayKeyToPktDate(dayKey, 8, 0);
-  }
-  return { startAt: target, endAt: new Date(target.getTime() + duration * 60000) };
-}
-
-function GenerateModal({ open, workOrders, onClose, onDone }) {
+function manualDefaults(task, targetDayKey) {
+  const durationMinutes = Number(task.durationMinutes) || 60;
+  const durationMs = durationMinutes * 60000;
   const now = new Date();
-  const [selected, setSelected] = useState([]);
-  const [startAt, setStartAt] = useState(localInput(now));
-  const [endAt, setEndAt] = useState(
-    localInput(new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)),
+  const step = 30 * 60000;
+  const todayKey = facilityDayKey(now);
+  let start;
+  if (task.windowStart && new Date(task.windowStart).getTime() > now.getTime()) {
+    start = new Date(task.windowStart);
+  } else if (targetDayKey && targetDayKey !== todayKey) {
+    start = dayKeyToPktDate(targetDayKey, 8, 0);
+  } else {
+    start = new Date(Math.ceil(now.getTime() / step) * step);
+  }
+  if (task.windowStart && task.windowEnd) {
+    const windowStartMs = new Date(task.windowStart).getTime();
+    const windowEndMs = new Date(task.windowEnd).getTime();
+    if (start.getTime() < windowStartMs) {
+      start = new Date(Math.ceil(windowStartMs / step) * step);
+    }
+    if (start.getTime() + durationMs > windowEndMs) {
+      const latestStart = windowEndMs - durationMs;
+      if (latestStart >= Math.max(windowStartMs, now.getTime() - 60000)) {
+        start = new Date(latestStart);
+      }
+    }
+  }
+  return {
+    startAt: start,
+    endAt: new Date(start.getTime() + durationMinutes * 60000),
+  };
+}
+
+function executionState(item) {
+  if (item.kind === 'conflict') {
+    return 'conflict';
+  }
+  if (item.scheduleStatus === 'proposed') {
+    return 'proposed';
+  }
+  if (item.status === 'in_progress') {
+    return 'in_progress';
+  }
+  if (item.status === 'completed') {
+    return 'completed';
+  }
+  return 'approved';
+}
+
+function capsuleClass(item) {
+  const state = executionState(item);
+  if (state === 'conflict') return 'capsule-conflict';
+  if (state === 'proposed') return 'capsule-proposed';
+  if (state === 'in_progress') return 'capsule-in-progress';
+  if (state === 'completed') return 'capsule-completed';
+  return 'capsule-approved';
+}
+
+function stateLabel(item) {
+  const state = executionState(item);
+  if (state === 'conflict') return 'Conflict';
+  if (state === 'proposed') return 'Proposed';
+  if (state === 'in_progress') return 'In progress';
+  if (state === 'completed') return 'Completed';
+  return 'Approved';
+}
+
+function stateTone(item) {
+  const state = executionState(item);
+  if (state === 'conflict') return 'conflict';
+  if (state === 'proposed') return 'proposed';
+  if (state === 'in_progress') return 'progress';
+  if (state === 'completed') return 'approved';
+  return 'approved';
+}
+
+function differs(left, right) {
+  return left !== right;
+}
+
+function InlineConfirmAction({
+  label,
+  confirmLabel,
+  busy = false,
+  className = 'link-button',
+  onConfirm,
+}) {
+  const [confirming, setConfirming] = useState(false);
+  if (!confirming) {
+    return (
+      <button
+        type="button"
+        className={className}
+        disabled={busy}
+        onClick={() => setConfirming(true)}
+      >
+        {label}
+      </button>
+    );
+  }
+  return (
+    <span
+      className="inline-confirm"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          setConfirming(false);
+        }
+      }}
+    >
+      <button
+        type="button"
+        className={className}
+        disabled={busy}
+        onClick={async () => {
+          await onConfirm?.();
+          setConfirming(false);
+        }}
+      >
+        {confirmLabel}
+      </button>
+      <button
+        type="button"
+        className="link-button"
+        disabled={busy}
+        onClick={() => setConfirming(false)}
+      >
+        Cancel
+      </button>
+    </span>
+  );
+}
+
+function GenerateModal({ workOrders, openTasks, preselectedWorkOrderId, onClose, onDone }) {
+  const now = new Date();
+  const eligible = workOrders.filter(
+    (order) => order.status === 'open' && (order.pendingTaskCount ?? 0) > 0,
+  );
+  const [selected, setSelected] = useState(() => {
+    if (
+      preselectedWorkOrderId &&
+      eligible.some((order) => String(order.id) === String(preselectedWorkOrderId))
+    ) {
+      return [preselectedWorkOrderId];
+    }
+    return [];
+  });
+  const [startAt, setStartAt] = useState(() => toFacilityInput(nowRoundedUp30(now)));
+  const [endAt, setEndAt] = useState(() =>
+    toFacilityInput(new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000)),
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
@@ -96,6 +227,28 @@ function GenerateModal({ open, workOrders, onClose, onDone }) {
     );
   };
 
+  const horizonStartIso = fromFacilityInput(startAt);
+  const horizonEndIso = fromFacilityInput(endAt);
+  let outsideCount = 0;
+  if (horizonStartIso && horizonEndIso) {
+    const horizonStartMs = new Date(horizonStartIso).getTime();
+    const horizonEndMs = new Date(horizonEndIso).getTime();
+    const selectedSet = new Set(selected.map(String));
+    outsideCount = openTasks.filter((task) => {
+      const workOrderId = String(task.workOrderId?.id ?? task.workOrderId ?? '');
+      if (!selectedSet.has(workOrderId) || task.status !== 'pending') {
+        return false;
+      }
+      if (!task.windowStart || !task.windowEnd) {
+        return false;
+      }
+      return (
+        new Date(task.windowEnd).getTime() < horizonStartMs ||
+        new Date(task.windowStart).getTime() > horizonEndMs
+      );
+    }).length;
+  }
+
   const submit = async (event) => {
     event.preventDefault();
     setSaving(true);
@@ -104,8 +257,8 @@ function GenerateModal({ open, workOrders, onClose, onDone }) {
       await api.schedules.propose({
         workOrderIds: selected,
         horizon: {
-          startAt: fromFacilityInput(startAt),
-          endAt: fromFacilityInput(endAt),
+          startAt: horizonStartIso,
+          endAt: horizonEndIso,
         },
         slotMinutes: 30,
       });
@@ -120,35 +273,34 @@ function GenerateModal({ open, workOrders, onClose, onDone }) {
   };
 
   return (
-    <Modal open={open} title="Generate proposal" micro="CSP scheduling" onClose={onClose}>
+    <Modal open title="Generate proposal" micro="CSP scheduling" onClose={onClose}>
       <form className="form-grid" onSubmit={submit}>
         <p className="modal-context">
-          Select the work orders to schedule. The solver proposes task times, technician teams and
-          bays without reserving anything.
+          Select the work orders to schedule. Tasks are placed on 30-minute slots inside their
+          requested windows; the solver proposes times, technician teams and bays without
+          reserving anything.
         </p>
 
         <div className="check-list">
-          {workOrders.filter((order) => !['completed', 'cancelled'].includes(order.status))
-            .length === 0 ? (
-            <p className="loading-line">No work orders are waiting for scheduling.</p>
+          {eligible.length === 0 ? (
+            <p className="loading-line">No open work orders have pending tasks.</p>
           ) : (
-            workOrders
-              .filter((order) => !['completed', 'cancelled'].includes(order.status))
-              .map((order) => (
-                <label className="checkbox-row" key={order.id}>
-                  <input
-                    type="checkbox"
-                    checked={selected.includes(order.id)}
-                    onChange={() => toggle(order.id)}
-                  />
-                  <span>
-                    <span className="u-mono">{order.code}</span> · {order.title}
-                    <span className="check-list-meta">
-                      {order.aircraftId?.registration} · {order.taskCount} tasks
-                    </span>
+            eligible.map((order) => (
+              <label className="checkbox-row" key={order.id}>
+                <input
+                  type="checkbox"
+                  checked={selected.includes(order.id)}
+                  onChange={() => toggle(order.id)}
+                />
+                <span>
+                  <span className="u-mono">{order.code}</span> · {order.title}
+                  <span className="check-list-meta">
+                    {order.pendingTaskCount} pending · {order.taskCount} tasks ·{' '}
+                    {order.aircraftId?.registration ?? '—'}
                   </span>
-                </label>
-              ))
+                </span>
+              </label>
+            ))
           )}
         </div>
 
@@ -181,6 +333,13 @@ function GenerateModal({ open, workOrders, onClose, onDone }) {
           </div>
         </div>
 
+        {outsideCount > 0 ? (
+          <p className="section-hint">
+            {outsideCount} task{outsideCount === 1 ? ' has a window' : 's have windows'} outside
+            this horizon and may stay unscheduled.
+          </p>
+        ) : null}
+
         {error ? <p className="form-error">{error}</p> : null}
 
         <div className="form-actions">
@@ -209,6 +368,17 @@ function RepairModal({ schedule, onClose, onDone }) {
     return null;
   }
 
+  const assignments = (schedule.assignments ?? []).filter(
+    (assignment) => assignment.status !== 'superseded',
+  );
+  const movable = assignments.filter((assignment) =>
+    ['pending', 'scheduled'].includes(assignment.taskId?.status),
+  );
+  const locked = assignments.filter(
+    (assignment) =>
+      !['pending', 'scheduled'].includes(assignment.taskId?.status),
+  );
+
   const toggle = (id) => {
     setSelected((current) =>
       current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
@@ -217,13 +387,16 @@ function RepairModal({ schedule, onClose, onDone }) {
 
   const submit = async (event) => {
     event.preventDefault();
+    if (selected.length === 0) {
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
-      await api.schedules.repair(schedule.id, { affectedTaskIds: selected });
+      const created = await api.schedules.repair(schedule.id, { affectedTaskIds: selected });
       setSelected([]);
       onClose();
-      await onDone();
+      await onDone(created);
     } catch (failure) {
       setError(failure.message);
     } finally {
@@ -245,7 +418,7 @@ function RepairModal({ schedule, onClose, onDone }) {
         </p>
 
         <div className="check-list">
-          {(schedule.assignments ?? []).map((assignment) => {
+          {movable.map((assignment) => {
             const task = assignment.taskId;
             const taskId = String(task?.id ?? task?._id ?? assignment.taskId);
             return (
@@ -264,7 +437,28 @@ function RepairModal({ schedule, onClose, onDone }) {
               </label>
             );
           })}
+          {locked.map((assignment) => {
+            const task = assignment.taskId;
+            const taskId = String(task?.id ?? task?._id ?? assignment.taskId);
+            return (
+              <label className="checkbox-row is-disabled" key={`locked-${taskId}`}>
+                <input type="checkbox" disabled checked={false} readOnly />
+                <span>
+                  <span className="u-mono">{task?.code ?? 'Task'}</span> · {task?.title ?? ''}
+                  <span className="check-list-meta">
+                    Locked · {task?.status ?? 'immutable'}
+                  </span>
+                </span>
+              </label>
+            );
+          })}
         </div>
+
+        {movable.length === 0 ? (
+          <p className="card-footnote">
+            No tasks on this schedule can be moved (in progress, completed or cancelled).
+          </p>
+        ) : null}
 
         {error ? <p className="form-error">{error}</p> : null}
 
@@ -308,9 +502,7 @@ function ScheduleTaskModal({ item, onClose, onReschedule }) {
         <div>
           <dt>Scheduling state</dt>
           <dd>
-            <StatusTag tone={item.scheduleStatus === 'approved' ? 'approved' : 'proposed'}>
-              {item.scheduleStatus === 'approved' ? 'Approved booking' : 'Proposal'}
-            </StatusTag>
+            <StatusTag tone={stateTone(item)}>{stateLabel(item)}</StatusTag>
           </dd>
         </div>
         <div>
@@ -409,12 +601,7 @@ function DayScheduleModal({ day, items, onClose }) {
   }
   const sorted = [...items].sort((left, right) => new Date(left.startAt) - new Date(right.startAt));
   return (
-    <Modal
-      open
-      title={formatLongDayKey(day)}
-      micro="Day schedule"
-      onClose={onClose}
-    >
+    <Modal open title={formatLongDayKey(day)} micro="Day schedule" onClose={onClose}>
       {sorted.length === 0 ? (
         <EmptyState title="No bookings">Nothing is assigned for this day.</EmptyState>
       ) : (
@@ -432,27 +619,13 @@ function DayScheduleModal({ day, items, onClose }) {
                     {item.workOrderCode ? `${item.workOrderCode} · ` : ''}
                     {item.code}
                   </span>
-                  <StatusTag
-                    tone={
-                      item.kind === 'conflict'
-                        ? 'conflict'
-                        : item.scheduleStatus === 'approved'
-                          ? 'approved'
-                          : 'proposed'
-                    }
-                  >
-                    {item.kind === 'conflict'
-                      ? 'Conflict'
-                      : item.scheduleStatus === 'approved'
-                        ? 'Approved'
-                        : 'Proposed'}
-                  </StatusTag>
+                  <StatusTag tone={stateTone(item)}>{stateLabel(item)}</StatusTag>
                 </div>
                 <span className="day-agenda-title">{item.title}</span>
                 <span className="day-agenda-meta">
                   {item.kind === 'conflict'
                     ? item.reason ?? 'Unscheduled conflict'
-                    : `${item.technicians?.length ? item.technicians.map((technician) => technician.name ?? technician.code).join(', ') : 'No technicians'}${item.bayName ? ` · ${item.bayName}` : ''}`}
+                    : `${item.technicians?.length ? item.technicians.map((technician) => technician.name ?? technician.code).join(', ') : 'No technicians'}${item.bayName ? ` · ${item.bayName}` : ''}${item.status === 'in_progress' ? ` · ${item.progressPercent ?? 0}%` : ''}`}
                 </span>
               </div>
             </div>
@@ -469,17 +642,41 @@ function DayScheduleModal({ day, items, onClose }) {
 }
 
 function ManualScheduleModal({ request, onClose, onDone }) {
-  const [startAtInput, setStartAtInput] = useState(() => localInput(request.startAt));
-  const [endAtInput, setEndAtInput] = useState(() => localInput(request.endAt));
+  const [startAtInput, setStartAtInput] = useState(() => toFacilityInput(request.startAt));
+  const [endAtInput, setEndAtInput] = useState(() => toFacilityInput(request.endAt));
   const [selectedTechIds, setSelectedTechIds] = useState([]);
   const [bayId, setBayId] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
 
-  const startIso = isoOrNull(startAtInput);
-  const endIso = isoOrNull(endAtInput);
-  const validWindow = Boolean(startIso && endIso && new Date(endIso) > new Date(startIso));
+  const startIso = fromFacilityInput(startAtInput);
+  const endIso = fromFacilityInput(endAtInput);
+  const durationMinutes = Number(request.durationMinutes) || 60;
+  let timeError = null;
+  if (!startIso || !endIso) {
+    timeError = 'Enter a valid start and end time.';
+  } else {
+    const startMs = new Date(startIso).getTime();
+    const endMs = new Date(endIso).getTime();
+    if (endMs - startMs !== durationMinutes * 60000) {
+      timeError = `The slot must be exactly ${durationMinutes} minutes long.`;
+    } else if (startMs < Date.now() - 60000) {
+      timeError = 'The slot cannot start in the past.';
+    } else if (
+      request.windowStart &&
+      request.windowEnd &&
+      (startMs < new Date(request.windowStart).getTime() ||
+        endMs > new Date(request.windowEnd).getTime())
+    ) {
+      timeError = 'The slot must stay inside the requested window.';
+    }
+  }
+  const validWindow = !timeError;
   const isManual = request.kind === 'manual';
+  const requestedLabel =
+    request.windowStart && request.windowEnd
+      ? `${formatWhen(request.windowStart)} → ${formatWhen(request.windowEnd)}`
+      : 'Any time';
 
   const techAvailability = useResource(
     () =>
@@ -500,7 +697,7 @@ function ManualScheduleModal({ request, onClose, onDone }) {
   const bays = (bayAvailability.data ?? []).filter((bay) => bay.available);
 
   useEffect(() => {
-    if (!isManual || techAvailability.status !== 'ready') {
+    if (!isManual || !validWindow || techAvailability.status !== 'ready') {
       return;
     }
     const available = (techAvailability.data ?? []).filter((tech) => tech.available);
@@ -523,10 +720,10 @@ function ManualScheduleModal({ request, onClose, onDone }) {
       picked.push(available[0].id);
     }
     setSelectedTechIds(picked);
-  }, [isManual, request.requirements, techAvailability.status, techAvailability.data]);
+  }, [isManual, validWindow, request.requirements, techAvailability.status, techAvailability.data]);
 
   useEffect(() => {
-    if (!isManual || bayAvailability.status !== 'ready') {
+    if (!isManual || !validWindow || bayAvailability.status !== 'ready') {
       return;
     }
     if (!request.bayRequired) {
@@ -535,7 +732,7 @@ function ManualScheduleModal({ request, onClose, onDone }) {
     }
     const firstAvailable = (bayAvailability.data ?? []).find((bay) => bay.available);
     setBayId(firstAvailable?.id ?? '');
-  }, [isManual, request.bayRequired, bayAvailability.status, bayAvailability.data]);
+  }, [isManual, validWindow, request.bayRequired, bayAvailability.status, bayAvailability.data]);
 
   const toggleTechnician = (id) => {
     setSelectedTechIds((current) =>
@@ -546,8 +743,8 @@ function ManualScheduleModal({ request, onClose, onDone }) {
   const submit = async (event) => {
     event.preventDefault();
     setError(null);
-    if (!validWindow) {
-      setError('The end time must be after the start time.');
+    if (timeError) {
+      setError(timeError);
       return;
     }
     if (isManual && selectedTechIds.length === 0) {
@@ -596,6 +793,9 @@ function ManualScheduleModal({ request, onClose, onDone }) {
     >
       <form className="form-grid" onSubmit={submit}>
         <p className="confirm-message">{intro}</p>
+        <p className="card-footnote u-mono">
+          Requested: {requestedLabel} · Duration: {durationMinutes} min
+        </p>
         <p className="card-footnote">
           {isManual
             ? 'Confirming creates and approves the booking after the backend revalidates technicians, bays, prerequisites and parts.'
@@ -631,12 +831,16 @@ function ManualScheduleModal({ request, onClose, onDone }) {
           </div>
         </div>
 
+        {timeError ? (
+          <p className="form-error" role="alert">
+            {timeError}
+          </p>
+        ) : null}
+
         {isManual ? (
           <>
             <div>
-              <span className="field-label">
-                Required team
-              </span>
+              <span className="field-label">Required team</span>
               <p className="manual-requirements">
                 {request.requirements?.length
                   ? request.requirements
@@ -649,7 +853,11 @@ function ManualScheduleModal({ request, onClose, onDone }) {
 
             <div>
               <span className="field-label">Technicians for this window</span>
-              {techAvailability.status === 'loading' ? (
+              {!validWindow ? (
+                <p className="card-footnote">
+                  Fix the time slot to check technician availability.
+                </p>
+              ) : techAvailability.status === 'loading' ? (
                 <p className="loading-line">Checking technician availability…</p>
               ) : techAvailability.status === 'error' ? (
                 <Alert tone="conflict" title="Could not check technicians">
@@ -702,7 +910,7 @@ function ManualScheduleModal({ request, onClose, onDone }) {
                   </option>
                 ))}
               </select>
-              {request.bayRequired && bays.length === 0 ? (
+              {validWindow && request.bayRequired && bays.length === 0 ? (
                 <p className="card-footnote">No bay is available in this window.</p>
               ) : null}
             </div>
@@ -740,12 +948,8 @@ function ManualScheduleModal({ request, onClose, onDone }) {
           <button type="button" className="btn btn-secondary" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="btn btn-primary" disabled={saving}>
-            {saving
-              ? 'Saving…'
-              : isManual
-                ? 'Confirm schedule'
-                : 'Confirm move'}
+          <button type="submit" className="btn btn-primary" disabled={saving || Boolean(timeError)}>
+            {saving ? 'Saving…' : isManual ? 'Confirm schedule' : 'Confirm move'}
           </button>
         </div>
       </form>
@@ -753,13 +957,248 @@ function ManualScheduleModal({ request, onClose, onDone }) {
   );
 }
 
+function ProposalDetailModal({ schedule, canWrite, busy, error, onClose, onApprove, onReject }) {
+  const assignments = (schedule.assignments ?? []).filter(
+    (assignment) => assignment.status !== 'superseded',
+  );
+  const unscheduled = schedule.unscheduled ?? [];
+  const changes = schedule.changes ?? [];
+  const metrics = schedule.metrics ?? {};
+  const isProposed = schedule.status === 'proposed';
+  const techName = (tech) => tech?.name ?? tech?.code ?? String(tech);
+  const assignmentFor = (taskId) =>
+    assignments.find((assignment) => String(assignment.taskId?.id ?? assignment.taskId) === String(taskId));
+
+  return (
+    <Modal
+      open
+      title={`${shortId(schedule.id)} · ${kindLabel(schedule.kind)}`}
+      micro={schedule.status === 'proposed' ? 'Proposal' : 'Schedule'}
+      onClose={onClose}
+    >
+      <dl className="detail-list">
+        <div>
+          <dt>Kind</dt>
+          <dd>{kindLabel(schedule.kind)}</dd>
+        </div>
+        <div>
+          <dt>Status</dt>
+          <dd>
+            <StatusTag tone={STATUS_TONES[schedule.status] ?? 'requested'}>
+              {schedule.status}
+            </StatusTag>
+          </dd>
+        </div>
+        <div>
+          <dt>Created</dt>
+          <dd>{formatWhen(schedule.createdAt)}</dd>
+        </div>
+        {schedule.approvedAt ? (
+          <div>
+            <dt>Approved</dt>
+            <dd>{formatWhen(schedule.approvedAt)}</dd>
+          </div>
+        ) : null}
+        <div>
+          <dt>Runtime</dt>
+          <dd>{metrics.runtimeMs != null ? `${metrics.runtimeMs} ms` : '—'}</dd>
+        </div>
+        {schedule.kind === 'repair' && metrics.changedTaskCount != null ? (
+          <div>
+            <dt>Moved tasks</dt>
+            <dd>{metrics.changedTaskCount}</dd>
+          </div>
+        ) : null}
+        {schedule.kind === 'manual' && metrics.activityCategory?.name ? (
+          <div>
+            <dt>Activity</dt>
+            <dd>{metrics.activityCategory.name}</dd>
+          </div>
+        ) : null}
+      </dl>
+
+      <SectionHeader title="Assignments" />
+      {assignments.length === 0 ? (
+        <p className="card-footnote">No live assignments in this schedule.</p>
+      ) : (
+        <DataTable
+          columns={[
+            {
+              key: 'task',
+              label: 'Task',
+              render: (row) => (
+                <span>
+                  <span className="u-mono">{row.taskId?.code ?? 'Task'}</span> ·{' '}
+                  {row.taskId?.title ?? ''}
+                </span>
+              ),
+            },
+            {
+              key: 'when',
+              label: 'When',
+              render: (row) => (
+                <span className="u-mono">
+                  {formatWhen(row.startAt)} → {timeLabel(row.endAt)}
+                </span>
+              ),
+            },
+            {
+              key: 'team',
+              label: 'Technicians',
+              render: (row) => (row.technicianIds ?? []).map(techName).join(', ') || '—',
+            },
+            {
+              key: 'bay',
+              label: 'Bay',
+              render: (row) => row.bayId?.name ?? row.bayId?.code ?? '—',
+            },
+          ]}
+          rows={assignments}
+        />
+      )}
+
+      {unscheduled.length > 0 ? (
+        <>
+          <SectionHeader title="Unscheduled" />
+          <ul className="detail-list">
+            {unscheduled.map((item) => (
+              <li key={item.taskId?.id ?? item.taskId}>
+                <span className="u-mono">{item.taskId?.code ?? 'Task'}</span> — {item.reason}
+                {item.conflicts?.length ? (
+                  <span className="section-hint"> · {item.conflicts.join(' · ')}</span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+
+      {schedule.kind === 'repair' ? (
+        <>
+          <SectionHeader title="Moves" hint="What changes if this repair is approved" />
+          {changes.length === 0 ? (
+            <p className="card-footnote">No moves recorded.</p>
+          ) : (
+            <ul className="repair-moves">
+              {changes.map((change) => {
+                const taskId = String(change.taskId);
+                const newAssignment = assignmentFor(taskId);
+                const from = change.from;
+                const to = change.to;
+                const taskRef = newAssignment?.taskId;
+                const lines = [];
+                const timeChanged =
+                  !from ||
+                  !to ||
+                  new Date(from.startAt).getTime() !== new Date(to.startAt).getTime() ||
+                  new Date(from.endAt).getTime() !== new Date(to.endAt).getTime();
+                if (timeChanged) {
+                  lines.push(
+                    `Time: ${
+                      from
+                        ? `${formatWhen(from.startAt)} → ${formatWhen(from.endAt)}`
+                        : 'Not booked'
+                    } → ${
+                      to ? `${formatWhen(to.startAt)} → ${formatWhen(to.endAt)}` : 'Not booked'
+                    }`,
+                  );
+                }
+                const teamChanged =
+                  !from ||
+                  !to ||
+                  differs(
+                    (from.technicianIds ?? []).map(String).sort().join(','),
+                    (to.technicianIds ?? []).map(String).sort().join(','),
+                  );
+                if (teamChanged) {
+                  const toNames = newAssignment
+                    ? (newAssignment.technicianIds ?? []).map(techName).join(', ')
+                    : (to?.technicianIds ?? []).map(String).join(', ');
+                  lines.push(
+                    `Team: ${
+                      from?.technicianIds?.length
+                        ? from.technicianIds.map(String).join(', ')
+                        : 'None'
+                    } → ${toNames || 'None'}`,
+                  );
+                }
+                const bayChanged =
+                  !from || !to || String(from.bayId ?? '') !== String(to.bayId ?? '');
+                if (bayChanged) {
+                  lines.push(
+                    `Bay: ${from?.bayId ?? 'None'} → ${
+                      newAssignment?.bayId
+                        ? newAssignment.bayId.name ?? newAssignment.bayId.code
+                        : to?.bayId ?? 'None'
+                    }`,
+                  );
+                }
+                return (
+                  <li key={taskId} className="repair-move">
+                    <strong className="u-mono">{taskRef?.code ?? 'Task'}</strong>
+                    {taskRef?.title ? ` · ${taskRef.title}` : ''}
+                    {lines.length ? (
+                      lines.map((line) => (
+                        <span key={line} className="repair-move-line">
+                          {line}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="repair-move-line">unchanged</span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </>
+      ) : null}
+
+      {error ? (
+        <Alert tone="conflict" title="The proposal could not be updated">
+          {error}
+        </Alert>
+      ) : null}
+
+      <div className="form-actions">
+        {canWrite && isProposed ? (
+          <>
+            <InlineConfirmAction
+              label="Approve proposal"
+              confirmLabel="Confirm approve"
+              className="btn btn-primary"
+              busy={busy}
+              onConfirm={onApprove}
+            />
+            <InlineConfirmAction
+              label="Reject"
+              confirmLabel="Confirm reject"
+              className="btn btn-secondary"
+              busy={busy}
+              onConfirm={onReject}
+            />
+          </>
+        ) : null}
+        <button type="button" className="btn btn-secondary" onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
 export default function SchedulingPage() {
-  const [tab, setTab] = useState('Assign staff');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [tab, setTab] = useState(() => {
+    const requested = searchParams.get('tab');
+    return TABS.includes(requested) ? requested : 'Assign staff';
+  });
   const [range, setRange] = useState(initialRange);
   const canWrite = canManageRecords(useViewerRole());
   const [calendarAnchor, setCalendarAnchor] = useState(() => facilityToday().dayKey);
   const [generating, setGenerating] = useState(false);
   const [repairing, setRepairing] = useState(null);
+  const [detailId, setDetailId] = useState(null);
   const [busyId, setBusyId] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [taskPopup, setTaskPopup] = useState(null);
@@ -768,6 +1207,14 @@ export default function SchedulingPage() {
   const [manualRequest, setManualRequest] = useState(null);
   const [dragOverKey, setDragOverKey] = useState(null);
   const [notice, setNotice] = useState(null);
+  const [targetedTaskId, setTargetedTaskId] = useState(null);
+  const handledTaskRef = useRef(null);
+  const handledWorkOrderRef = useRef(null);
+
+  const deepTaskId = searchParams.get('task');
+  const deepAssign = searchParams.get('assign');
+  const deepReschedule = searchParams.get('reschedule');
+  const deepWorkOrderId = searchParams.get('workOrder');
 
   const { status, data, error, reload } = useResource(
     () =>
@@ -783,90 +1230,139 @@ export default function SchedulingPage() {
   const workOrders = data?.[1] ?? [];
   const openTasks = data?.[2] ?? [];
 
+  const workOrderById = useMemo(
+    () => new Map(workOrders.map((order) => [String(order.id), order])),
+    [workOrders],
+  );
+
   const proposed = schedules.filter((schedule) => schedule.status === 'proposed');
   const approved = schedules.filter((schedule) => schedule.status === 'approved');
-  const conflicts = useMemo(
-    () =>
-      schedules.flatMap((schedule) =>
-        (schedule.unscheduled ?? []).map((item) => ({ ...item, schedule })),
-      ),
-    [schedules],
-  );
-  const lastRuntime = schedules.reduce(
-    (max, schedule) => Math.max(max, schedule.metrics?.runtimeMs ?? 0),
-    0,
-  );
 
-  const calendarItems = schedules
-    .filter((schedule) => ['approved', 'proposed'].includes(schedule.status))
-    .flatMap((schedule) =>
-      (schedule.assignments ?? []).map((assignment) => ({
-        id: `${schedule.id}-${assignment.taskId?.id ?? assignment.taskId}`,
-        kind: 'task',
-        scheduleId: schedule.id,
-        scheduleStatus: schedule.status,
-        taskId: assignment.taskId?.id ?? assignment.taskId,
-        code: assignment.taskId?.code ?? 'Task',
-        title: assignment.taskId?.title ?? '',
-        status: assignment.taskId?.status,
-        workOrderId:
-          assignment.taskId?.workOrderId?.id ?? assignment.taskId?.workOrderId ?? null,
-        workOrderCode: assignment.taskId?.workOrderId?.code ?? null,
-        technicians: assignment.technicianIds ?? [],
-        technicianIds: (assignment.technicianIds ?? []).map(
-          (technician) => technician.id ?? technician,
-        ),
-        bayId: assignment.bayId?.id ?? assignment.bayId ?? null,
-        bayName: assignment.bayId?.name ?? null,
-        startAt: assignment.startAt,
-        endAt: assignment.endAt,
-      })),
-    );
-
-  const conflictCalendarItems = schedules.flatMap((schedule) =>
-    (schedule.unscheduled ?? [])
-      .filter((item) => item.taskId?.windowStart && item.taskId?.windowEnd)
-      .map((item) => ({
-        id: `${schedule.id}-${item.taskId.id ?? item.taskId}-conflict`,
-        kind: 'conflict',
-        scheduleStatus: 'conflict',
-        code: item.taskId.code ?? 'Task',
-        title: item.taskId.title ?? '',
-        status: 'unscheduled',
-        workOrderId: item.taskId.workOrderId?.id ?? item.taskId.workOrderId ?? null,
-        workOrderCode: item.taskId.workOrderId?.code ?? null,
-        reason: item.reason,
-        conflicts: item.conflicts ?? [],
-        startAt: item.taskId.windowStart,
-        endAt: item.taskId.windowEnd,
-      })),
-  );
-
-  const calendarEntries = [...calendarItems, ...conflictCalendarItems];
-
-  const { approvedTaskIds, proposedTaskIds } = useMemo(() => {
-    const approvedIds = new Set();
-    const proposedIds = new Set();
+  const { liveApprovedItems, completedItems, proposedItems } = useMemo(() => {
+    const live = [];
+    const completed = [];
+    const proposedList = [];
     for (const schedule of schedules) {
-      const target =
-        schedule.status === 'approved'
-          ? approvedIds
-          : schedule.status === 'proposed'
-            ? proposedIds
-            : null;
-      if (!target) {
-        continue;
-      }
       for (const assignment of schedule.assignments ?? []) {
-        target.add(String(assignment.taskId?.id ?? assignment.taskId));
+        const task = assignment.taskId;
+        const taskId = String(task?.id ?? task?._id ?? assignment.taskId);
+        const item = {
+          id: `${schedule.id}-${taskId}`,
+          kind: 'task',
+          scheduleId: schedule.id,
+          scheduleStatus: schedule.status,
+          taskId,
+          code: task?.code ?? 'Task',
+          title: task?.title ?? '',
+          status: task?.status,
+          progressPercent: task?.progressPercent ?? 0,
+          workOrderId: task?.workOrderId?.id ?? task?.workOrderId ?? null,
+          workOrderCode: task?.workOrderId?.code ?? null,
+          technicians: assignment.technicianIds ?? [],
+          technicianIds: (assignment.technicianIds ?? []).map(
+            (technician) => technician.id ?? technician,
+          ),
+          bayId: assignment.bayId?.id ?? assignment.bayId ?? null,
+          bayName: assignment.bayId?.name ?? null,
+          windowStart: task?.windowStart ?? null,
+          windowEnd: task?.windowEnd ?? null,
+          startAt: assignment.startAt,
+          endAt: assignment.endAt,
+        };
+        if (schedule.status === 'approved' && assignment.status === 'approved') {
+          if (task?.status === 'completed') {
+            completed.push(item);
+          } else if (!EXCLUDED_TASK_STATUSES.has(task?.status)) {
+            live.push(item);
+          }
+        } else if (schedule.status === 'proposed' && assignment.status !== 'superseded') {
+          if (!EXCLUDED_TASK_STATUSES.has(task?.status)) {
+            proposedList.push(item);
+          }
+        }
       }
     }
-    return { approvedTaskIds: approvedIds, proposedTaskIds: proposedIds };
+    return { liveApprovedItems: live, completedItems: completed, proposedItems: proposedList };
   }, [schedules]);
 
+  const approvedTaskIds = useMemo(
+    () => new Set(liveApprovedItems.map((item) => String(item.taskId))),
+    [liveApprovedItems],
+  );
+  const proposedTaskIds = useMemo(
+    () => new Set(proposedItems.map((item) => String(item.taskId))),
+    [proposedItems],
+  );
+
+  const schedulableTasks = useMemo(
+    () =>
+      openTasks.filter((task) => {
+        const workOrderId = String(task.workOrderId?.id ?? task.workOrderId ?? '');
+        const workOrder = workOrderById.get(workOrderId);
+        return !workOrder || ACTIVE_WORK_ORDER_STATUSES.has(workOrder.status);
+      }),
+    [openTasks, workOrderById],
+  );
+
+  const conflictTasks = useMemo(
+    () => schedulableTasks.filter((task) => !approvedTaskIds.has(String(task.id))),
+    [schedulableTasks, approvedTaskIds],
+  );
+
+  const unscheduledReasons = useMemo(() => {
+    const map = new Map();
+    const ordered = [...proposed].sort(
+      (left, right) => new Date(right.createdAt ?? 0) - new Date(left.createdAt ?? 0),
+    );
+    for (const schedule of ordered) {
+      for (const entry of schedule.unscheduled ?? []) {
+        const taskId = String(entry.taskId?.id ?? entry.taskId ?? '');
+        if (taskId && !map.has(taskId)) {
+          map.set(taskId, entry);
+        }
+      }
+    }
+    return map;
+  }, [proposed]);
+
+  const conflictItems = useMemo(
+    () =>
+      conflictTasks.map((task) => {
+        const entry = unscheduledReasons.get(String(task.id));
+        return {
+          id: `conflict-${task.id}`,
+          kind: 'conflict',
+          scheduleStatus: 'conflict',
+          taskId: String(task.id),
+          code: task.code ?? 'Task',
+          title: task.title ?? '',
+          status: task.status ?? 'unscheduled',
+          workOrderId: task.workOrderId?.id ?? task.workOrderId ?? null,
+          workOrderCode: task.workOrderId?.code ?? null,
+          reason: entry?.reason ?? 'Not scheduled yet',
+          conflicts: entry?.conflicts ?? [],
+          startAt: task.windowStart ?? null,
+          endAt: task.windowEnd ?? null,
+          windowStart: task.windowStart ?? null,
+          windowEnd: task.windowEnd ?? null,
+        };
+      }),
+    [conflictTasks, unscheduledReasons],
+  );
+
+  const calendarItems = useMemo(
+    () => [...liveApprovedItems, ...completedItems, ...proposedItems],
+    [liveApprovedItems, completedItems, proposedItems],
+  );
+
+  const calendarEntries = useMemo(
+    () => [...calendarItems, ...conflictItems.filter((item) => item.startAt && item.endAt)],
+    [calendarItems, conflictItems],
+  );
+
   const manualTasks = useMemo(
-    () => openTasks.filter((task) => !approvedTaskIds.has(String(task.id))),
-    [openTasks, approvedTaskIds],
+    () => schedulableTasks.filter((task) => !approvedTaskIds.has(String(task.id))),
+    [schedulableTasks, approvedTaskIds],
   );
 
   const manualTaskGroups = useMemo(() => {
@@ -885,8 +1381,16 @@ export default function SchedulingPage() {
     return [...groups.values()].sort((left, right) => left.code.localeCompare(right.code));
   }, [manualTasks]);
 
-  const calendarDays = Array.from({ length: range }, (_, index) =>
-    addDaysToDayKey(calendarAnchor, index),
+  const runtimeSchedule = useMemo(() => {
+    return [...schedules]
+      .filter((schedule) => schedule.metrics?.runtimeMs != null)
+      .sort((left, right) => new Date(right.createdAt ?? 0) - new Date(left.createdAt ?? 0))[0];
+  }, [schedules]);
+  const lastRuntime = runtimeSchedule?.metrics?.runtimeMs ?? null;
+
+  const calendarDays = useMemo(
+    () => Array.from({ length: range }, (_, index) => addDaysToDayKey(calendarAnchor, index)),
+    [calendarAnchor, range],
   );
   const rangeUnit = range === 1 ? 'day' : `${range} days`;
 
@@ -905,38 +1409,59 @@ export default function SchedulingPage() {
   }
   const dayPopupItems = dayPopup ? byDay.get(dayPopup) ?? [] : [];
 
+  const clearDeepParams = () => {
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete('task');
+        next.delete('assign');
+        next.delete('reschedule');
+        return next;
+      },
+      { replace: true },
+    );
+  };
+
   const act = async (schedule, action) => {
     setBusyId(schedule.id);
     setActionError(null);
     try {
       if (action === 'approve') {
-        await api.schedules.approve(schedule.id, schedule.version);
+        const approvedSchedule = await api.schedules.approve(schedule.id, schedule.version);
+        const liveCount = (approvedSchedule?.assignments ?? []).filter(
+          (assignment) => assignment.status === 'approved',
+        ).length;
+        setNotice(
+          `${shortId(schedule.id)} approved — ${liveCount} booking${liveCount === 1 ? ' is' : 's are'} live.`,
+        );
       } else {
         await api.schedules.reject(schedule.id);
+        setNotice(`${shortId(schedule.id)} rejected.`);
       }
+      setDetailId(null);
       await reload();
     } catch (failure) {
-      const detailText = Array.isArray(failure.details)
-        ? failure.details.join(' · ')
-        : '';
+      const detailText = Array.isArray(failure.details) ? failure.details.join(' · ') : '';
       setActionError(detailText ? `${failure.message}: ${detailText}` : failure.message);
     } finally {
       setBusyId(null);
     }
   };
 
-  const openReschedule = (item, targetDay) => {
+  const openReschedule = (item, targetDayKey) => {
     if (!item?.scheduleId || !item?.taskId) {
       return;
     }
-    const window = moveToDay(
-      item.startAt,
-      item.endAt,
-      targetDay ?? facilityDayKey(item.startAt) ?? facilityToday().dayKey,
-    );
-    const fallbackOrder = workOrders.find(
-      (order) => String(order.id) === String(item.workOrderId),
-    );
+    const originalStart = new Date(item.startAt);
+    const originalEnd = new Date(item.endAt);
+    const durationMinutes = Math.max(1, Math.round((originalEnd - originalStart) / 60000));
+    let startAt = originalStart;
+    if (targetDayKey && targetDayKey !== facilityDayKey(item.startAt)) {
+      const parts = facilityParts(item.startAt);
+      startAt = dayKeyToPktDate(targetDayKey, parts.hour, parts.minute);
+    }
+    const endAt = new Date(startAt.getTime() + durationMinutes * 60000);
+    const fallbackOrder = workOrderById.get(String(item.workOrderId));
     setTaskPopup(null);
     setManualRequest({
       kind: 'reschedule',
@@ -947,17 +1472,20 @@ export default function SchedulingPage() {
       title: item.title,
       workOrderId: item.workOrderId,
       workOrderCode: item.workOrderCode ?? fallbackOrder?.code ?? null,
+      durationMinutes,
+      windowStart: item.windowStart ?? null,
+      windowEnd: item.windowEnd ?? null,
       originalStartAt: item.startAt,
       originalEndAt: item.endAt,
-      startAt: window.startAt,
-      endAt: window.endAt,
+      startAt,
+      endAt,
       technicians: item.technicians ?? [],
       bayName: item.bayName ?? null,
     });
   };
 
-  const openManual = (task, targetDay) => {
-    const window = defaultWindowForTask(task, targetDay ?? calendarAnchor);
+  const openManual = (task, targetDayKey) => {
+    const defaults = manualDefaults(task, targetDayKey);
     setManualRequest({
       kind: 'manual',
       taskId: task.id,
@@ -965,13 +1493,99 @@ export default function SchedulingPage() {
       title: task.title,
       workOrderId: task.workOrderId?.id ?? task.workOrderId ?? null,
       workOrderCode: task.workOrderId?.code ?? null,
-      durationMinutes: task.durationMinutes,
+      durationMinutes: Number(task.durationMinutes) || 60,
+      windowStart: task.windowStart ?? null,
+      windowEnd: task.windowEnd ?? null,
       requirements: task.qualificationRequirements ?? [],
       bayRequired: Boolean(task.bayRequired),
-      startAt: window.startAt,
-      endAt: window.endAt,
+      startAt: defaults.startAt,
+      endAt: defaults.endAt,
     });
   };
+
+  // Deep links: /scheduling?task=<id>[&assign=1|&reschedule=1]
+  useEffect(() => {
+    if (!deepTaskId) {
+      handledTaskRef.current = null;
+      return;
+    }
+    if (status !== 'ready' || handledTaskRef.current === deepTaskId) {
+      return;
+    }
+    handledTaskRef.current = deepTaskId;
+    const taskId = String(deepTaskId);
+    const task = schedulableTasks.find((item) => String(item.id) === taskId) ?? null;
+    const liveItem = liveApprovedItems.find((item) => String(item.taskId) === taskId) ?? null;
+    const proposedItem = proposedItems.find((item) => String(item.taskId) === taskId) ?? null;
+    const inProposal = proposedTaskIds.has(taskId);
+    const inPalette = manualTasks.some((item) => String(item.id) === taskId);
+
+    if (!task && !liveItem && !proposedItem) {
+      setNotice('That task is not available for manual scheduling.');
+      clearDeepParams();
+      return;
+    }
+
+    if (inProposal && !liveItem) {
+      setTab('Proposals');
+      return;
+    }
+
+    if (liveItem) {
+      if (canWrite && !['in_progress', 'completed'].includes(liveItem.status)) {
+        openReschedule(liveItem, facilityDayKey(liveItem.startAt));
+      } else {
+        setTargetedTaskId(taskId);
+      }
+      return;
+    }
+
+    if (task && inPalette) {
+      if (canWrite && (deepAssign === '1' || deepReschedule === '1')) {
+        openManual(task);
+      } else {
+        setTargetedTaskId(taskId);
+      }
+      return;
+    }
+
+    if (task) {
+      setTargetedTaskId(taskId);
+      return;
+    }
+
+    setNotice('That task is not available for manual scheduling.');
+    clearDeepParams();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, deepTaskId, deepAssign, deepReschedule, canWrite]);
+
+  // Scroll to and briefly highlight a deep-linked task.
+  useEffect(() => {
+    if (!targetedTaskId) {
+      return undefined;
+    }
+    const selector = `[data-task-id="${targetedTaskId}"]`;
+    const element = document.querySelector(selector);
+    if (element && typeof element.scrollIntoView === 'function') {
+      element.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+    const timer = setTimeout(() => {
+      setTargetedTaskId((current) => (current === targetedTaskId ? null : current));
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [targetedTaskId, tab, range, calendarAnchor]);
+
+  // /scheduling?workOrder=<id> opens Generate proposal with that order preselected.
+  useEffect(() => {
+    if (status !== 'ready' || !deepWorkOrderId || !canWrite) {
+      return;
+    }
+    if (handledWorkOrderRef.current === deepWorkOrderId) {
+      return;
+    }
+    handledWorkOrderRef.current = deepWorkOrderId;
+    setGenerating(true);
+  }, [status, deepWorkOrderId, canWrite]);
 
   const startDrag = (event, payload) => {
     const raw = JSON.stringify(payload);
@@ -994,7 +1608,7 @@ export default function SchedulingPage() {
     }
   };
 
-  const handleDrop = (event, day) => {
+  const handleDrop = (event, dayKey) => {
     event.preventDefault();
     setDragOverKey(null);
     const payload = readDrag(event);
@@ -1002,11 +1616,11 @@ export default function SchedulingPage() {
       return;
     }
     if (payload.kind === 'reschedule') {
-      openReschedule(payload, day);
+      openReschedule(payload, dayKey);
     } else if (payload.kind === 'manual') {
-      const task = openTasks.find((item) => String(item.id) === String(payload.taskId));
+      const task = schedulableTasks.find((item) => String(item.id) === String(payload.taskId));
       if (task && !proposedTaskIds.has(String(task.id))) {
-        openManual(task, day);
+        openManual(task, dayKey);
       }
     }
   };
@@ -1028,8 +1642,13 @@ export default function SchedulingPage() {
   const finishManual = async (message) => {
     setManualRequest(null);
     setNotice(message);
+    clearDeepParams();
     await reload();
   };
+
+  const detailSchedule = detailId
+    ? schedules.find((schedule) => String(schedule.id) === String(detailId)) ?? null
+    : null;
 
   return (
     <div className="page">
@@ -1053,39 +1672,37 @@ export default function SchedulingPage() {
       ) : null}
 
       {notice ? (
-        <Alert tone="info" title="Manual schedule updated">
+        <Alert tone="info" title="Scheduling update">
           {notice}
         </Alert>
       ) : null}
 
       <div className="ops-tiles">
         <div className="ops-tile">
-          <span className="ops-tile-label">Approved schedules</span>
-          <span className="ops-tile-value">{approved.length}</span>
-          <span className="ops-tile-hint">Active allocations</span>
+          <span className="ops-tile-label">Approved bookings</span>
+          <span className="ops-tile-value">{liveApprovedItems.length}</span>
+          <span className="ops-tile-hint">Live approved assignments</span>
         </div>
         <div className="ops-tile is-warning">
-          <span className="ops-tile-label">Proposals pending</span>
+          <span className="ops-tile-label">Proposals waiting</span>
           <span className="ops-tile-value">{proposed.length}</span>
           <span className="ops-tile-hint">Waiting for review</span>
         </div>
         <div className="ops-tile is-warning">
           <span className="ops-tile-label">Unscheduled tasks</span>
-          <span className="ops-tile-value">{conflicts.length}</span>
-          <span className="ops-tile-hint">With recorded conflicts</span>
+          <span className="ops-tile-value">{conflictTasks.length}</span>
+          <span className="ops-tile-hint">Active tasks without a live booking</span>
         </div>
         <div className="ops-tile">
           <span className="ops-tile-label">Last solver runtime</span>
-          <span className="ops-tile-value">{lastRuntime} ms</span>
+          <span className="ops-tile-value">
+            {lastRuntime == null ? '—' : `${lastRuntime} ms`}
+          </span>
           <span className="ops-tile-hint">Most recent proposal</span>
         </div>
       </div>
 
-      <Tabs
-        items={['Assign staff', 'Proposals', 'Approved', 'Conflicts']}
-        active={tab}
-        onChange={setTab}
-      />
+      <Tabs items={TABS} active={tab} onChange={setTab} />
 
       {status === 'loading' ? (
         <Card>
@@ -1111,79 +1728,81 @@ export default function SchedulingPage() {
 
       {status === 'ready' && tab === 'Assign staff' ? (
         <div className="scheduling-assign-layout">
-        <div className="manual-palette scroll-panel scroll-panel-lg">
-              <SectionHeader
-                title="Assign staff"
-                hint={
-                  canWrite
-                    ? 'Pick an unscheduled task, drag it onto a day, or use Schedule… to choose time, technicians and bay. Tasks held in a proposed schedule wait for approval.'
-                    : 'View-only: unscheduled tasks and the current allocation. Tasks held in a proposed schedule wait for approval.'
-                }
-              />
-              {manualTasks.length === 0 ? (
-                <EmptyState title="No unscheduled tasks">
-                  Every open task already has an approved assignment.
-                </EmptyState>
-              ) : (
-                <div className="manual-task-groups">
-                  {manualTaskGroups.map((group) => (
-                    <div key={group.key} className="manual-task-group">
-                      <div className="manual-task-group-head">
-                        <span className="u-mono">{group.code}</span>
-                        {group.title ? <span>{group.title}</span> : null}
-                        <span className="manual-task-group-count">
-                          {group.tasks.length} task{group.tasks.length === 1 ? '' : 's'}
-                        </span>
-                      </div>
-                      <div className="manual-task-list">
-                        {group.tasks.map((task) => {
-                          const inProposal = proposedTaskIds.has(String(task.id));
-                          return (
-                            <div
-                              key={task.id}
-                              className={`manual-task-item ${inProposal ? 'is-locked' : ''}`.trim()}
-                              draggable={canWrite && !inProposal}
-                              onDragStart={(event) => {
-                                if (canWrite && !inProposal) {
-                                  startDrag(event, { kind: 'manual', taskId: task.id });
-                                }
-                              }}
-                            >
-                              <div className="manual-task-main">
-                                <span className="manual-task-code u-mono">{task.code}</span>
-                                <span className="manual-task-title">{task.title}</span>
-                                <span className="manual-task-meta">
-                                  {task.durationMinutes} min
-                                  {task.qualificationRequirements?.length
-                                    ? ` · ${task.qualificationRequirements
-                                        .map((item) => `${item.count} × ${item.qualification}`)
-                                        .join(', ')}`
-                                    : ''}
-                                  {task.bayRequired ? ' · bay required' : ''}
-                                </span>
-                              </div>
-                              {inProposal ? (
-                                <StatusTag tone="proposed">In proposal</StatusTag>
-                              ) : canWrite ? (
-                                <button
-                                  type="button"
-                                  className="btn btn-secondary btn-small"
-                                  onClick={() => openManual(task)}
-                                >
-                                  Schedule…
-                                </button>
-                              ) : null}
-                            </div>
-                          );
-                        })}
-                      </div>
+          <div className="manual-palette scroll-panel scroll-panel-lg">
+            <SectionHeader
+              title="Assign staff"
+              hint={
+                canWrite
+                  ? 'Pick an unscheduled task, drag it onto a day, or use Schedule… to choose time, technicians and bay. Tasks held in a proposed schedule wait for approval.'
+                  : 'View-only: unscheduled tasks and the current allocation. Tasks held in a proposed schedule wait for approval.'
+              }
+            />
+            {manualTasks.length === 0 ? (
+              <EmptyState title="No unscheduled tasks">
+                Every open task already has an approved assignment.
+              </EmptyState>
+            ) : (
+              <div className="manual-task-groups">
+                {manualTaskGroups.map((group) => (
+                  <div key={group.key} className="manual-task-group">
+                    <div className="manual-task-group-head">
+                      <span className="u-mono">{group.code}</span>
+                      {group.title ? <span>{group.title}</span> : null}
+                      <span className="manual-task-group-count">
+                        {group.tasks.length} task{group.tasks.length === 1 ? '' : 's'}
+                      </span>
                     </div>
-                  ))}
-                </div>
-              )}
-        </div>
+                    <div className="manual-task-list">
+                      {group.tasks.map((task) => {
+                        const inProposal = proposedTaskIds.has(String(task.id));
+                        const targeted = String(targetedTaskId ?? '') === String(task.id);
+                        return (
+                          <div
+                            key={task.id}
+                            data-task-id={task.id}
+                            className={`manual-task-item ${inProposal ? 'is-locked' : ''} ${targeted ? 'is-targeted' : ''}`.trim()}
+                            draggable={canWrite && !inProposal}
+                            onDragStart={(event) => {
+                              if (canWrite && !inProposal) {
+                                startDrag(event, { kind: 'manual', taskId: task.id });
+                              }
+                            }}
+                          >
+                            <div className="manual-task-main">
+                              <span className="manual-task-code u-mono">{task.code}</span>
+                              <span className="manual-task-title">{task.title}</span>
+                              <span className="manual-task-meta">
+                                {task.durationMinutes} min
+                                {task.qualificationRequirements?.length
+                                  ? ` · ${task.qualificationRequirements
+                                      .map((item) => `${item.count} × ${item.qualification}`)
+                                      .join(', ')}`
+                                  : ''}
+                                {task.bayRequired ? ' · bay required' : ''}
+                              </span>
+                            </div>
+                            {inProposal ? (
+                              <StatusTag tone="proposed">In proposal</StatusTag>
+                            ) : canWrite ? (
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-small"
+                                onClick={() => openManual(task)}
+                              >
+                                Schedule…
+                              </button>
+                            ) : null}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
 
-        <div className="calendar-panel scroll-panel scroll-panel-lg">
+          <div className="calendar-panel scroll-panel scroll-panel-lg">
             <SectionHeader
               title="Schedule calendar"
               hint="Approved bookings are solid; proposals are dashed"
@@ -1256,11 +1875,20 @@ export default function SchedulingPage() {
                       {items.slice(0, 2).map((item) => (
                         <button
                           type="button"
-                          className="month-capsule-button u-mono"
+                          data-task-id={item.taskId}
+                          className={`month-capsule-button u-mono ${String(targetedTaskId ?? '') === String(item.taskId) ? 'is-targeted' : ''}`.trim()}
                           key={item.id}
-                          draggable={canWrite && item.kind === 'task'}
+                          draggable={
+                            canWrite &&
+                            item.kind === 'task' &&
+                            !['in_progress', 'completed'].includes(item.status)
+                          }
                           onDragStart={(event) => {
-                            if (canWrite && item.kind === 'task') {
+                            if (
+                              canWrite &&
+                              item.kind === 'task' &&
+                              !['in_progress', 'completed'].includes(item.status)
+                            ) {
                               startDrag(event, { ...item, kind: 'reschedule' });
                             }
                           }}
@@ -1315,59 +1943,69 @@ export default function SchedulingPage() {
                         {items.length === 0 ? (
                           <span className="calendar-empty">No bookings</span>
                         ) : (
-                          items.map((item) => (
-                            <div
-                              className={`capsule ${
-                                item.kind === 'conflict'
-                                  ? 'capsule-conflict'
-                                  : item.scheduleStatus === 'approved'
-                                    ? 'capsule-approved'
-                                    : 'capsule-proposed'
-                              } ${canWrite && item.kind === 'task' ? 'is-draggable' : ''}`.trim()}
-                              key={item.id}
-                              draggable={canWrite && item.kind === 'task'}
-                              onDragStart={(event) => {
-                                if (canWrite && item.kind === 'task') {
-                                  startDrag(event, { ...item, kind: 'reschedule' });
-                                }
-                              }}
-                            >
-                              <button
-                                type="button"
-                                className="capsule-task-button"
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  if (item.kind === 'conflict') {
-                                    setConflictPopup(item);
-                                  } else {
-                                    setTaskPopup(item);
+                          items.map((item) => {
+                            const draggable =
+                              canWrite &&
+                              item.kind === 'task' &&
+                              !['in_progress', 'completed'].includes(item.status);
+                            return (
+                              <div
+                                className={`capsule ${capsuleClass(item)} ${
+                                  draggable ? 'is-draggable' : ''
+                                } ${String(targetedTaskId ?? '') === String(item.taskId) ? 'is-targeted' : ''}`.trim()}
+                                key={item.id}
+                                data-task-id={item.taskId}
+                                draggable={draggable}
+                                onDragStart={(event) => {
+                                  if (draggable) {
+                                    startDrag(event, { ...item, kind: 'reschedule' });
                                   }
                                 }}
                               >
-                                <span className="capsule-code u-mono">
-                                  {item.workOrderCode ? `${item.workOrderCode} · ` : ''}
-                                  {item.code}
-                                </span>
-                                <span className="capsule-title">{item.title}</span>
-                                <span className="capsule-time u-mono">
-                                  <span>{timeLabel(item.startAt)}</span>
-                                  <span>{timeLabel(item.endAt)}</span>
-                                </span>
-                              </button>
-                              {item.kind === 'conflict' ? (
                                 <button
                                   type="button"
-                                  className="capsule-conflict-note"
+                                  className="capsule-task-button"
                                   onClick={(event) => {
                                     event.stopPropagation();
-                                    setConflictPopup(item);
+                                    if (item.kind === 'conflict') {
+                                      setConflictPopup(item);
+                                    } else {
+                                      setTaskPopup(item);
+                                    }
                                   }}
                                 >
-                                  ! {item.conflicts?.[0] ?? item.reason}
+                                  <span className="capsule-code u-mono">
+                                    {item.workOrderCode ? `${item.workOrderCode} · ` : ''}
+                                    {item.code}
+                                  </span>
+                                  <span className="capsule-title">{item.title}</span>
+                                  <span className="capsule-time u-mono">
+                                    <span>{timeLabel(item.startAt)}</span>
+                                    <span>{timeLabel(item.endAt)}</span>
+                                    {item.kind === 'task' &&
+                                    item.scheduleStatus === 'approved' &&
+                                    item.status === 'in_progress' ? (
+                                      <span className="capsule-progress">
+                                        {item.progressPercent ?? 0}%
+                                      </span>
+                                    ) : null}
+                                  </span>
                                 </button>
-                              ) : null}
-                            </div>
-                          ))
+                                {item.kind === 'conflict' ? (
+                                  <button
+                                    type="button"
+                                    className="capsule-conflict-note"
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      setConflictPopup(item);
+                                    }}
+                                  >
+                                    ! {item.conflicts?.[0] ?? item.reason}
+                                  </button>
+                                ) : null}
+                              </div>
+                            );
+                          })
                         )}
                       </div>
                     </div>
@@ -1377,190 +2015,245 @@ export default function SchedulingPage() {
             )}
 
             <div className="legend">
-              <StatusTag tone="approved">Approved</StatusTag>
               <StatusTag tone="proposed">Proposed</StatusTag>
+              <StatusTag tone="approved">Approved</StatusTag>
+              <StatusTag tone="progress">In progress</StatusTag>
+              <StatusTag tone="approved">Completed</StatusTag>
             </div>
-        </div>
+          </div>
         </div>
       ) : null}
 
       {status === 'ready' && tab !== 'Assign staff' ? (
         <Card>
-        {tab === 'Proposals' ? (
-          proposed.length === 0 ? (
-            <EmptyState title="No proposals waiting">
-              Generate a proposal to schedule pending tasks.
-            </EmptyState>
-          ) : (
-            <DataTable
-              columns={[
-                {
-                  key: 'id',
-                  label: 'Proposal',
-                  render: (row) => <span className="u-mono">{shortId(row.id)}</span>,
-                },
-                { key: 'kind', label: 'Kind', render: (row) => (row.kind === 'repair' ? 'A* repair' : row.kind === 'manual' ? 'Manual' : 'CSP') },
-                { key: 'assigned', label: 'Assigned', align: 'right', render: (row) => row.assignments.length },
-                { key: 'unscheduled', label: 'Unscheduled', align: 'right', render: (row) => row.unscheduled?.length ?? 0 },
-                {
-                  key: 'runtime',
-                  label: 'Runtime',
-                  align: 'right',
-                  render: (row) => `${row.metrics?.runtimeMs ?? 0} ms`,
-                },
-                { key: 'created', label: 'Created', render: (row) => formatWhen(row.createdAt) },
-                {
-                  key: 'actions',
-                  label: '',
-                  align: 'right',
-                  render: (row) =>
-                    !canWrite ? null : (
-                    <span className="row-actions">
-                      <button
-                        type="button"
-                        className="link-button"
-                        disabled={busyId === row.id}
-                        onClick={() => act(row, 'approve')}
-                      >
-                        Approve
-                      </button>
-                      <button
-                        type="button"
-                        className="link-button"
-                        disabled={busyId === row.id}
-                        onClick={() => act(row, 'reject')}
-                      >
-                        Reject
-                      </button>
-                    </span>
-                  ),
-                },
-              ]}
-              rows={proposed}
-            />
-          )
-        ) : null}
+          {tab === 'Proposals' ? (
+            proposed.length === 0 ? (
+              <EmptyState title="No proposals waiting">
+                Generate a proposal to schedule pending tasks.
+              </EmptyState>
+            ) : (
+              <DataTable
+                columns={[
+                  {
+                    key: 'id',
+                    label: 'Proposal',
+                    render: (row) => <span className="u-mono">{shortId(row.id)}</span>,
+                  },
+                  { key: 'kind', label: 'Kind', render: (row) => kindLabel(row.kind) },
+                  {
+                    key: 'assigned',
+                    label: 'Assigned',
+                    align: 'right',
+                    render: (row) => row.assignments.length,
+                  },
+                  {
+                    key: 'unscheduled',
+                    label: 'Unscheduled',
+                    align: 'right',
+                    render: (row) => row.unscheduled?.length ?? 0,
+                  },
+                  {
+                    key: 'runtime',
+                    label: 'Runtime',
+                    align: 'right',
+                    render: (row) => `${row.metrics?.runtimeMs ?? 0} ms`,
+                  },
+                  { key: 'created', label: 'Created', render: (row) => formatWhen(row.createdAt) },
+                  {
+                    key: 'actions',
+                    label: '',
+                    align: 'right',
+                    render: (row) => (
+                      <span className="row-actions">
+                        <button
+                          type="button"
+                          className="link-button"
+                          onClick={() => setDetailId(row.id)}
+                        >
+                          View
+                        </button>
+                        {canWrite ? (
+                          <>
+                            <InlineConfirmAction
+                              label="Approve"
+                              confirmLabel="Confirm approve"
+                              busy={busyId === row.id}
+                              onConfirm={() => act(row, 'approve')}
+                            />
+                            <InlineConfirmAction
+                              label="Reject"
+                              confirmLabel="Confirm reject"
+                              busy={busyId === row.id}
+                              onConfirm={() => act(row, 'reject')}
+                            />
+                          </>
+                        ) : null}
+                      </span>
+                    ),
+                  },
+                ]}
+                rows={proposed}
+              />
+            )
+          ) : null}
 
-        {tab === 'Approved' ? (
-          approved.length === 0 ? (
-            <EmptyState title="No approved schedules">
-              Approve a proposal to create the active allocation.
-            </EmptyState>
-          ) : (
-            <DataTable
-              columns={[
-                {
-                  key: 'id',
-                  label: 'Schedule',
-                  render: (row) => <span className="u-mono">{shortId(row.id)}</span>,
-                },
-                { key: 'kind', label: 'Kind', render: (row) => (row.kind === 'repair' ? 'A* repair' : row.kind === 'manual' ? 'Manual' : 'CSP') },
-                { key: 'assigned', label: 'Assigned', align: 'right', render: (row) => row.assignments.length },
-                { key: 'approvedAt', label: 'Approved', render: (row) => formatWhen(row.approvedAt) },
-                {
-                  key: 'status',
-                  label: 'Status',
-                  render: (row) => <StatusTag tone="approved">Approved</StatusTag>,
-                },
-                {
-                  key: 'actions',
-                  label: '',
-                  align: 'right',
-                  render: (row) =>
-                    !canWrite ? null : (
-                    <span className="row-actions">
-                      <button
-                        type="button"
-                        className="link-button"
-                        onClick={() => setRepairing(row)}
-                      >
-                        Request repair
-                      </button>
-                    </span>
-                  ),
-                },
-              ]}
-              rows={approved}
-            />
-          )
-        ) : null}
+          {tab === 'Approved' ? (
+            approved.length === 0 ? (
+              <EmptyState title="No approved schedules">
+                Approve a proposal to create the active allocation.
+              </EmptyState>
+            ) : (
+              <DataTable
+                columns={[
+                  {
+                    key: 'id',
+                    label: 'Schedule',
+                    render: (row) => <span className="u-mono">{shortId(row.id)}</span>,
+                  },
+                  { key: 'kind', label: 'Kind', render: (row) => kindLabel(row.kind) },
+                  {
+                    key: 'assigned',
+                    label: 'Assigned',
+                    align: 'right',
+                    render: (row) => row.assignments.length,
+                  },
+                  {
+                    key: 'approvedAt',
+                    label: 'Approved',
+                    render: (row) => formatWhen(row.approvedAt),
+                  },
+                  {
+                    key: 'status',
+                    label: 'Status',
+                    render: () => <StatusTag tone="approved">Approved</StatusTag>,
+                  },
+                  {
+                    key: 'actions',
+                    label: '',
+                    align: 'right',
+                    render: (row) => (
+                      <span className="row-actions">
+                        <button
+                          type="button"
+                          className="link-button"
+                          onClick={() => setDetailId(row.id)}
+                        >
+                          View
+                        </button>
+                        {canWrite ? (
+                          <button
+                            type="button"
+                            className="link-button"
+                            onClick={() => setRepairing(row)}
+                          >
+                            Request repair
+                          </button>
+                        ) : null}
+                      </span>
+                    ),
+                  },
+                ]}
+                rows={approved}
+              />
+            )
+          ) : null}
 
-        {tab === 'Conflicts' ? (
-          conflicts.length === 0 ? (
-            <EmptyState title="No unresolved tasks">
-              Every proposed task currently has an assignment.
-            </EmptyState>
-          ) : (
-            <div className="alert-list">
-              {conflicts.map((item, index) => (
-                <Alert
-                  key={`${item.taskId?.id ?? item.taskId ?? index}-${index}`}
-                  tone="conflict"
-                  title={`${item.taskId?.code ?? 'Task'} · unscheduled`}
-                  action={
-                    <button
-                      type="button"
-                      className="link-button"
-                      onClick={() =>
-                        setConflictPopup({
-                          code: item.taskId?.code ?? 'Task',
-                          title: item.taskId?.title ?? '',
-                          workOrderId:
-                            item.taskId?.workOrderId?.id ??
-                            item.taskId?.workOrderId ??
-                            null,
-                          workOrderCode: item.taskId?.workOrderId?.code ?? null,
-                          reason: item.reason,
-                          conflicts: item.conflicts ?? [],
-                          startAt: item.taskId?.windowStart,
-                          endAt: item.taskId?.windowEnd,
-                        })
-                      }
-                    >
-                      Conflict details
-                    </button>
-                  }
-                >
-                  {item.reason}
-                </Alert>
-              ))}
-            </div>
-          )
-        ) : null}
+          {tab === 'Conflicts' ? (
+            conflictItems.length === 0 ? (
+              <EmptyState title="No unresolved tasks">
+                Every active task has a live approved booking.
+              </EmptyState>
+            ) : (
+              <div className="alert-list">
+                {conflictItems.map((item) => (
+                  <Alert
+                    key={item.id}
+                    tone="conflict"
+                    title={`${item.code} · ${item.title || 'unscheduled'}`}
+                    action={
+                      <span className="row-actions">
+                        {canWrite ? (
+                          <Link
+                            className="link-button"
+                            to={`/scheduling?task=${item.taskId}&assign=1`}
+                          >
+                            Schedule task
+                          </Link>
+                        ) : null}
+                        <button
+                          type="button"
+                          className="link-button"
+                          onClick={() => setConflictPopup(item)}
+                        >
+                          Conflict details
+                        </button>
+                      </span>
+                    }
+                  >
+                    {item.reason}
+                    {item.conflicts?.length ? ` · ${item.conflicts.join(' · ')}` : ''}
+                  </Alert>
+                ))}
+              </div>
+            )
+          ) : null}
         </Card>
       ) : null}
 
-      <GenerateModal
-        open={generating}
-        workOrders={workOrders}
-        onClose={() => setGenerating(false)}
-        onDone={() => {
-          setTab('Proposals');
-          return reload();
-        }}
-      />
-      <RepairModal
-        key={repairing?.id ?? 'repair-none'}
-        schedule={repairing}
-        onClose={() => setRepairing(null)}
-        onDone={reload}
-      />
+      {generating ? (
+        <GenerateModal
+          workOrders={workOrders}
+          openTasks={openTasks}
+          preselectedWorkOrderId={deepWorkOrderId}
+          onClose={() => setGenerating(false)}
+          onDone={() => {
+            setTab('Proposals');
+            return reload();
+          }}
+        />
+      ) : null}
+
+      {repairing ? (
+        <RepairModal
+          key={repairing.id}
+          schedule={repairing}
+          onClose={() => setRepairing(null)}
+          onDone={async (created) => {
+            setTab('Proposals');
+            setNotice(
+              `${shortId(created?.id ?? repairing.id)} repair proposal created — review the proposed moves.`,
+            );
+            await reload();
+          }}
+        />
+      ) : null}
+
+      {detailSchedule ? (
+        <ProposalDetailModal
+          schedule={detailSchedule}
+          canWrite={canWrite}
+          busy={busyId === detailSchedule.id}
+          error={actionError}
+          onClose={() => {
+            setDetailId(null);
+            setActionError(null);
+          }}
+          onApprove={() => act(detailSchedule, 'approve')}
+          onReject={() => act(detailSchedule, 'reject')}
+        />
+      ) : null}
+
       <ScheduleTaskModal
         item={taskPopup}
         onClose={() => setTaskPopup(null)}
         onReschedule={
-          canWrite ? (item) => openReschedule(item, facilityDayKey(item.startAt)) : undefined
+          canWrite && taskPopup && !['in_progress', 'completed'].includes(taskPopup.status)
+            ? (item) => openReschedule(item, facilityDayKey(item.startAt))
+            : undefined
         }
       />
-      <ScheduleConflictModal
-        item={conflictPopup}
-        onClose={() => setConflictPopup(null)}
-      />
-      <DayScheduleModal
-        day={dayPopup}
-        items={dayPopupItems}
-        onClose={() => setDayPopup(null)}
-      />
+      <ScheduleConflictModal item={conflictPopup} onClose={() => setConflictPopup(null)} />
+      <DayScheduleModal day={dayPopup} items={dayPopupItems} onClose={() => setDayPopup(null)} />
       {manualRequest ? (
         <ManualScheduleModal
           key={`${manualRequest.kind}-${manualRequest.taskId}-${new Date(manualRequest.startAt).getTime()}`}
