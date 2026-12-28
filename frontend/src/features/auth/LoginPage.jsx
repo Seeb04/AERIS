@@ -9,6 +9,7 @@ import { HOME_BY_ROLE } from '../../app/navigation.js';
 import { api } from '../../shared/api.js';
 
 const DEBUG_LOGO_TAPS = 7;
+const DEBUG_BOUNCE_FROM_TAP = 5;
 const DEBUG_TAP_RESET_MS = 3000;
 
 export default function LoginPage() {
@@ -26,6 +27,7 @@ export default function LoginPage() {
   const [debugKey, setDebugKey] = useState('');
   const [debugError, setDebugError] = useState(null);
   const [debugBusy, setDebugBusy] = useState(false);
+  const [logoBounce, setLogoBounce] = useState(0);
   const logoTaps = useRef(0);
   const lastLogoTapAt = useRef(0);
 
@@ -36,6 +38,9 @@ export default function LoginPage() {
     }
     lastLogoTapAt.current = now;
     logoTaps.current += 1;
+    if (logoTaps.current >= DEBUG_BOUNCE_FROM_TAP) {
+      setLogoBounce((value) => value + 1);
+    }
     if (logoTaps.current >= DEBUG_LOGO_TAPS) {
       logoTaps.current = 0;
       setDebugKey('');
@@ -102,7 +107,9 @@ export default function LoginPage() {
             aria-label="AERIS logo"
             onClick={handleLogoTap}
           >
-            <BrandMark />
+            <span key={logoBounce} className={logoBounce ? 'brand-mark-bounce' : undefined}>
+              <BrandMark />
+            </span>
           </button>
           <div>
             <div className="brand-name">AERIS</div>

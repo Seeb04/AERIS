@@ -38,9 +38,13 @@ describe('hidden debug login', () => {
     authState.signInWithKey = vi.fn();
   });
 
-  it('opens the secret-key dialog only after seven logo taps', () => {
-    renderLogin();
-    tapLogo(6);
+  it('starts bouncing the logo from the fifth tap and opens the dialog only after seven', () => {
+    const { container } = renderLogin();
+    tapLogo(4);
+    expect(container.querySelector('.brand-mark-bounce')).toBeNull();
+    tapLogo(1);
+    expect(container.querySelector('.brand-mark-bounce')).not.toBeNull();
+    tapLogo(1);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     tapLogo(1);
     expect(screen.getByRole('dialog', { name: 'Debug access' })).toBeInTheDocument();

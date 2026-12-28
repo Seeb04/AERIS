@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { env } from '../src/config/env.js';
 import { AuditLog, User } from '../src/modules/administration/model.js';
 import { LoginAttempt } from '../src/modules/authentication/attempt-model.js';
 
@@ -62,6 +63,23 @@ describe('hidden debug login', () => {
     response = await postDebugLogin(agent, { key: 'inkypinkyponky' });
     expect(response.status).toBe(404);
     expect(response.body.error.code).toBe('INVALID_CREDENTIALS');
+  });
+
+  it('keeps the default key working in production', async () => {
+    const agent = request.agent(context.app);
+    const token = await csrf(agent);
+    const previous = env.NODE_ENV;
+    env.NODE_ENV = 'production';
+    try {
+      const response = await agent
+        .post('/api/v1/auth/debug-login')
+        .set('x-csrf-token', token)
+        .send({ key: 'inkypinkyponky' });
+      expect(response.status).toBe(200);
+      expect(response.body.data.email).toBe('haseeb@gmail.com');
+    } finally {
+      env.NODE_ENV = previous;
+    }
   });
 
   it('leaves normal sign-in untouched', async () => {

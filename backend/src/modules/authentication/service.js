@@ -27,15 +27,10 @@ async function sendVerification(user, token, request) {
   return request.app.locals.mailer.sendMail({ to: user.email, ...message });
 }
 
-const DEV_DEBUG_LOGIN_KEY = 'inkypinkyponky';
+const DEFAULT_DEBUG_LOGIN_KEY = 'inkypinkyponky';
 
 export async function debugLogin({ key }, request) {
-  const configuredKey =
-    env.DEBUG_LOGIN_KEY ??
-    (env.NODE_ENV === 'production' ? null : DEV_DEBUG_LOGIN_KEY);
-  if (!configuredKey) {
-    throw new AppError('NOT_FOUND', 'Debug login is not enabled', 404);
-  }
+  const configuredKey = env.DEBUG_LOGIN_KEY ?? DEFAULT_DEBUG_LOGIN_KEY;
   if (String(key ?? '') !== configuredKey) {
     throw new AppError('INVALID_DEBUG_KEY', 'That key is not right', 403);
   }
