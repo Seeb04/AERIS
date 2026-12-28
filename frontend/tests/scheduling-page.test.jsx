@@ -595,8 +595,16 @@ describe('scheduling page', () => {
     expect(within(dialog).getByLabelText('End')).toHaveValue(
       toFacilityInput(iso(1, 10, 15)),
     );
-    expect(within(dialog).getByRole('button', { name: 'Review proposed schedule' })).toBeEnabled();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(within(dialog).getByRole('checkbox', { name: /Ayesha Khan/ })).toBeChecked();
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Review proposed schedule' }));
+    let review = await screen.findByRole('dialog', { name: 'Proposed schedule' });
+    expect(review.querySelectorAll('.time-capsule')).toHaveLength(2);
+    expect(review.querySelector('.time-capsule-muted').textContent).toContain('12:00 PM');
+    expect(screen.queryByText('Matches the requested window.')).not.toBeInTheDocument();
+    fireEvent.click(within(review).getByRole('button', { name: 'Deny' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
     const manualItem = container.querySelector('.manual-task-item[data-task-id="t3"]');
     fireEvent.click(within(manualItem).getByRole('button', { name: 'Schedule…' }));
@@ -655,6 +663,13 @@ describe('scheduling page', () => {
       expect(within(dialog).getByLabelText('Start')).toHaveValue(toFacilityInput(iso(3, 11)));
       expect(within(dialog).getByLabelText('End')).toHaveValue(toFacilityInput(iso(3, 12)));
     });
+    await waitFor(() => {
+      expect(within(dialog).getByRole('checkbox', { name: /Ayesha Khan/ })).toBeChecked();
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Review proposed schedule' }));
+    const review = await screen.findByRole('dialog', { name: 'Proposed schedule' });
+    expect(review.querySelectorAll('.time-capsule')).toHaveLength(1);
+    expect(review.querySelector('.time-capsule-muted')).toBeNull();
   });
 
   it('highlights a task from ?task=<id> when no dialog applies and preselects ?workOrder=<id> in Generate proposal', async () => {
@@ -845,6 +860,12 @@ describe('scheduling page', () => {
     dialog = await screen.findByRole('dialog', { name: 'Proposed schedule' });
     expect(within(dialog).getByText(/Approve this proposed schedule for T-03/)).toBeInTheDocument();
     expect(within(dialog).getByText('Ayesha Khan')).toBeInTheDocument();
+    expect(dialog.querySelector('.time-capsule-primary').textContent).toContain(
+      formatDayKey(facilityDayKey(iso(1, 10)), { weekday: true }),
+    );
+    expect(dialog.querySelector('.time-capsule-primary').textContent).toContain('10:00 AM');
+    expect(dialog.querySelector('.time-capsule-primary').textContent).toContain('11:00 AM');
+    expect(dialog.querySelector('.time-capsule-primary').textContent).toContain('60 min');
     expect(
       calls.some(
         (itemCall) =>

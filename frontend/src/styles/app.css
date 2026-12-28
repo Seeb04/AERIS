@@ -4574,3 +4574,84 @@ textarea {
 .feasibility-chip-name { font-weight: 600; }
 .feasibility-chip-code { font-size: var(--text-micro); color: var(--muted); }
 .feasibility-more, .feasibility-empty { font-size: var(--text-sm); color: var(--muted); }
+
+/* Readable scheduling time capsules (proposed schedule review). */
+.time-capsule {
+  display: grid;
+  gap: 6px;
+}
+.time-capsule-label {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: var(--tracking-micro);
+  line-height: 1.4;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+.time-capsule-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface-soft);
+}
+.time-capsule-primary .time-capsule-body {
+  border-left: 3px solid var(--brass);
+  padding-left: 12px;
+}
+.time-capsule-date {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 3px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.time-capsule-times {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.time-capsule-arrow {
+  color: var(--muted);
+  font-weight: 500;
+}
+.time-capsule-duration {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--navy-soft);
+  color: var(--ink-2);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.time-capsule-muted .time-capsule-body {
+  background: var(--surface);
+}
+.time-capsule-note {
+  margin: -2px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}

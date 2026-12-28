@@ -101,6 +101,43 @@ function manualDefaults(task, targetDayKey) {
   };
 }
 
+function TimeCapsule({ label, startAt, endAt, durationMinutes = null, tone = 'primary' }) {
+  if (!startAt || !endAt) {
+    return null;
+  }
+  const startKey = facilityDayKey(startAt);
+  const endKey = facilityDayKey(endAt);
+  const sameDay = startKey === endKey;
+  const minutes =
+    durationMinutes ??
+    Math.max(1, Math.round((new Date(endAt).getTime() - new Date(startAt).getTime()) / 60000));
+  return (
+    <div className={`time-capsule time-capsule-${tone}`}>
+      <span className="time-capsule-label">{label}</span>
+      <div className="time-capsule-body">
+        <span className="time-capsule-date">
+          {formatDayKey(startKey, { weekday: true })}
+        </span>
+        <span className="time-capsule-times">
+          <span className="time-capsule-time">{timeLabel(startAt)}</span>
+          <span className="time-capsule-arrow" aria-hidden="true">
+            →
+          </span>
+          {!sameDay ? (
+            <span className="time-capsule-date">
+              {formatDayKey(endKey, { weekday: true })}
+            </span>
+          ) : null}
+          <span className="time-capsule-time">{timeLabel(endAt)}</span>
+        </span>
+        {tone === 'primary' ? (
+          <span className="time-capsule-duration">{minutes} min</span>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 function executionState(item) {
   if (item.kind === 'conflict') {
     return 'conflict';
@@ -840,6 +877,12 @@ function ManualScheduleModal({ request, onClose, onDone }) {
     .filter(Boolean);
   const selectedBay =
     (bayAvailability.data ?? []).find((bay) => bay.id === bayId) ?? null;
+  const hasWindow = Boolean(request.windowStart && request.windowEnd);
+  const slotMatchesWindow =
+    hasWindow &&
+    Boolean(startIso && endIso) &&
+    new Date(request.windowStart).getTime() === new Date(startIso).getTime() &&
+    new Date(request.windowEnd).getTime() === new Date(endIso).getTime();
 
   if (isManual && reviewing) {
     return (
@@ -853,17 +896,24 @@ function ManualScheduleModal({ request, onClose, onDone }) {
           <p className="confirm-message">
             {`Approve this proposed schedule for ${request.code} · ${request.title}?`}
           </p>
+          <TimeCapsule
+            label="Proposed slot"
+            startAt={startIso}
+            endAt={endIso}
+            durationMinutes={durationMinutes}
+          />
+          {hasWindow && !slotMatchesWindow ? (
+            <TimeCapsule
+              label="Requested window"
+              startAt={request.windowStart}
+              endAt={request.windowEnd}
+              tone="muted"
+            />
+          ) : null}
+          {slotMatchesWindow ? (
+            <p className="time-capsule-note">Matches the requested window.</p>
+          ) : null}
           <dl className="detail-list">
-            <div>
-              <dt>Slot</dt>
-              <dd className="u-mono">
-                {formatWhen(startIso)} → {formatWhen(endIso)}
-              </dd>
-            </div>
-            <div>
-              <dt>Duration</dt>
-              <dd className="u-tabular">{durationMinutes} min</dd>
-            </div>
             <div>
               <dt>Technicians</dt>
               <dd>
@@ -878,14 +928,6 @@ function ManualScheduleModal({ request, onClose, onDone }) {
               <dt>Bay</dt>
               <dd>{selectedBay ? `${selectedBay.code} · ${selectedBay.name}` : 'None'}</dd>
             </div>
-            {request.windowStart && request.windowEnd ? (
-              <div>
-                <dt>Requested window</dt>
-                <dd className="u-mono">
-                  {formatWhen(request.windowStart)} → {formatWhen(request.windowEnd)}
-                </dd>
-              </div>
-            ) : null}
           </dl>
           <p className="card-footnote">
             Approving creates and approves the booking after the backend revalidates
