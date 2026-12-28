@@ -160,6 +160,10 @@ export async function settleTaskBookings(task, { cancelled, actor, request }, se
       }
     }
     if (touched) {
+      schedule.version += 1;
+      if (!schedule.assignments.some((assignment) => assignment.status === 'approved')) {
+        schedule.status = 'superseded';
+      }
       await schedule.save({ session });
     }
   }

@@ -362,7 +362,51 @@ describe('tasks and prerequisites', () => {
     expect(storedTask.parts[0].reservedQty).toBe(0);
     const storedSchedule = await Schedule.findById(schedule.id);
     expect(storedSchedule.assignments[0].status).toBe('superseded');
+    expect(storedSchedule.status).toBe('superseded');
+    expect(storedSchedule.version).toBe(2);
     expect(await TaskBooking.countDocuments({ taskId })).toBe(0);
+  });
+
+  it('keeps a schedule approved when cancelling a task leaves another approved assignment', async () => {
+    const { workOrder } = await createWorkOrder();
+    const first = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'First task',
+      durationMinutes: 60,
+    });
+    const second = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Second task',
+      durationMinutes: 60,
+    });
+    const firstId = first.body.data.id;
+    const secondId = second.body.data.id;
+
+    const schedule = await Schedule.create({
+      kind: 'manual',
+      status: 'approved',
+      assignments: [
+        {
+          taskId: firstId,
+          startAt: new Date('2026-12-14T06:00:00Z'),
+          endAt: new Date('2026-12-14T07:00:00Z'),
+          status: 'approved',
+        },
+        {
+          taskId: secondId,
+          startAt: new Date('2026-12-14T08:00:00Z'),
+          endAt: new Date('2026-12-14T09:00:00Z'),
+          status: 'approved',
+        },
+      ],
+    });
+
+    const cancelled = await post(`/api/v1/tasks/${firstId}/status`, { status: 'cancelled' });
+    expect(cancelled.status).toBe(200);
+
+    const storedSchedule = await Schedule.findById(schedule.id);
+    expect(storedSchedule.status).toBe('approved');
+    expect(storedSchedule.version).toBe(2);
+    expect(storedSchedule.assignments[0].status).toBe('superseded');
+    expect(storedSchedule.assignments[1].status).toBe('approved');
   });
 
   it('refuses to edit parts while reserved stock is attached', async () => {
