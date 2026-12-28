@@ -301,6 +301,43 @@ describe('progress, activity feed and assignment notifications', () => {
     expect(response.body.data.length).toBeGreaterThan(0);
   });
 
+  it('notifies a technician when an approving schedule moves their existing booking', async () => {
+    const scenario = await seedBase();
+    const techUser = await seedUser({
+      name: 'Bilal User',
+      email: 'bilal@aeris.test',
+      role: 'technician',
+      technicianId: scenario.tech.id,
+    });
+    expect((await manualAssign(scenario, scenario.task.id, 9, 10)).status).toBe(201);
+
+    const proposed = await Schedule.create({
+      kind: 'initial',
+      status: 'proposed',
+      assignments: [
+        {
+          taskId: scenario.task.id,
+          startAt: pkt(1, 10),
+          endAt: pkt(1, 11),
+          technicianIds: [scenario.tech.id],
+          bayId: null,
+          status: 'proposed',
+        },
+      ],
+    });
+    const approved = await deliver(`/api/v1/schedules/${proposed.id}/approve`, {
+      version: 1,
+    });
+    expect(approved.status).toBe(200);
+
+    const notifications = await Notification.find({ userId: techUser.id }).sort({
+      createdAt: 1,
+    });
+    expect(notifications).toHaveLength(2);
+    expect(notifications[0].type).toBe('booking_assigned');
+    expect(notifications[1].type).toBe('booking_moved');
+  });
+
   it('notifies assigned technicians on approval, reschedule and cancellation', async () => {
     const scenario = await seedBase();
     const techUser = await seedUser({

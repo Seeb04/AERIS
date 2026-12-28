@@ -206,6 +206,13 @@ export async function reserveWithinSession(input, session) {
     if (!task) {
       throw new AppError('TASK_NOT_FOUND', 'The requested task does not exist', 404);
     }
+    if (['completed', 'cancelled'].includes(task.status)) {
+      throw new AppError(
+        'TASK_CLOSED',
+        'Parts cannot be reserved for a completed or cancelled task',
+        409,
+      );
+    }
 
     const requirement = requirementFor(task, input.partId);
     if (!requirement) {

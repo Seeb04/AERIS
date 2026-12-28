@@ -254,13 +254,15 @@ export async function approveSchedule(id, { version } = {}, actor, request) {
     );
 
     const liveBefore = await loadLiveAssignments({ session });
-    const liveTechsByTask = new Map();
+    const liveByTask = new Map();
     for (const booking of liveBefore) {
-      if (!liveTechsByTask.has(booking.taskId)) {
-        liveTechsByTask.set(booking.taskId, new Set());
+      if (!liveByTask.has(booking.taskId)) {
+        liveByTask.set(booking.taskId, new Map());
       }
       for (const technicianId of booking.technicianIds) {
-        liveTechsByTask.get(booking.taskId).add(technicianId);
+        liveByTask
+          .get(booking.taskId)
+          .set(technicianId, { startAt: booking.startAt, endAt: booking.endAt });
       }
     }
 
@@ -381,14 +383,30 @@ export async function approveSchedule(id, { version } = {}, actor, request) {
       if (!task) {
         continue;
       }
-      const previousTechs = liveTechsByTask.get(taskId) ?? new Set();
-      const newTechs = (assignment.technicianIds ?? [])
-        .map(String)
-        .filter((technicianId) => !previousTechs.has(technicianId));
-      if (newTechs.length) {
+      const previousByTech = liveByTask.get(taskId) ?? new Map();
+      const newTechs = [];
+      const movedTechs = [];
+      for (const technicianId of (assignment.technicianIds ?? []).map(String)) {
+        const prior = previousByTech.get(technicianId);
+        if (!prior) {
+          newTechs.push(technicianId);
+        } else if (
+          new Date(prior.startAt).getTime() !== new Date(assignment.startAt).getTime() ||
+          new Date(prior.endAt).getTime() !== new Date(assignment.endAt).getTime()
+        ) {
+          movedTechs.push(technicianId);
+        }
+      }
+      for (const [kind, technicianIds] of [
+        ['assigned', newTechs],
+        ['moved', movedTechs],
+      ]) {
+        if (!technicianIds.length) {
+          continue;
+        }
         await notifyBookingChange({
-          technicianIds: newTechs,
-          kind: 'assigned',
+          technicianIds,
+          kind,
           taskId: task._id,
           taskCode: task.code,
           taskTitle: task.title,

@@ -162,6 +162,15 @@ describe('parts lifecycle', () => {
     expect(response.status).toBe(409);
     expect(response.body.error.code).toBe('TASK_CLOSED');
 
+    const reservation = await deliver('/api/v1/inventory/reservations', {
+      partId: scenario.part.id,
+      quantity: 1,
+      workOrderId: scenario.workOrder.id,
+      taskId: scenario.task.id,
+    });
+    expect(reservation.status).toBe(409);
+    expect(reservation.body.error.code).toBe('TASK_CLOSED');
+
     const second = await Task.create({
       code: 'T-02',
       workOrderId: scenario.workOrder.id,

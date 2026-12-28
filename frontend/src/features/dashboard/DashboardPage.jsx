@@ -145,9 +145,27 @@ export default function DashboardPage() {
       return !assignment.taskId || !['completed', 'cancelled'].includes(assignment.taskId.status);
     }),
   );
-  const unscheduledItems = schedules.flatMap((schedule) =>
-    (schedule.unscheduled ?? []).map((item) => ({ ...item, schedule })),
-  );
+  const liveTaskIds = new Set();
+  for (const schedule of schedules) {
+    if (schedule.status !== 'approved') continue;
+    for (const assignment of schedule.assignments ?? []) {
+      if (assignment.status !== 'approved') continue;
+      if (['completed', 'cancelled'].includes(assignment.taskId?.status)) continue;
+      liveTaskIds.add(String(assignment.taskId?.id ?? assignment.taskId));
+    }
+  }
+  const unscheduledItems = [];
+  const seenUnscheduled = new Set();
+  for (const schedule of [...schedules].sort(
+    (left, right) => new Date(right.createdAt ?? 0) - new Date(left.createdAt ?? 0),
+  )) {
+    for (const item of schedule.unscheduled ?? []) {
+      const taskId = String(item.taskId?.id ?? item.taskId ?? '');
+      if (!taskId || liveTaskIds.has(taskId) || seenUnscheduled.has(taskId)) continue;
+      seenUnscheduled.add(taskId);
+      unscheduledItems.push({ ...item, schedule });
+    }
+  }
 
   const upcoming = assignments
     .filter(

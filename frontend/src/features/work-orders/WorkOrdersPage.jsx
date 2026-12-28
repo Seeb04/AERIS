@@ -1583,6 +1583,7 @@ export default function WorkOrdersPage() {
   if (workOrderId && taskId) {
     return (
       <TaskView
+        key={taskId}
         id={taskId}
         onBack={() => navigate(`/work-orders/${workOrderId}`)}
         parts={parts}
@@ -1593,6 +1594,7 @@ export default function WorkOrdersPage() {
   if (workOrderId) {
     return (
       <WorkOrderView
+        key={workOrderId}
         id={workOrderId}
         onBack={() => navigate('/work-orders')}
         parts={parts}
