@@ -1063,7 +1063,20 @@ function WorkOrderView({ id, onBack, parts }) {
       <PageHeader
         breadcrumb={`Work Orders / ${order.code}`}
         title={order.title}
-        context={`${order.aircraftId?.registration ?? '—'} · ${order.clientId?.displayName ?? '—'}`}
+        context={
+          <span className="page-context-tags">
+            <span className="context-pill">
+              <span className="context-pill-label">Aircraft</span>
+              <span className="context-pill-value u-mono">
+                {order.aircraftId?.registration ?? '—'}
+              </span>
+            </span>
+            <span className="context-pill">
+              <span className="context-pill-label">Client</span>
+              <span className="context-pill-value">{order.clientId?.displayName ?? '—'}</span>
+            </span>
+          </span>
+        }
         actions={<Status value={order.status} />}
       />
 
@@ -1076,7 +1089,7 @@ function WorkOrderView({ id, onBack, parts }) {
           <TimeCapsule
             compact
             label="Requested window"
-            tone="requested"
+            tone="plain"
             startAt={order.requestedStart}
             endAt={order.requestedEnd}
           />

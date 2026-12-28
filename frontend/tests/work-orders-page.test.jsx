@@ -457,7 +457,14 @@ describe('work orders page', () => {
     expect(await screen.findByText('Maintenance tasks')).toBeInTheDocument();
     expect(screen.getByText('Routine inspection package')).toBeInTheDocument();
     expect(screen.getByText(/Priority:/)).toBeInTheDocument();
+    const contextPills = document.querySelectorAll('.page-context .context-pill');
+    expect(contextPills).toHaveLength(2);
+    expect(contextPills[0].textContent).toContain('Aircraft');
+    expect(contextPills[0].textContent).toContain('PK-ABC');
+    expect(contextPills[1].textContent).toContain('Client');
+    expect(contextPills[1].textContent).toContain('Northstar Aviation');
     const requested = document.querySelector('.work-order-meta .time-capsule');
+    expect(requested).toHaveClass('time-capsule-plain');
     expect(requested.textContent).toContain('Requested window');
     expect(requested.textContent).toContain('29 Dec 2026');
     expect(requested.textContent).toContain('9:00 AM');
