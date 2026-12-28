@@ -533,6 +533,23 @@ describe('work orders page', () => {
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
   });
 
+  it('offers Complete only for open work orders, not drafts with no tasks', async () => {
+    mock.order = { ...baseOrder, status: 'draft' };
+    mock.tasksById = {};
+    mock.taskOrder = [];
+    mock.schedules = [];
+    const first = renderPage('/work-orders/wo1');
+
+    expect(await screen.findByText('No tasks yet')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Complete work order' })).toBeNull();
+    first.unmount();
+
+    mock.order = { ...baseOrder, status: 'open' };
+    renderPage('/work-orders/wo1');
+
+    expect(await screen.findByRole('button', { name: 'Complete work order' })).toBeEnabled();
+  });
+
   it('opens a work order directly from its URL', async () => {
     renderPage('/work-orders/wo1');
 

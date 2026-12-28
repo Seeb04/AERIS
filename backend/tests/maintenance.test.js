@@ -471,7 +471,7 @@ describe('status transitions', () => {
 
     response = await post(`/api/v1/work-orders/${workOrder.id}/status`, { status: 'completed' });
     expect(response.status).toBe(400);
-    expect(response.body.error.code).toBe('INVALID_TRANSITION');
+    expect(response.body.error.code).toBe('WORK_ORDER_TASKS_OPEN');
 
     response = await post(`/api/v1/work-orders/${workOrder.id}/status`, {
       status: 'scheduled',
@@ -520,7 +520,7 @@ describe('status transitions', () => {
     });
 
     expect(response.status).toBe(400);
-    expect(response.body.error.code).toBe('INVALID_TRANSITION');
+    expect(response.body.error.code).toBe('WORK_ORDER_TASKS_OPEN');
   });
 
   it('blocks edits on a completed task', async () => {
@@ -549,6 +549,25 @@ describe('status transitions', () => {
     });
     expect(response.status).toBe(400);
     expect(response.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('completes an open work order after its last task is cancelled', async () => {
+    const { workOrder } = await createWorkOrder();
+    await post(`/api/v1/work-orders/${workOrder.id}/status`, { status: 'open' });
+    const task = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Cancel me', durationMinutes: 30,
+    });
+    await post(`/api/v1/tasks/${task.body.data.id}/status`, { status: 'cancelled' });
+    const response = await post(`/api/v1/work-orders/${workOrder.id}/status`, { status: 'completed' });
+    expect(response.status).toBe(200);
+    expect(response.body.data.status).toBe('completed');
+  });
+
+  it('keeps draft work orders from completing directly', async () => {
+    const { workOrder } = await createWorkOrder();
+    const response = await post(`/api/v1/work-orders/${workOrder.id}/status`, { status: 'completed' });
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('INVALID_TRANSITION');
   });
 });
 

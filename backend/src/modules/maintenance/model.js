@@ -17,7 +17,7 @@ export const TASK_STATUSES = ['pending', 'scheduled', 'in_progress', 'completed'
 
 export const WORK_ORDER_TRANSITIONS = {
   draft: ['open', 'cancelled'],
-  open: ['cancelled'],
+  open: ['completed', 'cancelled'],
   scheduled: ['completed', 'cancelled'],
   in_progress: ['completed', 'cancelled'],
   completed: [],

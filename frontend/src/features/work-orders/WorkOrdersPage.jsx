@@ -1222,7 +1222,7 @@ function WorkOrderView({ id, onBack, parts }) {
             Open work order
           </button>
         ) : null}
-        {canWrite && !isClosed && allClosed ? (
+        {canWrite && !isClosed && allClosed && ['open', 'scheduled', 'in_progress'].includes(order.status) ? (
           <button
             type="button"
             className="btn btn-primary"
