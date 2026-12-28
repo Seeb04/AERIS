@@ -976,4 +976,89 @@ describe('manual scheduling and drag rescheduling', () => {
       updated.assignments.filter((item) => item.status === 'superseded').length,
     ).toBeGreaterThanOrEqual(2);
   });
+
+  it('rejects a stale reschedule plan and applies a fresh preview plan', async () => {
+    const scenario = await seedScenario();
+    await Task.updateMany(
+      { workOrderId: scenario.workOrder.id },
+      { $set: { windowStart: null, windowEnd: null, status: 'scheduled' } },
+    );
+    const schedule = await Schedule.create({
+      kind: 'initial',
+      status: 'approved',
+      version: 1,
+      approvedAt: pkt(-5, 8).toISOString(),
+      assignments: [
+        {
+          taskId: scenario.first.id,
+          status: 'approved',
+          startAt: pkt(-5, 9),
+          endAt: pkt(-5, 10),
+          technicianIds: [scenario.general.id],
+          bayId: null,
+        },
+        {
+          taskId: scenario.second.id,
+          status: 'approved',
+          startAt: pkt(-5, 10),
+          endAt: pkt(-5, 11),
+          technicianIds: [scenario.electrical.id],
+          bayId: scenario.bay.id,
+        },
+      ],
+      unscheduled: [],
+    });
+
+    let response = await deliver(`/api/v1/work-orders/${scenario.workOrder.id}/reschedule`, {
+      preview: true,
+    });
+    expect(response.status).toBe(200);
+    expect(response.body.data.count).toBe(2);
+    const stalePlan = response.body.data.moved.map(({ taskId, startAt, endAt }) => ({
+      taskId,
+      startAt,
+      endAt,
+    }));
+
+    await Schedule.updateOne(
+      { _id: schedule.id, 'assignments.taskId': scenario.first.id },
+      {
+        $set: {
+          'assignments.$.startAt': pkt(2, 9),
+          'assignments.$.endAt': pkt(2, 10),
+        },
+      },
+    );
+
+    response = await deliver(`/api/v1/work-orders/${scenario.workOrder.id}/reschedule`, {
+      plan: stalePlan,
+    });
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe('STALE_RESCHEDULE_PLAN');
+    expect(response.body.error.message).toBe(
+      'This reschedule plan has changed; review the new timings and approve again',
+    );
+
+    response = await deliver(`/api/v1/work-orders/${scenario.workOrder.id}/reschedule`, {
+      preview: true,
+    });
+    expect(response.status).toBe(200);
+    expect(response.body.data.count).toBe(1);
+    const freshPlan = response.body.data.moved.map(({ taskId, startAt, endAt }) => ({
+      taskId,
+      startAt,
+      endAt,
+    }));
+
+    response = await deliver(`/api/v1/work-orders/${scenario.workOrder.id}/reschedule`, {
+      plan: freshPlan,
+    });
+    expect(response.status).toBe(200);
+    expect(response.body.data.count).toBe(1);
+    const updated = await Schedule.findById(schedule.id);
+    const kept = updated.assignments.find(
+      (item) => String(item.taskId) === String(scenario.first.id),
+    );
+    expect(new Date(kept.startAt).toISOString()).toBe(pkt(2, 9).toISOString());
+  });
 });

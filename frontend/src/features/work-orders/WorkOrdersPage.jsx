@@ -1082,7 +1082,7 @@ function WorkOrderView({ id, onBack, parts }) {
     setRescheduleError(null);
     setNotice(null);
     try {
-      const result = await api.workOrders.rescheduleAll(id);
+      const result = await api.workOrders.rescheduleAll(id, reschedulePlan?.moved);
       const count = result?.count ?? 0;
       setNotice(
         count > 0
@@ -1093,6 +1093,19 @@ function WorkOrderView({ id, onBack, parts }) {
       setReschedulePlan(null);
       await reload();
     } catch (failure) {
+      if (failure.code === 'STALE_RESCHEDULE_PLAN') {
+        try {
+          const plan = await api.workOrders.reschedulePreview(id);
+          setReschedulePlan(plan);
+          setRescheduleStep('preview');
+          setRescheduleError(failure.message);
+        } catch (refreshFailure) {
+          setReschedulePlan(null);
+          setRescheduleStep('confirm');
+          setRescheduleError(failureText(refreshFailure));
+        }
+        return;
+      }
       setRescheduleError(failureText(failure));
     } finally {
       setRescheduling(false);
@@ -1493,6 +1506,11 @@ function WorkOrderView({ id, onBack, parts }) {
                   ? 'These tasks will move. Approve to apply the reschedule.'
                   : 'Every booked task is already in the future.'}
               </p>
+              {rescheduleError ? (
+                <p className="form-error" role="alert">
+                  {rescheduleError}
+                </p>
+              ) : null}
               {reschedulePlan?.count ? (
                 <ul className="reschedule-plan">
                   {(reschedulePlan.moved ?? []).map((move) => (
@@ -1519,11 +1537,6 @@ function WorkOrderView({ id, onBack, parts }) {
                     </li>
                   ))}
                 </ul>
-              ) : null}
-              {rescheduleError ? (
-                <p className="form-error" role="alert">
-                  {rescheduleError}
-                </p>
               ) : null}
               <div className="form-actions">
                 {reschedulePlan?.count ? (

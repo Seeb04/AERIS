@@ -266,7 +266,11 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ status }),
       }),
-    rescheduleAll: (id) => request(`/work-orders/${id}/reschedule`, { method: 'POST' }),
+    rescheduleAll: (id, plan) =>
+      request(`/work-orders/${id}/reschedule`, {
+        method: 'POST',
+        body: JSON.stringify(plan ? { plan } : {}),
+      }),
     reschedulePreview: (id) =>
       request(`/work-orders/${id}/reschedule`, {
         method: 'POST',

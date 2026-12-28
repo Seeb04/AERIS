@@ -144,6 +144,9 @@ beforeEach(() => {
       ],
     },
     rejectFeasibility: false,
+    staleReschedule: false,
+    rescheduleRevision: 0,
+    reschedulePreviews: [],
   };
 
   vi.stubGlobal(
@@ -222,22 +225,54 @@ beforeEach(() => {
       }
       if (path === '/api/v1/work-orders/wo1/reschedule' && method === 'POST') {
         const preview = body?.preview === true;
+        const moved = [
+          {
+            taskId: 't1',
+            code: 'T-01',
+            title: 'Initial assessment',
+            previousStartAt: '2026-12-21T03:00:00.000Z',
+            previousEndAt: '2026-12-21T04:00:00.000Z',
+            startAt:
+              mock.rescheduleRevision > 0
+                ? '2026-12-29T06:00:00.000Z'
+                : '2026-12-29T04:00:00.000Z',
+            endAt:
+              mock.rescheduleRevision > 0
+                ? '2026-12-29T07:00:00.000Z'
+                : '2026-12-29T05:00:00.000Z',
+          },
+        ];
+        if (preview) {
+          mock.reschedulePreviews.push(moved);
+          return reply({
+            workOrderId: 'wo1',
+            code: 'WO-0001',
+            count: 1,
+            preview: true,
+            moved,
+          });
+        }
+        if (mock.staleReschedule) {
+          mock.staleReschedule = false;
+          mock.rescheduleRevision = 1;
+          return Promise.resolve({
+            ok: false,
+            status: 409,
+            json: async () => ({
+              error: {
+                code: 'STALE_RESCHEDULE_PLAN',
+                message:
+                  'This reschedule plan has changed; review the new timings and approve again',
+              },
+            }),
+          });
+        }
         return reply({
           workOrderId: 'wo1',
           code: 'WO-0001',
           count: 1,
-          preview,
-          moved: [
-            {
-              taskId: 't1',
-              code: 'T-01',
-              title: 'Initial assessment',
-              previousStartAt: '2026-12-21T03:00:00.000Z',
-              previousEndAt: '2026-12-21T04:00:00.000Z',
-              startAt: '2026-12-29T04:00:00.000Z',
-              endAt: '2026-12-29T05:00:00.000Z',
-            },
-          ],
+          preview: false,
+          moved,
         });
       }
       if (path === '/api/v1/work-orders/wo1' && method === 'GET') {
@@ -436,6 +471,7 @@ describe('work orders page', () => {
           item.body?.preview !== true,
       );
       expect(call).toBeDefined();
+      expect(call.body).toEqual({ plan: mock.reschedulePreviews.at(-1) });
     });
     expect(
       await screen.findByText('1 task rescheduled to the next future slots.'),
@@ -445,6 +481,55 @@ describe('work orders page', () => {
     expect(
       screen.queryByText('1 task rescheduled to the next future slots.'),
     ).not.toBeInTheDocument();
+  });
+
+  it('refreshes the preview when the approved reschedule plan is stale', async () => {
+    mock.staleReschedule = true;
+    renderPage('/work-orders/wo1');
+    await screen.findByText('Maintenance tasks');
+    fireEvent.click(screen.getByRole('button', { name: 'Reschedule all tasks' }));
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Reschedule all tasks' })).getByRole(
+        'button',
+        { name: 'Confirm reschedule' },
+      ),
+    );
+    const previewDialog = await screen.findByRole('dialog', {
+      name: 'Proposed reschedule',
+    });
+    fireEvent.click(
+      within(previewDialog).getByRole('button', { name: 'Approve reschedule' }),
+    );
+
+    const staleMessage =
+      'This reschedule plan has changed; review the new timings and approve again';
+    const refreshed = await screen.findByRole('dialog', { name: 'Proposed reschedule' });
+    const alert = await within(refreshed).findByText(staleMessage);
+    expect(alert).toBeInTheDocument();
+    expect(await within(refreshed).findByText('11:00 AM')).toBeInTheDocument();
+    const planList = refreshed.querySelector('.reschedule-plan');
+    expect(planList).not.toBeNull();
+    expect(
+      alert.compareDocumentPosition(planList) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(mock.reschedulePreviews).toHaveLength(2);
+    expect(mock.reschedulePreviews[1][0].startAt).toBe('2026-12-29T06:00:00.000Z');
+
+    fireEvent.click(within(refreshed).getByRole('button', { name: 'Approve reschedule' }));
+    await waitFor(() => {
+      const applies = calls.filter(
+        (item) =>
+          item.method === 'POST' &&
+          item.url.endsWith('/work-orders/wo1/reschedule') &&
+          item.body?.preview !== true,
+      );
+      expect(applies).toHaveLength(2);
+      expect(applies[0].body).toEqual({ plan: mock.reschedulePreviews[0] });
+      expect(applies[1].body).toEqual({ plan: mock.reschedulePreviews[1] });
+    });
+    expect(
+      await screen.findByText('1 task rescheduled to the next future slots.'),
+    ).toBeInTheDocument();
   });
 
   it('adds a task with an assignment check and offers Schedule task in the notice', async () => {

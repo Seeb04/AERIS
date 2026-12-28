@@ -46,11 +46,12 @@ export async function transitionWorkOrder(request, response) {
 }
 
 export async function rescheduleWorkOrder(request, response) {
+  const expectedPlan = Array.isArray(request.body?.plan) ? request.body.plan : null;
   const result = await schedulingService.rescheduleWorkOrderBookings(
     request.validatedParams.id,
     request.user,
     request,
-    { preview: request.body?.preview === true },
+    { preview: request.body?.preview === true, expectedPlan },
   );
   response.json({ data: result });
 }

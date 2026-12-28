@@ -844,7 +844,22 @@ export async function rescheduleAssignment(scheduleId, taskId, input, actor, req
   return getSchedule(scheduleId);
 }
 
-export async function rescheduleWorkOrderBookings(workOrderId, actor, request, { preview = false } = {}) {
+function planSignature(items) {
+  return [...(items ?? [])]
+    .sort((left, right) => String(left.taskId).localeCompare(String(right.taskId)))
+    .map(
+      (item) =>
+        `${item.taskId}|${new Date(item.startAt).getTime()}|${new Date(item.endAt).getTime()}`,
+    )
+    .join(';');
+}
+
+export async function rescheduleWorkOrderBookings(
+  workOrderId,
+  actor,
+  request,
+  { preview = false, expectedPlan = null } = {},
+) {
   const workOrder = await WorkOrder.findById(workOrderId);
   if (!workOrder) {
     throw new AppError('WORK_ORDER_NOT_FOUND', 'The requested work order does not exist', 404);
@@ -1046,6 +1061,14 @@ export async function rescheduleWorkOrderBookings(workOrderId, actor, request, {
       endAt: move.endAt,
     })),
   });
+
+  if (expectedPlan !== null && planSignature(expectedPlan) !== planSignature(moves)) {
+    throw new AppError(
+      'STALE_RESCHEDULE_PLAN',
+      'This reschedule plan has changed; review the new timings and approve again',
+      409,
+    );
+  }
 
   if (preview) {
     return result();
