@@ -85,8 +85,8 @@ function lockedFieldChanges(task, input) {
   return changed.filter((field) => BOOKING_LOCKED_FIELDS.includes(field));
 }
 
-async function hasLiveBooking(taskId) {
-  const live = await loadLiveAssignments();
+async function hasLiveBooking(taskId, session = null) {
+  const live = await loadLiveAssignments(session ? { session } : {});
   return live.some((assignment) => assignment.taskId === String(taskId));
 }
 
@@ -130,12 +130,16 @@ function hasCycle(graph) {
   return false;
 }
 
-async function assertPartsExist(parts = []) {
+async function assertPartsExist(parts = [], session = null) {
   const ids = [...new Set(parts.map((part) => String(part.partId)))];
   if (ids.length === 0) {
     return;
   }
-  const found = await Part.find({ _id: { $in: ids } }).select('_id');
+  const query = Part.find({ _id: { $in: ids } }).select('_id');
+  if (session) {
+    query.session(session);
+  }
+  const found = await query;
   if (found.length !== ids.length) {
     throw new AppError('INVALID_REFERENCE', 'A referenced part does not exist', 400);
   }
@@ -500,39 +504,51 @@ export async function listTasks(workOrderId, assignedTechId = null) {
 }
 
 export async function createTask(workOrderId, input, actor, request) {
-  const workOrder = await getWorkOrder(workOrderId);
-  if (['completed', 'cancelled'].includes(workOrder.status)) {
-    throw new AppError(
-      'WORK_ORDER_CLOSED',
-      'A completed or cancelled work order cannot accept new tasks',
-      400,
-    );
-  }
-  await assertPartsExist(input.parts);
-  assertWindowLongEnough(input.windowStart, input.windowEnd, input.durationMinutes);
+  const taskId = await withTransaction(async (session) => {
+    const workOrder = await WorkOrder.findById(workOrderId).session(session);
+    if (!workOrder) {
+      throw new AppError('WORK_ORDER_NOT_FOUND', 'The requested work order does not exist', 404);
+    }
+    if (['completed', 'cancelled'].includes(workOrder.status)) {
+      throw new AppError(
+        'WORK_ORDER_CLOSED',
+        'A completed or cancelled work order cannot accept new tasks',
+        400,
+      );
+    }
+    await assertPartsExist(input.parts, session);
+    assertWindowLongEnough(input.windowStart, input.windowEnd, input.durationMinutes);
 
-  const sequence = await nextSequence(`task:${workOrderId}`);
-  const task = await Task.create({
-    ...input,
-    workOrderId,
-    code: `T-${pad(sequence, 2)}`,
-    status: 'pending',
+    const sequence = await nextSequence(`task:${workOrderId}`, session);
+    const [task] = await Task.create(
+      [
+        {
+          ...input,
+          workOrderId,
+          code: `T-${pad(sequence, 2)}`,
+          status: 'pending',
+        },
+      ],
+      { session },
+    );
+    await syncWorkOrderStatus(workOrderId, session);
+    await recordWorkOrderActivity({
+      workOrderId,
+      action: 'task.created',
+      taskCode: task.code,
+      metadata: {
+        taskId: String(task._id),
+        code: task.code,
+        title: task.title,
+        durationMinutes: task.durationMinutes,
+      },
+      actor,
+      request,
+      session,
+    });
+    return task.id;
   });
-  await syncWorkOrderStatus(workOrderId);
-  await recordWorkOrderActivity({
-    workOrderId,
-    action: 'task.created',
-    taskCode: task.code,
-    metadata: {
-      taskId: String(task._id),
-      code: task.code,
-      title: task.title,
-      durationMinutes: task.durationMinutes,
-    },
-    actor,
-    request,
-  });
-  return getTask(task.id);
+  return getTask(taskId);
 }
 
 export async function getTask(id) {
@@ -547,52 +563,58 @@ export async function getTask(id) {
 }
 
 export async function updateTask(id, input, actor, request) {
-  const task = await getTask(id);
-  if (['completed', 'cancelled'].includes(task.status)) {
-    throw new AppError('TASK_CLOSED', 'A completed or cancelled task cannot be edited', 400);
-  }
-  if (await hasLiveBooking(task.id)) {
-    const changes = lockedFieldChanges(task, input);
-    if (changes.length > 0) {
+  await withTransaction(async (session) => {
+    const task = await Task.findById(id).session(session);
+    if (!task) {
+      throw new AppError('TASK_NOT_FOUND', 'The requested task does not exist', 404);
+    }
+    if (['completed', 'cancelled'].includes(task.status)) {
+      throw new AppError('TASK_CLOSED', 'A completed or cancelled task cannot be edited', 400);
+    }
+    if (await hasLiveBooking(task.id, session)) {
+      const changes = lockedFieldChanges(task, input);
+      if (changes.length > 0) {
+        throw new AppError(
+          'TASK_BOOKED',
+          'Cancel or reschedule the booking before changing timing, requirements or parts',
+          409,
+          changes,
+        );
+      }
+    }
+    const partsInUse = (task.parts ?? []).some(
+      (item) => item.reservedQty > 0 || item.issuedQty > 0,
+    );
+    const partsChanged = input.parts !== undefined && !sameParts(input.parts, task.parts);
+    if (partsChanged && partsInUse) {
       throw new AppError(
-        'TASK_BOOKED',
-        'Cancel or reschedule the booking before changing timing, requirements or parts',
+        'TASK_PARTS_IN_USE',
+        'Parts already reserved or issued cannot be edited; release them first',
         409,
-        changes,
       );
     }
-  }
-  const partsInUse = (task.parts ?? []).some(
-    (item) => item.reservedQty > 0 || item.issuedQty > 0,
-  );
-  const partsChanged = input.parts !== undefined && !sameParts(input.parts, task.parts);
-  if (partsChanged && partsInUse) {
-    throw new AppError(
-      'TASK_PARTS_IN_USE',
-      'Parts already reserved or issued cannot be edited; release them first',
-      409,
-    );
-  }
-  await assertPartsExist(input.parts);
-  const nextDuration = input.durationMinutes ?? task.durationMinutes;
-  const nextWindowStart = 'windowStart' in input ? input.windowStart : task.windowStart;
-  const nextWindowEnd = 'windowEnd' in input ? input.windowEnd : task.windowEnd;
-  assertWindowLongEnough(nextWindowStart, nextWindowEnd, nextDuration);
-  // Unchanged parts stay as stored so reserved and issued quantities are not reset.
-  const updates = { ...input };
-  if (input.parts !== undefined && !partsChanged) {
-    delete updates.parts;
-  }
-  Object.assign(task, updates);
-  await task.save();
-  await syncWorkOrderStatus(task.workOrderId?._id ?? task.workOrderId);
-  await recordWorkOrderActivity({
-    workOrderId: task.workOrderId?._id ?? task.workOrderId,
-    action: 'task.updated',
-    taskCode: task.code,
-    metadata: { taskId: String(task._id), code: task.code, fields: Object.keys(updates) },
-    actor,
-    request,
+    await assertPartsExist(input.parts, session);
+    const nextDuration = input.durationMinutes ?? task.durationMinutes;
+    const nextWindowStart = 'windowStart' in input ? input.windowStart : task.windowStart;
+    const nextWindowEnd = 'windowEnd' in input ? input.windowEnd : task.windowEnd;
+    assertWindowLongEnough(nextWindowStart, nextWindowEnd, nextDuration);
+    // Unchanged parts stay as stored so reserved and issued quantities are not reset.
+    const updates = { ...input };
+    if (input.parts !== undefined && !partsChanged) {
+      delete updates.parts;
+    }
+    Object.assign(task, updates);
+    await task.save({ session });
+    await syncWorkOrderStatus(task.workOrderId, session);
+    await recordWorkOrderActivity({
+      workOrderId: task.workOrderId,
+      action: 'task.updated',
+      taskCode: task.code,
+      metadata: { taskId: String(task._id), code: task.code, fields: Object.keys(updates) },
+      actor,
+      request,
+      session,
+    });
   });
   return getTask(id);
 }
@@ -749,73 +771,81 @@ export async function transitionTask(id, status, progressPercent, actor, request
 }
 
 export async function setPrerequisites(id, prerequisiteIds, actor, request) {
-  const task = await getTask(id);
-  if (['completed', 'cancelled'].includes(task.status)) {
-    throw new AppError('TASK_CLOSED', 'A completed or cancelled task cannot be edited', 400);
-  }
-
-  const unique = [...new Set(prerequisiteIds.map(String))];
-  if (unique.includes(String(task.id))) {
-    throw new AppError('PREREQUISITE_SELF', 'A task cannot depend on itself', 400);
-  }
-
-  const workOrderTasks = await Task.find({ workOrderId: task.workOrderId }).select(
-    '_id prerequisites',
-  );
-  const known = new Map(
-    workOrderTasks.map((item) => [
-      String(item._id),
-      item.prerequisites.map((prerequisite) => String(prerequisite)),
-    ]),
-  );
-
-  for (const prerequisite of unique) {
-    if (!known.has(prerequisite)) {
-      throw new AppError(
-        'INVALID_PREREQUISITE',
-        'A prerequisite must be a task in the same work order',
-        400,
-      );
+  await withTransaction(async (session) => {
+    const task = await Task.findById(id).session(session);
+    if (!task) {
+      throw new AppError('TASK_NOT_FOUND', 'The requested task does not exist', 404);
     }
-  }
+    if (['completed', 'cancelled'].includes(task.status)) {
+      throw new AppError('TASK_CLOSED', 'A completed or cancelled task cannot be edited', 400);
+    }
 
-  known.set(String(task.id), unique);
-  if (hasCycle(known)) {
-    throw new AppError(
-      'PREREQUISITE_CYCLE',
-      'These prerequisites create a dependency cycle',
-      400,
+    const unique = [...new Set(prerequisiteIds.map(String))];
+    if (unique.includes(String(task.id))) {
+      throw new AppError('PREREQUISITE_SELF', 'A task cannot depend on itself', 400);
+    }
+
+    const workOrderTasks = await Task.find({ workOrderId: task.workOrderId })
+      .select('_id prerequisites')
+      .session(session);
+    const known = new Map(
+      workOrderTasks.map((item) => [
+        String(item._id),
+        item.prerequisites.map((prerequisite) => String(prerequisite)),
+      ]),
     );
-  }
 
-  if (await hasLiveBooking(task.id)) {
-    const existing = new Set((task.prerequisites ?? []).map((item) => String(item._id ?? item)));
-    const added = unique.filter((prerequisite) => !existing.has(prerequisite));
-    if (added.length) {
-      const addedTasks = await Task.find({ _id: { $in: added } }).select('_id status');
-      const notCompleted =
-        addedTasks.length !== added.length ||
-        addedTasks.some((prerequisite) => prerequisite.status !== 'completed');
-      if (notCompleted) {
+    for (const prerequisite of unique) {
+      if (!known.has(prerequisite)) {
         throw new AppError(
-          'TASK_BOOKED',
-          'Reschedule the booking before adding prerequisites to this task',
-          409,
+          'INVALID_PREREQUISITE',
+          'A prerequisite must be a task in the same work order',
+          400,
         );
       }
     }
-  }
 
-  task.prerequisites = unique;
-  await task.save();
-  await syncWorkOrderStatus(task.workOrderId?._id ?? task.workOrderId);
-  await recordWorkOrderActivity({
-    workOrderId: task.workOrderId?._id ?? task.workOrderId,
-    action: 'task.prerequisites_updated',
-    taskCode: task.code,
-    metadata: { taskId: String(task._id), code: task.code, prerequisites: unique },
-    actor,
-    request,
+    known.set(String(task.id), unique);
+    if (hasCycle(known)) {
+      throw new AppError(
+        'PREREQUISITE_CYCLE',
+        'These prerequisites create a dependency cycle',
+        400,
+      );
+    }
+
+    if (await hasLiveBooking(task.id, session)) {
+      const existing = new Set((task.prerequisites ?? []).map((item) => String(item._id ?? item)));
+      const added = unique.filter((prerequisite) => !existing.has(prerequisite));
+      if (added.length) {
+        const addedTasks = await Task.find({ _id: { $in: added } })
+          .select('_id status')
+          .session(session);
+        const notCompleted =
+          addedTasks.length !== added.length ||
+          addedTasks.some((prerequisite) => prerequisite.status !== 'completed');
+        if (notCompleted) {
+          throw new AppError(
+            'TASK_BOOKED',
+            'Reschedule the booking before adding prerequisites to this task',
+            409,
+          );
+        }
+      }
+    }
+
+    task.prerequisites = unique;
+    await task.save({ session });
+    await syncWorkOrderStatus(task.workOrderId, session);
+    await recordWorkOrderActivity({
+      workOrderId: task.workOrderId,
+      action: 'task.prerequisites_updated',
+      taskCode: task.code,
+      metadata: { taskId: String(task._id), code: task.code, prerequisites: unique },
+      actor,
+      request,
+      session,
+    });
   });
   return getTask(id);
 }
