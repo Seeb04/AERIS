@@ -44,7 +44,10 @@ function sameDate(left, right) {
 function sameParts(left = [], right = []) {
   const normalize = (list) =>
     list
-      .map((item) => `${String(item.partId?._id ?? item.partId)}:${item.requiredQty}`)
+      .map(
+        (item) =>
+          `${String(item.partId?._id ?? item.partId).toLowerCase()}:${item.requiredQty}`,
+      )
       .sort()
       .join('|');
   return normalize(left) === normalize(right);

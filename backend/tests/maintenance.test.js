@@ -622,6 +622,44 @@ describe('tasks and prerequisites', () => {
     expect(updated.body.error.code).toBe('VALIDATION_ERROR');
   });
 
+  it('treats case-variant part ids as the same part', async () => {
+    const { workOrder } = await createWorkOrder();
+    const part = await Part.create({ sku: 'P-612', name: 'Bearing', onHandQty: 100 });
+    const mixedCase = [
+      { partId: part.id.toUpperCase(), requiredQty: 50 },
+      { partId: part.id.toLowerCase(), requiredQty: 50 },
+    ];
+
+    const created = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Mixed-case duplicate task',
+      durationMinutes: 60,
+      parts: mixedCase,
+    });
+    expect(created.status).toBe(400);
+    expect(created.body.error.code).toBe('VALIDATION_ERROR');
+
+    const task = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Reserved task',
+      durationMinutes: 60,
+      parts: [{ partId: part.id, requiredQty: 2 }],
+    });
+    const taskId = task.body.data.id;
+    await post('/api/v1/inventory/reservations', {
+      partId: part.id,
+      quantity: 2,
+      workOrderId: workOrder.id,
+      taskId,
+    });
+
+    const renamed = await patch(`/api/v1/tasks/${taskId}`, {
+      title: 'Renamed reserved task',
+      parts: [{ partId: part.id.toUpperCase(), requiredQty: 2 }],
+    });
+    expect(renamed.status).toBe(200);
+    expect(renamed.body.data.title).toBe('Renamed reserved task');
+    expect((await Task.findById(taskId)).parts[0].reservedQty).toBe(2);
+  });
+
   it('caps total qualification slots and rejects duplicate qualifications', async () => {
     const { workOrder } = await createWorkOrder();
     const capped = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {

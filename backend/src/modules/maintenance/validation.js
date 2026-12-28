@@ -51,14 +51,15 @@ const partRequirementSchema = z.object({
 const partsArraySchema = z.array(partRequirementSchema).superRefine((parts, ctx) => {
   const seen = new Set();
   parts.forEach((part, index) => {
-    if (seen.has(part.partId)) {
+    const id = String(part.partId).toLowerCase();
+    if (seen.has(id)) {
       ctx.addIssue({
         code: 'custom',
         path: [index, 'partId'],
         message: 'Each part can be listed only once',
       });
     }
-    seen.add(part.partId);
+    seen.add(id);
   });
 });
 
