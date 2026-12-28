@@ -165,6 +165,8 @@ describe('work orders', () => {
         {
           title: 'Electrical inspection',
           durationMinutes: 120,
+          windowStart: pkt(1, 9).toISOString(),
+          windowEnd: pkt(1, 11).toISOString(),
           qualificationRequirements: [{ qualification: 'General', count: 1 }],
         },
       ],
@@ -216,6 +218,20 @@ describe('work orders', () => {
     expect(response.status).toBe(400);
     expect(response.body.error.code).toBe('INVALID_REFERENCE');
     expect(await WorkOrder.countDocuments({})).toBe(0);
+  });
+
+  it('rejects an inline task whose window is shorter than its duration', async () => {
+    const { client, aircraft } = await seedAircraft();
+    const response = await post('/api/v1/work-orders', {
+      clientId: client.id, aircraftId: aircraft.id, title: 'Short inline window',
+      tasks: [{
+        title: 'Needs two hours', durationMinutes: 120,
+        windowStart: pkt(1, 9).toISOString(), windowEnd: pkt(1, 10).toISOString(),
+        qualificationRequirements: [{ qualification: 'General', count: 1 }],
+      }],
+    });
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('INVALID_WINDOW');
   });
 
   it('rejects an archived aircraft for a new work order', async () => {

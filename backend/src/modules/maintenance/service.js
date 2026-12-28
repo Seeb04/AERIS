@@ -217,6 +217,7 @@ export async function createWorkOrder(input, actor, request) {
   const { tasks = [], ...orderInput } = input;
   for (const taskInput of tasks) {
     await assertPartsExist(taskInput.parts);
+    assertWindowLongEnough(taskInput.windowStart, taskInput.windowEnd, taskInput.durationMinutes);
   }
 
   const workOrderId = await withTransaction(async (session) => {
