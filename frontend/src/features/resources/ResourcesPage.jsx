@@ -1087,8 +1087,8 @@ export default function ResourcesPage() {
             </select>
 
             <p className="card-footnote">
-              This creates a proposed assignment. Scheduling revalidates it and the manager
-              approves it before it becomes a booking.
+              Save manual proposal (needs approval in Scheduling). Scheduling revalidates it
+              and the manager approves it before it becomes a booking.
             </p>
 
             {previewError ? <p className="form-error">{previewError}</p> : null}

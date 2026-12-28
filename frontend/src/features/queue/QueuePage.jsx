@@ -7,6 +7,8 @@ import { formatDateTime as shortWhen } from '../../shared/time.js';
 import { useResource } from '../../shared/useResource.js';
 import { Alert, EmptyState, ListSkeleton, PageHeader } from '../../shared/ui.jsx';
 
+const ACTIVE_WORK_ORDER_STATUSES = new Set(['open', 'scheduled', 'in_progress']);
+
 export default function QueuePage() {
   const [selectedKey, setSelectedKey] = useState(null);
   const { status, data, error, reload } = useResource(
@@ -16,9 +18,9 @@ export default function QueuePage() {
         api.parts.list({ condition: 'low' }),
         api.parts.list({ condition: 'out' }),
         api.finance.invoices.list(),
-        api.tasks.list({ status: 'pending' }),
+        api.tasks.list({ status: 'pending,scheduled' }),
         api.schedules.list({ status: 'approved,proposed' }),
-        api.workOrders.list({ status: 'completed' }),
+        api.workOrders.list(),
         api.finance.payments.list(),
       ]),
     [],
@@ -28,13 +30,14 @@ export default function QueuePage() {
   const lowParts = data?.[1] ?? [];
   const outParts = data?.[2] ?? [];
   const invoices = data?.[3] ?? [];
-  const pendingTasks = data?.[4] ?? [];
-  const activeSchedules = data?.[5] ?? [];
-  const completedOrders = data?.[6] ?? [];
+  const tasks = data?.[4] ?? [];
+  const schedules = data?.[5] ?? [];
+  const workOrders = data?.[6] ?? [];
   const payments = data?.[7] ?? [];
 
   const items = useMemo(() => {
     const entries = [];
+    const workOrderById = new Map(workOrders.map((order) => [String(order.id), order]));
 
     for (const schedule of proposed) {
       entries.push({
@@ -46,7 +49,7 @@ export default function QueuePage() {
         title: `Review schedule ${String(schedule.id).slice(-6).toUpperCase()}`,
         meta: `${schedule.kind === 'repair' ? 'A* repair' : schedule.kind === 'manual' ? 'Manual' : 'CSP'} · ${schedule.assignments?.length ?? 0} assigned · ${schedule.unscheduled?.length ?? 0} unscheduled`,
         action: 'Review',
-        to: '/scheduling',
+        to: '/scheduling?tab=Proposals',
         fields: [
           ['Proposal', String(schedule.id)],
           ['Kind', schedule.kind ?? 'initial'],
@@ -67,7 +70,7 @@ export default function QueuePage() {
       const out = part.onHandQty <= 0;
       entries.push({
         key: `part-${part.id}`,
-        group: 'Parts to receive',
+        group: 'Low stock parts',
         icon: 'IN',
         tone: out ? 'red' : 'blue',
         badge: out ? 'Out' : 'Low',
@@ -96,8 +99,8 @@ export default function QueuePage() {
         badge: 'Billing',
         title: `Issue ${invoice.invoiceNumber} · ${invoice.clientId?.displayName ?? 'Client'}`,
         meta: `${invoice.workOrderId?.code ?? 'No work order'} · ${money(invoice.totalMinor, invoice.currency)} · draft`,
-        action: 'Issue',
-        to: '/finance',
+        action: 'Review',
+        to: `/finance/invoices/${invoice.id}`,
         fields: [
           ['Invoice', invoice.invoiceNumber],
           ['Client', invoice.clientId?.displayName ?? '—'],
@@ -109,26 +112,36 @@ export default function QueuePage() {
       });
     }
 
-    const assignedTaskIds = new Set(
-      activeSchedules.flatMap((schedule) =>
-        (schedule.assignments ?? []).map((assignment) =>
-          String(assignment.taskId?.id ?? assignment.taskId),
-        ),
-      ),
-    );
-    for (const task of pendingTasks.filter(
-      (row) => !assignedTaskIds.has(String(row.id)),
-    )) {
+    const liveTaskIds = new Set();
+    for (const schedule of schedules) {
+      if (schedule.status !== 'approved') {
+        continue;
+      }
+      for (const assignment of schedule.assignments ?? []) {
+        if (assignment.status !== 'approved') {
+          continue;
+        }
+        if (['completed', 'cancelled'].includes(assignment.taskId?.status)) {
+          continue;
+        }
+        liveTaskIds.add(String(assignment.taskId?.id ?? assignment.taskId));
+      }
+    }
+    const activeTasks = tasks.filter((task) => {
+      const workOrder = workOrderById.get(String(task.workOrderId?.id ?? task.workOrderId));
+      return !workOrder || ACTIVE_WORK_ORDER_STATUSES.has(workOrder.status);
+    });
+    for (const task of activeTasks.filter((row) => !liveTaskIds.has(String(row.id)))) {
       entries.push({
         key: `task-${task.id}`,
         group: 'Unscheduled tasks',
         icon: 'SC',
-        tone: 'red',
-        badge: 'Conflict',
+        tone: 'blue',
+        badge: 'Unscheduled',
         title: `Schedule ${task.workOrderId?.code ?? 'WO'} / ${task.code}`,
         meta: `${task.title} · ${task.durationMinutes} min${task.bayRequired ? ' · bay required' : ''}`,
         action: 'Assign',
-        to: '/scheduling',
+        to: '/scheduling?tab=Assign%20staff',
         fields: [
           ['Work order', task.workOrderId?.code ?? '—'],
           ['Task', `${task.code} · ${task.title}`],
@@ -144,6 +157,7 @@ export default function QueuePage() {
       });
     }
 
+    const completedOrders = workOrders.filter((order) => order.status === 'completed');
     const invoicedOrderIds = new Set(
       invoices.map((invoice) => String(invoice.workOrderId?.id ?? invoice.workOrderId)),
     );
@@ -170,50 +184,69 @@ export default function QueuePage() {
       });
     }
 
+    const invoiceById = new Map(invoices.map((invoice) => [String(invoice.id), invoice]));
     const recentPayments = [...payments]
       .sort((left, right) => new Date(right.receivedAt) - new Date(left.receivedAt))
       .slice(0, 2);
     for (const payment of recentPayments) {
+      const invoiceId = String(payment.invoiceId?.id ?? payment.invoiceId ?? '');
+      const invoice = invoiceById.get(invoiceId) ?? null;
+      const invoiceNumber =
+        payment.invoiceId?.invoiceNumber ?? invoice?.invoiceNumber ?? 'Invoice';
+      const paid = invoice?.paymentStatus === 'paid';
+      const method = String(payment.method ?? '').replace('_', ' ');
       entries.push({
         key: `payment-${payment.id}`,
-        group: 'Recently closed',
-        icon: 'OK',
-        tone: 'green',
-        badge: 'Paid',
-        title: `${payment.invoiceId?.invoiceNumber ?? 'Invoice'} paid`,
-        meta: `${money(payment.amountMinor, payment.currency)} · ${payment.method.replace('_', ' ')}`,
+        group: 'Recent payments',
+        icon: 'PY',
+        tone: paid ? 'green' : 'blue',
+        badge: paid ? 'Paid' : 'Partial',
+        title: `${invoiceNumber} payment`,
+        meta: `${money(payment.amountMinor, payment.currency)} · ${method} · ${shortWhen(payment.receivedAt)}`,
         action: 'Open finance',
         to: '/finance',
         fields: [
-          ['Invoice', payment.invoiceId?.invoiceNumber ?? '—'],
+          ['Invoice', invoiceNumber],
           ['Amount', money(payment.amountMinor, payment.currency)],
-          ['Method', payment.method.replace('_', ' ')],
+          ['Invoice status', paid ? 'Paid' : 'Partial'],
+          ['Method', method],
           ['Received', shortWhen(payment.receivedAt)],
           ['Reference', payment.reference ?? '—'],
         ],
       });
+      if (invoice) {
+        entries.push({
+          key: `payment-invoice-${invoice.id}`,
+          group: 'Recent payments',
+          icon: 'INV',
+          tone: paid ? 'green' : 'blue',
+          badge: paid ? 'Paid' : 'Partial',
+          title: `${invoice.invoiceNumber} · ${invoice.clientId?.displayName ?? 'Client'}`,
+          meta: `${money(invoice.totalMinor, invoice.currency)} · ${invoice.status}`,
+          action: 'Review',
+          to: `/finance/invoices/${invoice.id}`,
+          fields: [
+            ['Invoice', invoice.invoiceNumber],
+            ['Client', invoice.clientId?.displayName ?? '—'],
+            ['Total', money(invoice.totalMinor, invoice.currency)],
+            ['Payment status', paid ? 'Paid' : 'Partial'],
+            ['Status', invoice.status],
+          ],
+        });
+      }
     }
 
     return entries;
-  }, [
-    proposed,
-    lowParts,
-    outParts,
-    invoices,
-    pendingTasks,
-    activeSchedules,
-    completedOrders,
-    payments,
-  ]);
+  }, [proposed, lowParts, outParts, invoices, tasks, schedules, workOrders, payments]);
 
   const groups = useMemo(() => {
     const order = [
       'Approvals waiting',
-      'Parts to receive',
+      'Low stock parts',
       'Invoices to issue',
       'Unscheduled tasks',
       'Work orders to invoice',
-      'Recently closed',
+      'Recent payments',
     ];
     return order
       .map((label) => ({ label, items: items.filter((item) => item.group === label) }))
