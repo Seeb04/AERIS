@@ -164,6 +164,10 @@ describe('FeasibilityPanel', () => {
     expect(screen.getByText(/and 1 more/)).toBeInTheDocument();
     expect(screen.getByText(/BAY-01/)).toBeInTheDocument();
     expect(screen.getByText('✓')).toBeInTheDocument();
+    const chips = document.querySelectorAll('.feasibility-chip');
+    expect(chips).toHaveLength(4);
+    expect([...chips].every((chip) => chip.tagName === 'SPAN')).toBe(true);
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
 
     await waitFor(() => {
       const preview = calls.find((call) => call.url.includes('/availability/feasibility'));

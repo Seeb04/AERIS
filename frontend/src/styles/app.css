@@ -4467,3 +4467,31 @@ textarea {
 }
 .part-stock.is-short { color: var(--ink-2); }
 .part-reorder { color: var(--red); font-weight: 600; }
+
+/* Assignment-check people and bay pills (read-only spans, not controls). */
+.feasibility-row { display: grid; gap: 4px; }
+.feasibility-row-label {
+  font-size: var(--text-micro);
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.feasibility-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.feasibility-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  line-height: 1.35;
+  cursor: default;
+  user-select: text;
+}
+.feasibility-chip-name { font-weight: 600; }
+.feasibility-chip-code { font-size: var(--text-micro); color: var(--muted); }
+.feasibility-more, .feasibility-empty { font-size: var(--text-sm); color: var(--muted); }

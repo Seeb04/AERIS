@@ -5,15 +5,43 @@ import { formatDateTime } from '../../shared/time.js';
 import { StatusTag } from '../../shared/ui.jsx';
 
 const DEBOUNCE_MS = 350;
+const MAX_CHIPS = 3;
 
-function technicianSummary(names) {
-  if (!names.length) {
-    return 'No eligible technician at that slot.';
+// Button-looking pills that are deliberately plain spans: readable, never clickable.
+function CapabilityChips({ items, kind }) {
+  if (!items.length) {
+    return (
+      <span className="feasibility-empty">
+        {kind === 'bay' ? 'None available at that slot' : 'No eligible technician at that slot'}
+      </span>
+    );
   }
-  if (names.length <= 3) {
-    return names.join(', ');
-  }
-  return `${names.slice(0, 3).join(', ')} and ${names.length - 3} more`;
+  const visible = items.slice(0, MAX_CHIPS);
+  const rest = items.length - visible.length;
+  return (
+    <>
+      {visible.map((item) => (
+        <span className="feasibility-chip" key={item.id ?? item.code ?? item.name}>
+          {item.name ? <span className="feasibility-chip-name">{item.name}</span> : null}
+          {item.code && item.code !== item.name ? (
+            <span className="feasibility-chip-code u-mono">{item.code}</span>
+          ) : null}
+        </span>
+      ))}
+      {rest > 0 ? <span className="feasibility-more">and {rest} more</span> : null}
+    </>
+  );
+}
+
+function CapabilityRow({ label, items, kind }) {
+  return (
+    <div className="feasibility-row">
+      <span className="feasibility-row-label">{label}</span>
+      <span className="feasibility-chips">
+        <CapabilityChips items={items} kind={kind} />
+      </span>
+    </div>
+  );
 }
 
 export default function FeasibilityPanel({ draft = null, excludeTaskId = null, onResult }) {
@@ -75,8 +103,8 @@ export default function FeasibilityPanel({ draft = null, excludeTaskId = null, o
 
   const result = state.result;
   const feasible = result.status === 'available';
-  const technicians = (result.eligibleTechnicians ?? []).map((item) => item.name);
-  const bays = (result.eligibleBays ?? []).map((item) => item.code ?? item.name);
+  const technicians = result.eligibleTechnicians ?? [];
+  const bays = result.eligibleBays ?? [];
   const parts = result.parts ?? [];
 
   return (
@@ -100,12 +128,8 @@ export default function FeasibilityPanel({ draft = null, excludeTaskId = null, o
         </ul>
       )}
 
-      <p className="feasibility-line">
-        Technicians: {technicianSummary(technicians)}
-      </p>
-      <p className="feasibility-line">
-        Bays: {bays.length ? bays.join(', ') : 'None available at that slot'}
-      </p>
+      <CapabilityRow label="Technicians" items={technicians} kind="technician" />
+      <CapabilityRow label="Bays" items={bays} kind="bay" />
 
       {parts.length ? (
         <table className="feasibility-parts">
