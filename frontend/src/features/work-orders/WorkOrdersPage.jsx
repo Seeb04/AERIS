@@ -1259,6 +1259,7 @@ function WorkOrderView({ id, onBack, parts }) {
                     timing = (
                       <TimeCapsule
                         compact
+                        tone="plain"
                         label={
                           task.status === 'in_progress'
                             ? `In progress · ${task.progressPercent ?? 0}%`
@@ -1273,6 +1274,7 @@ function WorkOrderView({ id, onBack, parts }) {
                     timing = (
                       <TimeCapsule
                         compact
+                        tone="plain"
                         label="Proposed"
                         startAt={proposal.startAt}
                         endAt={proposal.endAt}

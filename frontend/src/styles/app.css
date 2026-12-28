@@ -4746,7 +4746,7 @@ button.feasibility-more:focus-visible {
   background: var(--surface-soft);
 }
 .time-capsule-plain .time-capsule-compact-label {
-  color: var(--muted);
+  color: var(--ink-2);
 }
 .page-context-tags {
   display: inline-flex;

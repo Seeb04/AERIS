@@ -749,4 +749,73 @@ describe('manual scheduling and drag rescheduling', () => {
       60 * 60000,
     );
   });
+
+  it('collapses duplicate approved slots to one booking per task when rescheduling', async () => {
+    const scenario = await seedScenario();
+    await Task.updateMany(
+      { workOrderId: scenario.workOrder.id },
+      { $set: { windowStart: null, windowEnd: null, status: 'scheduled' } },
+    );
+    const schedule = await Schedule.create({
+      kind: 'initial',
+      status: 'approved',
+      version: 1,
+      approvedAt: pkt(-6, 8).toISOString(),
+      assignments: [
+        {
+          taskId: scenario.first.id,
+          status: 'approved',
+          startAt: pkt(-6, 8),
+          endAt: pkt(-6, 9),
+          technicianIds: [scenario.electrical.id],
+          bayId: null,
+        },
+        {
+          taskId: scenario.first.id,
+          status: 'approved',
+          startAt: pkt(-6, 10),
+          endAt: pkt(-6, 11),
+          technicianIds: [scenario.general.id],
+          bayId: null,
+        },
+        {
+          taskId: scenario.second.id,
+          status: 'approved',
+          startAt: pkt(-6, 9),
+          endAt: pkt(-6, 10),
+          technicianIds: [scenario.electrical.id],
+          bayId: scenario.bay.id,
+        },
+        {
+          taskId: scenario.second.id,
+          status: 'approved',
+          startAt: pkt(-6, 10),
+          endAt: pkt(-6, 11),
+          technicianIds: [scenario.electrical.id],
+          bayId: scenario.bay.id,
+        },
+      ],
+      unscheduled: [],
+    });
+
+    const before = Date.now();
+    const response = await deliver(`/api/v1/work-orders/${scenario.workOrder.id}/reschedule`, {});
+    expect(response.status).toBe(200);
+    expect(response.body.data.count).toBe(2);
+
+    const updated = await Schedule.findById(schedule.id);
+    const firstApproved = updated.assignments.filter(
+      (item) => String(item.taskId) === String(scenario.first.id) && item.status === 'approved',
+    );
+    const secondApproved = updated.assignments.filter(
+      (item) => String(item.taskId) === String(scenario.second.id) && item.status === 'approved',
+    );
+    expect(firstApproved).toHaveLength(1);
+    expect(secondApproved).toHaveLength(1);
+    expect(new Date(firstApproved[0].startAt).getTime()).toBeGreaterThanOrEqual(before);
+    expect(new Date(secondApproved[0].startAt).getTime()).toBeGreaterThanOrEqual(before);
+    expect(
+      updated.assignments.filter((item) => item.status === 'superseded').length,
+    ).toBeGreaterThanOrEqual(2);
+  });
 });

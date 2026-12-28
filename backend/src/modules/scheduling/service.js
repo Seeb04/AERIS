@@ -850,19 +850,69 @@ export async function rescheduleWorkOrderBookings(workOrderId, actor, request) {
   if (['completed', 'cancelled'].includes(workOrder.status)) {
     throw new AppError('WORK_ORDER_CLOSED', 'A closed work order cannot be rescheduled', 400);
   }
-  const [tasks, resources, live, proposed] = await Promise.all([
-    Task.find({ workOrderId: workOrder._id }),
+  const rechedulable = await Task.find({ workOrderId: workOrder._id });
+  const reschedulableTasks = rechedulable.filter((task) =>
+    ['pending', 'scheduled'].includes(task.status),
+  );
+  const reschedulableTaskIds = new Set(reschedulableTasks.map((task) => String(task._id)));
+  const [resources, live, proposed, approvedSchedules] = await Promise.all([
     Resource.find({ isActive: true }),
     loadLiveAssignments(),
     loadProposedAssignments(),
+    reschedulableTasks.length
+      ? Schedule.find({
+          status: 'approved',
+          'assignments.taskId': { $in: reschedulableTasks.map((task) => task._id) },
+        })
+      : [],
   ]);
-  const taskById = new Map(tasks.map((task) => [String(task._id), task]));
-  const reschedulableTaskIds = new Set(
-    tasks
-      .filter((task) => ['pending', 'scheduled'].includes(task.status))
-      .map((task) => String(task._id)),
-  );
-  const targets = live.filter((booking) => reschedulableTaskIds.has(booking.taskId));
+  const taskById = new Map(rechedulable.map((task) => [String(task._id), task]));
+
+  // Collapse legacy duplicate approved slots down to one canonical booking per task.
+  const canonicalByTask = new Map();
+  for (const schedule of approvedSchedules) {
+    const scheduleApprovedAt = schedule.approvedAt ? new Date(schedule.approvedAt).getTime() : 0;
+    schedule.assignments.forEach((assignment, index) => {
+      if (assignment.status !== 'approved') {
+        return;
+      }
+      const taskId = String(assignment.taskId);
+      if (!reschedulableTaskIds.has(taskId)) {
+        return;
+      }
+      const task = taskById.get(taskId);
+      const start = new Date(assignment.startAt);
+      const finish = new Date(assignment.endAt);
+      const durationOk = finish.getTime() - start.getTime() === task.durationMinutes * 60000;
+      const windowOk =
+        !(task.windowStart && task.windowEnd) ||
+        (start >= new Date(task.windowStart) && finish <= new Date(task.windowEnd));
+      const candidate = {
+        taskId,
+        taskCode: task.code ?? null,
+        scheduleId: String(schedule._id),
+        assignmentIndex: index,
+        startAt: start,
+        endAt: finish,
+        technicianIds: (assignment.technicianIds ?? []).map(String),
+        bayId: assignment.bayId ? String(assignment.bayId) : null,
+        valid: durationOk && windowOk,
+        approvedAt: scheduleApprovedAt,
+      };
+      const current = canonicalByTask.get(taskId);
+      const better =
+        !current ||
+        (candidate.valid && !current.valid) ||
+        (candidate.valid === current.valid &&
+          (candidate.approvedAt > current.approvedAt ||
+            (candidate.approvedAt === current.approvedAt &&
+              candidate.assignmentIndex > current.assignmentIndex)));
+      if (better) {
+        canonicalByTask.set(taskId, candidate);
+      }
+    });
+  }
+  const targets = [...canonicalByTask.values()];
   if (!targets.length) {
     throw new AppError(
       'NO_RESCHEDULABLE_BOOKINGS',
@@ -903,7 +953,10 @@ export async function rescheduleWorkOrderBookings(workOrderId, actor, request) {
   const now = new Date();
   const context = {
     resources,
-    bookings: [...live.map((booking) => ({ ...booking })), ...proposed.map((booking) => ({ ...booking }))],
+    bookings: [
+      ...live.map((booking) => ({ ...booking })),
+      ...proposed.map((booking) => ({ ...booking })),
+    ],
   };
   const plannedEndByTask = new Map();
   const moves = [];
@@ -973,40 +1026,38 @@ export async function rescheduleWorkOrderBookings(workOrderId, actor, request) {
     }
   }
 
-  if (moves.length > 0) {
-    await withTransaction(async (session) => {
-      const schedulesToSave = new Map();
-      const applied = [];
-      for (const move of moves) {
-        let schedule = schedulesToSave.get(String(move.scheduleId));
-        if (!schedule) {
-          schedule = await Schedule.findById(move.scheduleId).session(session);
-          if (!schedule) {
-            throw new AppError('SCHEDULE_NOT_FOUND', 'The requested schedule does not exist', 404);
-          }
-          if (!['approved', 'proposed'].includes(schedule.status)) {
-            throw new AppError(
-              'INVALID_SCHEDULE_STATE',
-              `A ${schedule.status} schedule cannot be rescheduled`,
-              409,
-            );
-          }
-          schedulesToSave.set(String(move.scheduleId), schedule);
+  const movesByTask = new Map(moves.map((move) => [move.taskId, move]));
+  await withTransaction(async (session) => {
+    const schedulesToSave = new Map();
+    const applied = [];
+    for (const approved of approvedSchedules) {
+      const schedule = await Schedule.findById(approved._id).session(session);
+      if (!schedule || schedule.status !== 'approved') {
+        continue;
+      }
+      let changed = false;
+      schedule.assignments.forEach((assignment, index) => {
+        const taskId = String(assignment.taskId);
+        const canonical = canonicalByTask.get(taskId);
+        if (!canonical || !reschedulableTaskIds.has(taskId) || assignment.status !== 'approved') {
+          return;
         }
-        const assignment = schedule.assignments.find(
-          (item) => String(item.taskId) === move.taskId,
-        );
-        if (!assignment) {
-          throw new AppError(
-            'ASSIGNMENT_NOT_FOUND',
-            'This task is not assigned in the selected schedule',
-            404,
-          );
+        const isCanonical =
+          String(schedule._id) === canonical.scheduleId && index === canonical.assignmentIndex;
+        if (!isCanonical) {
+          assignment.status = 'superseded';
+          changed = true;
+          return;
+        }
+        const move = movesByTask.get(taskId);
+        if (!move) {
+          return;
         }
         const previousStartAt = assignment.startAt;
         const previousEndAt = assignment.endAt;
         assignment.startAt = move.startAt;
         assignment.endAt = move.endAt;
+        changed = true;
         applied.push({
           ...move,
           schedule,
@@ -1014,88 +1065,100 @@ export async function rescheduleWorkOrderBookings(workOrderId, actor, request) {
           previousStartAt,
           previousEndAt,
         });
+      });
+      if (!changed) {
+        continue;
       }
+      if (!schedule.assignments.some((assignment) => assignment.status === 'approved')) {
+        schedule.status = 'superseded';
+      }
+      schedulesToSave.set(String(schedule._id), schedule);
+    }
 
-      // Save every changed assignment before revalidating so tasks in the same
-      // schedule are judged together, not one-by-one against old expired slots.
-      for (const schedule of schedulesToSave.values()) {
-        await schedule.save({ session });
+    // Save every changed assignment before revalidating so tasks in the same
+    // schedule are judged together, not one-by-one against old expired slots.
+    for (const schedule of schedulesToSave.values()) {
+      await schedule.save({ session });
+    }
+    for (const schedule of schedulesToSave.values()) {
+      if (schedule.status !== 'approved') {
+        continue;
       }
-      for (const schedule of schedulesToSave.values()) {
-        const conflicts = await revalidateSchedule(schedule, session);
-        if (conflicts.length > 0) {
-          throw new AppError(
-            'REVALIDATION_FAILED',
-            'The new time does not satisfy current constraints',
-            409,
-            conflicts,
-          );
-        }
+      const conflicts = await revalidateSchedule(schedule, session);
+      if (conflicts.length > 0) {
+        throw new AppError(
+          'REVALIDATION_FAILED',
+          'The new time does not satisfy current constraints',
+          409,
+          conflicts,
+        );
       }
-      for (const schedule of schedulesToSave.values()) {
-        schedule.version += 1;
-        await schedule.save({ session });
-      }
+    }
+    for (const schedule of schedulesToSave.values()) {
+      schedule.version += 1;
+      await schedule.save({ session });
+    }
 
-      for (const item of applied) {
-        const task = taskById.get(item.taskId);
-        await recordAudit({
-          actor,
-          action: 'schedule.reschedule',
-          entityType: 'schedule',
-          entityId: item.schedule.id,
-          metadata: {
-            taskId: item.taskId,
-            previousStartAt: item.previousStartAt,
-            previousEndAt: item.previousEndAt,
-            startAt: item.startAt,
-            endAt: item.endAt,
-          },
-          request,
-          session,
-        });
-        await recordWorkOrderActivity({
-          workOrderId: task.workOrderId,
-          action: 'schedule.rescheduled',
+    for (const item of applied) {
+      const task = taskById.get(item.taskId);
+      await recordAudit({
+        actor,
+        action: 'schedule.reschedule',
+        entityType: 'schedule',
+        entityId: item.schedule.id,
+        metadata: {
+          taskId: item.taskId,
+          previousStartAt: item.previousStartAt,
+          previousEndAt: item.previousEndAt,
+          startAt: item.startAt,
+          endAt: item.endAt,
+        },
+        request,
+        session,
+      });
+      await recordWorkOrderActivity({
+        workOrderId: task.workOrderId,
+        action: 'schedule.rescheduled',
+        taskCode: task.code,
+        metadata: {
+          taskId: String(task._id),
+          code: task.code,
+          scheduleId: item.schedule.id,
+          previousStartAt: item.previousStartAt,
+          previousEndAt: item.previousEndAt,
+          startAt: item.startAt,
+          endAt: item.endAt,
+        },
+        actor,
+        request,
+        session,
+      });
+      if (
+        item.schedule.status === 'approved' &&
+        item.assignment.status === 'approved' &&
+        item.assignment.technicianIds?.length
+      ) {
+        await notifyBookingChange({
+          technicianIds: item.assignment.technicianIds.map(String),
+          kind: 'moved',
+          taskId: task._id,
           taskCode: task.code,
-          metadata: {
-            taskId: String(task._id),
-            code: task.code,
-            scheduleId: item.schedule.id,
-            previousStartAt: item.previousStartAt,
-            previousEndAt: item.previousEndAt,
-            startAt: item.startAt,
-            endAt: item.endAt,
-          },
-          actor,
-          request,
+          taskTitle: task.title,
+          workOrderId: task.workOrderId,
+          workOrderCode: workOrder.code,
+          startAt: item.startAt,
+          endAt: item.endAt,
           session,
         });
-        if (
-          item.schedule.status === 'approved' &&
-          item.assignment.status === 'approved' &&
-          item.assignment.technicianIds?.length
-        ) {
-          await notifyBookingChange({
-            technicianIds: item.assignment.technicianIds.map(String),
-            kind: 'moved',
-            taskId: task._id,
-            taskCode: task.code,
-            taskTitle: task.title,
-            workOrderId: task.workOrderId,
-            workOrderCode: workOrder.code,
-            startAt: item.startAt,
-            endAt: item.endAt,
-            session,
-          });
-        }
       }
+    }
+    if (applied.length) {
       await syncWorkOrderStatusesForTasks(
         applied.map((item) => item.taskId),
         session,
       );
-    });
-  }
+    }
+  });
 
   return {
     workOrderId: String(workOrder._id),
