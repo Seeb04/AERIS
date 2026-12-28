@@ -194,6 +194,90 @@ describe('progress, activity feed and assignment notifications', () => {
     expect(first.id).toBeTruthy();
   });
 
+  it('paginates activity with a total count and no duplicates between pages', async () => {
+    const scenario = await seedBase();
+    const orderId = scenario.workOrder.id;
+    const baseTime = Date.UTC(2026, 0, 1);
+    await AuditLog.insertMany(
+      Array.from({ length: 105 }, (_, index) => ({
+        action: 'task.progress_updated',
+        entityType: 'workOrder',
+        entityId: String(orderId),
+        metadata: { taskCode: 'T-01', sequence: index },
+        createdAt: new Date(baseTime + index * 1000),
+      })),
+    );
+
+    let response = await agent.get(
+      `/api/v1/work-orders/${orderId}/activity?limit=50&offset=0`,
+    );
+    expect(response.status).toBe(200);
+    expect(response.body.meta).toEqual({
+      count: 105,
+      returned: 50,
+      hasMore: true,
+      offset: 0,
+      limit: 50,
+    });
+    expect(response.body.data).toHaveLength(50);
+    expect(response.body.data[0].metadata.sequence).toBe(104);
+    const firstPageIds = response.body.data.map((item) => item.id);
+
+    response = await agent.get(
+      `/api/v1/work-orders/${orderId}/activity?limit=50&offset=50`,
+    );
+    expect(response.status).toBe(200);
+    expect(response.body.meta).toEqual({
+      count: 105,
+      returned: 50,
+      hasMore: true,
+      offset: 50,
+      limit: 50,
+    });
+    const secondPageIds = response.body.data.map((item) => item.id);
+    expect(secondPageIds.some((id) => firstPageIds.includes(id))).toBe(false);
+
+    response = await agent.get(
+      `/api/v1/work-orders/${orderId}/activity?limit=50&offset=100`,
+    );
+    expect(response.status).toBe(200);
+    expect(response.body.meta).toEqual({
+      count: 105,
+      returned: 5,
+      hasMore: false,
+      offset: 100,
+      limit: 50,
+    });
+    const thirdPageIds = response.body.data.map((item) => item.id);
+    expect(thirdPageIds).toHaveLength(5);
+    expect(new Set([...firstPageIds, ...secondPageIds, ...thirdPageIds]).size).toBe(105);
+
+    response = await agent.get(`/api/v1/work-orders/${orderId}/activity`);
+    expect(response.status).toBe(200);
+    expect(response.body.meta).toEqual({
+      count: 105,
+      returned: 50,
+      hasMore: true,
+      offset: 0,
+      limit: 50,
+    });
+  });
+
+  it('rejects invalid activity pagination query values', async () => {
+    const scenario = await seedBase();
+    for (const query of ['limit=0', 'limit=1001', 'limit=abc', 'offset=-1', 'offset=abc']) {
+      const response = await agent.get(
+        `/api/v1/work-orders/${scenario.workOrder.id}/activity?${query}`,
+      );
+      expect(response.status).toBe(400);
+    }
+
+    const valid = await agent.get(
+      `/api/v1/work-orders/${scenario.workOrder.id}/activity?limit=2&offset=1`,
+    );
+    expect(valid.status).toBe(200);
+  });
+
   it('updates progress only for in-progress tasks and rejects closed or scheduled tasks', async () => {
     const scenario = await seedBase();
     expect((await manualAssign(scenario, scenario.task.id, 9, 10)).status).toBe(201);

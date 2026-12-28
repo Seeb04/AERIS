@@ -196,7 +196,19 @@ beforeEach(() => {
         return reply(populatedTask(mock.tasksById[id] ?? baseTask));
       }
       if (path === '/api/v1/work-orders/wo1/activity') {
-        return reply(mock.activity);
+        const limit = Number(parsed.searchParams.get('limit') ?? 50);
+        const offset = Number(parsed.searchParams.get('offset') ?? 0);
+        const page = mock.activity.slice(offset, offset + limit);
+        return jsonResponse({
+          data: page,
+          meta: {
+            count: mock.activity.length,
+            returned: page.length,
+            hasMore: offset + page.length < mock.activity.length,
+            offset,
+            limit,
+          },
+        });
       }
       if (path === '/api/v1/work-orders/wo1/tasks' && method === 'POST') {
         const created = {
@@ -1125,11 +1137,11 @@ describe('work orders page', () => {
     ];
     renderPage('/work-orders/wo1');
     await screen.findByText('Maintenance tasks');
-    expect(calls.some((call) => call.url.endsWith('/work-orders/wo1/activity'))).toBe(false);
+    expect(calls.some((call) => call.url.includes('/work-orders/wo1/activity'))).toBe(false);
 
     fireEvent.click(screen.getByRole('tab', { name: 'Activity' }));
     expect(await screen.findByText('Work order created')).toBeInTheDocument();
-    expect(calls.some((call) => call.url.endsWith('/work-orders/wo1/activity'))).toBe(true);
+    expect(calls.some((call) => call.url.includes('/work-orders/wo1/activity'))).toBe(true);
     expect(screen.getByText('T-01 started')).toBeInTheDocument();
     expect(screen.getByText('T-01 progress 40%')).toBeInTheDocument();
     expect(screen.getByText('Parts released')).toBeInTheDocument();
@@ -1137,6 +1149,45 @@ describe('work orders page', () => {
     expect(screen.getByText(/2 × P-205/)).toBeInTheDocument();
     expect(screen.getByText('28 Dec 2026, 9:00 AM')).toBeInTheDocument();
     expect(screen.getByText('Bilal Ahmed')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Load more activity/ })).not.toBeInTheDocument();
+  });
+
+  it('loads more activity pages and hides the button when no pages remain', async () => {
+    mock.activity = Array.from({ length: 51 }, (_, index) => ({
+      id: `a${index + 1}`,
+      action: 'task.progress_updated',
+      at: '2026-12-28T04:00:00.000Z',
+      actorName: 'AERIS Admin',
+      metadata: { taskCode: 'T-01', progressPercent: index + 1 },
+    }));
+    renderPage('/work-orders/wo1');
+    await screen.findByText('Maintenance tasks');
+    fireEvent.click(screen.getByRole('tab', { name: 'Activity' }));
+
+    expect(
+      await screen.findByRole('button', { name: 'Load more activity (1 remaining)' }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole('row')).toHaveLength(51);
+    expect(screen.queryByText('T-01 progress 51%')).not.toBeInTheDocument();
+    const firstCall = calls.find((call) => call.url.includes('/work-orders/wo1/activity'));
+    expect(firstCall.url).toContain('limit=50');
+    expect(firstCall.url).toContain('offset=0');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load more activity (1 remaining)' }));
+
+    await waitFor(() => {
+      expect(
+        calls.some(
+          (call) =>
+            call.url.includes('/work-orders/wo1/activity') &&
+            call.url.includes('limit=50') &&
+            call.url.includes('offset=50'),
+        ),
+      ).toBe(true);
+    });
+    expect(await screen.findByText('T-01 progress 51%')).toBeInTheDocument();
+    expect(screen.getAllByRole('row')).toHaveLength(52);
+    expect(screen.queryByRole('button', { name: /Load more activity/ })).not.toBeInTheDocument();
   });
 
   it('shows the work order total and loads more', async () => {

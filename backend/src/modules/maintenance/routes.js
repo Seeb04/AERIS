@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { z } from 'zod';
 
 import { requireAuth } from '../../shared/middleware/require-auth.js';
 import { requireRole } from '../../shared/middleware/require-role.js';
@@ -22,6 +23,11 @@ import {
 
 const manager = requireRole('manager', 'admin');
 
+const activityQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(1000).optional(),
+  offset: z.coerce.number().int().min(0).optional(),
+});
+
 export const workOrdersRouter = Router();
 export const tasksRouter = Router();
 
@@ -41,7 +47,7 @@ workOrdersRouter.get(
 workOrdersRouter.get('/:id', validate({ params: idParamsSchema }), controller.getWorkOrder);
 workOrdersRouter.get(
   '/:id/activity',
-  validate({ params: idParamsSchema }),
+  validate({ params: idParamsSchema, query: activityQuerySchema }),
   controller.activity,
 );
 workOrdersRouter.get(

@@ -279,7 +279,8 @@ export const api = {
     tasks: (id) => request(`/work-orders/${id}/tasks`),
     addTask: (id, payload) =>
       request(`/work-orders/${id}/tasks`, { method: 'POST', body: JSON.stringify(payload) }),
-    activity: (id) => request(`/work-orders/${id}/activity`),
+    activity: (id, { limit, offset } = {}) =>
+      request(`/work-orders/${id}/activity${query({ limit, offset })}`, { raw: true }),
   },
   tasks: {
     list: (params) => request(`/tasks${query(params)}`),

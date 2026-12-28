@@ -25,13 +25,21 @@ export async function recordWorkOrderActivity({
   });
 }
 
-export async function listWorkOrderActivity(workOrderId, { limit = 100 } = {}) {
+export async function countWorkOrderActivity(workOrderId) {
+  return AuditLog.countDocuments({
+    entityType: 'workOrder',
+    entityId: String(workOrderId),
+  });
+}
+
+export async function listWorkOrderActivity(workOrderId, { limit = 50, offset = 0 } = {}) {
   const rows = await AuditLog.find({
     entityType: 'workOrder',
     entityId: String(workOrderId),
   })
     .populate('actorUserId', 'name role')
     .sort({ createdAt: -1, _id: -1 })
+    .skip(offset)
     .limit(limit);
 
   return rows.map((row) => ({

@@ -1,6 +1,6 @@
 import { AppError } from '../../shared/errors/app-error.js';
 import * as schedulingService from '../scheduling/service.js';
-import { listWorkOrderActivity } from './activity.js';
+import { countWorkOrderActivity, listWorkOrderActivity } from './activity.js';
 import * as service from './service.js';
 
 export async function listWorkOrders(request, response) {
@@ -25,9 +25,22 @@ export async function getWorkOrder(request, response) {
 }
 
 export async function activity(request, response) {
+  const { limit = 50, offset = 0 } = request.validatedQuery ?? {};
   await service.getWorkOrder(request.validatedParams.id);
-  const items = await listWorkOrderActivity(request.validatedParams.id);
-  response.json({ data: items, meta: { count: items.length } });
+  const [items, total] = await Promise.all([
+    listWorkOrderActivity(request.validatedParams.id, { limit, offset }),
+    countWorkOrderActivity(request.validatedParams.id),
+  ]);
+  response.json({
+    data: items,
+    meta: {
+      count: total,
+      returned: items.length,
+      hasMore: offset + items.length < total,
+      offset,
+      limit,
+    },
+  });
 }
 
 export async function updateWorkOrder(request, response) {
