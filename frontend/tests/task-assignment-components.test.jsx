@@ -63,6 +63,35 @@ describe('task form parsing', () => {
       ],
     });
     expect(duplicate.errors.join(' ')).toMatch(/only once/i);
+
+    const duplicateQualifications = parseTaskForm({
+      ...form,
+      qualifications: [
+        { qualification: 'Electrical', count: 1 },
+        { qualification: 'Electrical', count: 1 },
+      ],
+    });
+    expect(duplicateQualifications.errors).toContain('List each qualification once.');
+
+    const cappedQualifications = parseTaskForm({
+      ...form,
+      qualifications: [
+        { qualification: 'General', count: 20 },
+        { qualification: 'Electrical', count: 20 },
+      ],
+    });
+    expect(cappedQualifications.errors.join(' ')).toContain(
+      'Total qualification slots cannot exceed 20.',
+    );
+
+    const splitQualifications = parseTaskForm({
+      ...form,
+      qualifications: [
+        { qualification: 'General', count: 2 },
+        { qualification: 'Electrical', count: 1 },
+      ],
+    });
+    expect(splitQualifications.errors).toEqual([]);
   });
 
   it('shows stock and reorder guidance for a selected part and caps the quantity at 50', () => {

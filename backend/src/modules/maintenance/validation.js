@@ -14,6 +14,33 @@ const qualificationRequirementSchema = z.object({
   count: z.number().int().min(1).max(20),
 });
 
+const QUALIFICATION_SLOTS_MAX = 20;
+
+const qualificationRequirementsSchema = z
+  .array(qualificationRequirementSchema)
+  .min(1)
+  .superRefine((requirements, ctx) => {
+    const seen = new Set();
+    let total = 0;
+    requirements.forEach((requirement, index) => {
+      if (seen.has(requirement.qualification)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [index, 'qualification'],
+          message: 'Each qualification can be listed only once',
+        });
+      }
+      seen.add(requirement.qualification);
+      total += requirement.count;
+    });
+    if (total > QUALIFICATION_SLOTS_MAX) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Total qualification slots cannot exceed 20',
+      });
+    }
+  });
+
 const PART_REQUIREMENT_MAX = 50;
 
 const partRequirementSchema = z.object({
@@ -83,7 +110,7 @@ export const createTaskSchema = z
     windowStart: nullableDate,
     windowEnd: nullableDate,
     bayRequired: z.boolean().optional(),
-    qualificationRequirements: z.array(qualificationRequirementSchema).min(1),
+    qualificationRequirements: qualificationRequirementsSchema,
     parts: partsArraySchema.optional(),
   })
   .superRefine(checkWindowPair);
@@ -126,7 +153,7 @@ export const updateTaskSchema = z
     windowStart: nullableDate,
     windowEnd: nullableDate,
     bayRequired: z.boolean().optional(),
-    qualificationRequirements: z.array(qualificationRequirementSchema).min(1).optional(),
+    qualificationRequirements: qualificationRequirementsSchema.optional(),
     parts: partsArraySchema.optional(),
   })
   .superRefine(checkWindowPair)

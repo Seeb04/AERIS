@@ -74,6 +74,8 @@ export function parseTaskForm(form) {
   }
 
   const qualificationRequirements = [];
+  const seenQualifications = new Set();
+  let totalQualificationSlots = 0;
   const qRows = form.qualifications ?? [];
   if (qRows.length === 0) {
     errors.push('Add at least one qualification slot.');
@@ -83,13 +85,22 @@ export function parseTaskForm(form) {
     const count = Number(row.count);
     if (!qualification) {
       errors.push('Every qualification slot needs a qualification.');
+    } else if (seenQualifications.has(qualification)) {
+      errors.push('List each qualification once.');
+    } else {
+      seenQualifications.add(qualification);
     }
     if (!Number.isInteger(count) || count < 1 || count > 20) {
       errors.push('Qualification counts must be whole numbers from 1 to 20.');
+    } else {
+      totalQualificationSlots += count;
     }
     if (qualification && Number.isInteger(count) && count >= 1 && count <= 20) {
       qualificationRequirements.push({ qualification, count });
     }
+  }
+  if (totalQualificationSlots > 20) {
+    errors.push('Total qualification slots cannot exceed 20.');
   }
 
   const parts = [];

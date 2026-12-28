@@ -622,6 +622,59 @@ describe('tasks and prerequisites', () => {
     expect(updated.body.error.code).toBe('VALIDATION_ERROR');
   });
 
+  it('caps total qualification slots and rejects duplicate qualifications', async () => {
+    const { workOrder } = await createWorkOrder();
+    const capped = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Over cap task',
+      durationMinutes: 60,
+      qualificationRequirements: [
+        { qualification: 'General', count: 20 },
+        { qualification: 'Electrical', count: 20 },
+      ],
+    });
+    expect(capped.status).toBe(400);
+    expect(capped.body.error.code).toBe('VALIDATION_ERROR');
+
+    const duplicate = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Duplicate qualification task',
+      durationMinutes: 60,
+      qualificationRequirements: [
+        { qualification: 'Electrical', count: 1 },
+        { qualification: 'Electrical', count: 1 },
+      ],
+    });
+    expect(duplicate.status).toBe(400);
+    expect(duplicate.body.error.code).toBe('VALIDATION_ERROR');
+
+    const valid = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Valid requirements task',
+      durationMinutes: 60,
+      qualificationRequirements: [
+        { qualification: 'General', count: 2 },
+        { qualification: 'Electrical', count: 1 },
+      ],
+    });
+    expect(valid.status).toBe(201);
+
+    const updatedCap = await patch(`/api/v1/tasks/${valid.body.data.id}`, {
+      qualificationRequirements: [
+        { qualification: 'General', count: 20 },
+        { qualification: 'Electrical', count: 20 },
+      ],
+    });
+    expect(updatedCap.status).toBe(400);
+    expect(updatedCap.body.error.code).toBe('VALIDATION_ERROR');
+
+    const updatedDuplicate = await patch(`/api/v1/tasks/${valid.body.data.id}`, {
+      qualificationRequirements: [
+        { qualification: 'General', count: 1 },
+        { qualification: 'General', count: 1 },
+      ],
+    });
+    expect(updatedDuplicate.status).toBe(400);
+    expect(updatedDuplicate.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
   it('creates sequential task codes with requirements', async () => {
     const { workOrder } = await createWorkOrder();
     const part = await Part.create({ sku: 'P-205', name: 'Seal Kit B' });
