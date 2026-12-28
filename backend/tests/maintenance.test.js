@@ -234,6 +234,117 @@ describe('work orders', () => {
     expect(response.body.error.code).toBe('INVALID_WINDOW');
   });
 
+  it('falls back to the work order requested window for windowless inline and added tasks', async () => {
+    const { client, aircraft } = await seedAircraft();
+    const requestedStart = pkt(1, 9).toISOString();
+    const requestedEnd = pkt(1, 11).toISOString();
+    const response = await post('/api/v1/work-orders', {
+      clientId: client.id,
+      aircraftId: aircraft.id,
+      title: 'Requested window job',
+      requestedStart,
+      requestedEnd,
+      tasks: [
+        {
+          title: 'Windowless inline task',
+          durationMinutes: 60,
+          qualificationRequirements: [{ qualification: 'General', count: 1 }],
+        },
+      ],
+    });
+    expect(response.status).toBe(201);
+    const orderId = response.body.data.id;
+
+    const added = await post(`/api/v1/work-orders/${orderId}/tasks`, {
+      title: 'Windowless added task',
+      durationMinutes: 60,
+    });
+    expect(added.status).toBe(201);
+    expect(new Date(added.body.data.windowStart).toISOString()).toBe(requestedStart);
+    expect(new Date(added.body.data.windowEnd).toISOString()).toBe(requestedEnd);
+
+    const tasks = await agent.get(`/api/v1/work-orders/${orderId}/tasks`);
+    expect(tasks.status).toBe(200);
+    const inline = tasks.body.data.find((task) => task.title === 'Windowless inline task');
+    expect(new Date(inline.windowStart).toISOString()).toBe(requestedStart);
+    expect(new Date(inline.windowEnd).toISOString()).toBe(requestedEnd);
+  });
+
+  it('keeps explicit task windows when the work order has a requested window', async () => {
+    const { client, aircraft } = await seedAircraft();
+    const response = await post('/api/v1/work-orders', {
+      clientId: client.id,
+      aircraftId: aircraft.id,
+      title: 'Explicit task window job',
+      requestedStart: pkt(1, 9).toISOString(),
+      requestedEnd: pkt(1, 11).toISOString(),
+      tasks: [
+        {
+          title: 'Own window inline task',
+          durationMinutes: 60,
+          windowStart: pkt(2, 9).toISOString(),
+          windowEnd: pkt(2, 10).toISOString(),
+          qualificationRequirements: [{ qualification: 'General', count: 1 }],
+        },
+      ],
+    });
+    expect(response.status).toBe(201);
+    const orderId = response.body.data.id;
+    const tasks = await agent.get(`/api/v1/work-orders/${orderId}/tasks`);
+    const inline = tasks.body.data[0];
+    expect(new Date(inline.windowStart).toISOString()).toBe(pkt(2, 9).toISOString());
+    expect(new Date(inline.windowEnd).toISOString()).toBe(pkt(2, 10).toISOString());
+
+    const added = await post(`/api/v1/work-orders/${orderId}/tasks`, {
+      title: 'Own window added task',
+      durationMinutes: 60,
+      windowStart: pkt(3, 9).toISOString(),
+      windowEnd: pkt(3, 10).toISOString(),
+    });
+    expect(added.status).toBe(201);
+    expect(new Date(added.body.data.windowStart).toISOString()).toBe(pkt(3, 9).toISOString());
+    expect(new Date(added.body.data.windowEnd).toISOString()).toBe(pkt(3, 10).toISOString());
+  });
+
+  it('rejects an inline task longer than the work order requested window', async () => {
+    const { client, aircraft } = await seedAircraft();
+    const response = await post('/api/v1/work-orders', {
+      clientId: client.id,
+      aircraftId: aircraft.id,
+      title: 'Short requested window',
+      requestedStart: pkt(1, 9).toISOString(),
+      requestedEnd: pkt(1, 10).toISOString(),
+      tasks: [
+        {
+          title: 'Needs two hours',
+          durationMinutes: 120,
+          qualificationRequirements: [{ qualification: 'General', count: 1 }],
+        },
+      ],
+    });
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('INVALID_WINDOW');
+    expect(await WorkOrder.countDocuments({})).toBe(0);
+  });
+
+  it('rejects a new task longer than the work order requested window', async () => {
+    const { client, aircraft } = await seedAircraft();
+    const created = await post('/api/v1/work-orders', {
+      clientId: client.id,
+      aircraftId: aircraft.id,
+      title: 'Short requested window job',
+      requestedStart: pkt(1, 9).toISOString(),
+      requestedEnd: pkt(1, 10).toISOString(),
+    });
+    expect(created.status).toBe(201);
+    const response = await post(`/api/v1/work-orders/${created.body.data.id}/tasks`, {
+      title: 'Needs two hours',
+      durationMinutes: 120,
+    });
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('INVALID_WINDOW');
+  });
+
   it('rejects an archived aircraft for a new work order', async () => {
     const { client, aircraft } = await seedAircraft();
     await Aircraft.updateOne({ _id: aircraft.id }, { $set: { isArchived: true } });
@@ -991,6 +1102,54 @@ describe('work order availability indicators', () => {
     );
     expect(row.status).toBe('conflict');
     expect(row.reasons[0]).toContain('Avionics');
+  });
+
+  it('uses the work order requested window for tasks without their own window', async () => {
+    const { client, aircraft } = await seedAircraft({ registration: 'PK-AV1' });
+    const requestedStart = pkt(1, 9).toISOString();
+    const requestedEnd = pkt(1, 11).toISOString();
+    const created = await post('/api/v1/work-orders', {
+      clientId: client.id,
+      aircraftId: aircraft.id,
+      title: 'Availability fallback job',
+      requestedStart,
+      requestedEnd,
+    });
+    expect(created.status).toBe(201);
+    const orderId = created.body.data.id;
+    const windowless = await Task.create({
+      code: 'T-01',
+      workOrderId: orderId,
+      title: 'Windowless task',
+      durationMinutes: 60,
+      status: 'pending',
+      qualificationRequirements: [{ qualification: 'General', count: 1 }],
+    });
+    const explicitStart = pkt(2, 9).toISOString();
+    const explicitEnd = pkt(2, 10).toISOString();
+    const explicit = await Task.create({
+      code: 'T-02',
+      workOrderId: orderId,
+      title: 'Explicit window task',
+      durationMinutes: 60,
+      status: 'pending',
+      windowStart: new Date(explicitStart),
+      windowEnd: new Date(explicitEnd),
+      qualificationRequirements: [{ qualification: 'General', count: 1 }],
+    });
+
+    const response = await agent.get(`/api/v1/work-orders/${orderId}/availability`);
+    expect(response.status).toBe(200);
+    const fallbackRow = response.body.data.tasks.find(
+      (item) => String(item.taskId) === String(windowless.id),
+    );
+    expect(new Date(fallbackRow.window.startAt).toISOString()).toBe(requestedStart);
+    expect(new Date(fallbackRow.window.endAt).toISOString()).toBe(requestedEnd);
+    const explicitRow = response.body.data.tasks.find(
+      (item) => String(item.taskId) === String(explicit.id),
+    );
+    expect(new Date(explicitRow.window.startAt).toISOString()).toBe(explicitStart);
+    expect(new Date(explicitRow.window.endAt).toISOString()).toBe(explicitEnd);
   });
 
   it('returns batched counts for the work-order list', async () => {

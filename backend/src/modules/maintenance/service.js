@@ -223,7 +223,22 @@ export async function createWorkOrder(input, actor, request) {
   }
 
   const { tasks = [], ...orderInput } = input;
-  for (const taskInput of tasks) {
+  const resolvedTasks = tasks.map((taskInput) => {
+    if (
+      taskInput.windowStart ||
+      taskInput.windowEnd ||
+      !orderInput.requestedStart ||
+      !orderInput.requestedEnd
+    ) {
+      return taskInput;
+    }
+    return {
+      ...taskInput,
+      windowStart: orderInput.requestedStart,
+      windowEnd: orderInput.requestedEnd,
+    };
+  });
+  for (const taskInput of resolvedTasks) {
     await assertPartsExist(taskInput.parts);
     assertWindowLongEnough(taskInput.windowStart, taskInput.windowEnd, taskInput.durationMinutes);
   }
@@ -240,7 +255,7 @@ export async function createWorkOrder(input, actor, request) {
       ],
       { session },
     );
-    for (const taskInput of tasks) {
+    for (const taskInput of resolvedTasks) {
       const taskSequence = await nextSequence(`task:${workOrder._id}`, session);
       const [createdTask] = await Task.create(
         [
@@ -521,13 +536,24 @@ export async function createTask(workOrderId, input, actor, request) {
       );
     }
     await assertPartsExist(input.parts, session);
-    assertWindowLongEnough(input.windowStart, input.windowEnd, input.durationMinutes);
+    const taskInput =
+      !input.windowStart &&
+      !input.windowEnd &&
+      workOrder.requestedStart &&
+      workOrder.requestedEnd
+        ? {
+            ...input,
+            windowStart: workOrder.requestedStart,
+            windowEnd: workOrder.requestedEnd,
+          }
+        : input;
+    assertWindowLongEnough(taskInput.windowStart, taskInput.windowEnd, taskInput.durationMinutes);
 
     const sequence = await nextSequence(`task:${workOrderId}`, session);
     const [task] = await Task.create(
       [
         {
-          ...input,
+          ...taskInput,
           workOrderId,
           code: `T-${pad(sequence, 2)}`,
           status: 'pending',
@@ -908,14 +934,25 @@ export async function isTaskAssignedToTechnician(taskId, user) {
 }
 
 export async function workOrderAvailability(workOrderId, context) {
-  await getWorkOrder(workOrderId);
+  const workOrder = await getWorkOrder(workOrderId);
   const baseContext = context ?? (await loadAvailabilityContext());
   const tasks = await Task.find({ workOrderId });
   const active = tasks.filter((task) => !['completed', 'cancelled'].includes(task.status));
   const enriched = await withPartStock(baseContext, active);
   const now = new Date();
   const results = active.map((task) => {
-    const availability = evaluateTaskAvailability(task, enriched, now);
+    const candidate =
+      !task.windowStart &&
+      !task.windowEnd &&
+      workOrder.requestedStart &&
+      workOrder.requestedEnd
+        ? {
+            ...task.toObject(),
+            windowStart: workOrder.requestedStart,
+            windowEnd: workOrder.requestedEnd,
+          }
+        : task;
+    const availability = evaluateTaskAvailability(candidate, enriched, now);
     return {
       taskId: task.id,
       status: availability.status,

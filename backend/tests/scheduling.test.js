@@ -193,6 +193,30 @@ describe('schedule proposals and approval', () => {
     expect(audits).toHaveLength(2);
   });
 
+  it('schedules windowless tasks inside the work order requested window', async () => {
+    const scenario = await seedScenario();
+    const requestedStart = pkt(1, 15);
+    const requestedEnd = pkt(1, 17);
+    await WorkOrder.updateOne(
+      { _id: scenario.workOrder._id },
+      { requestedStart, requestedEnd },
+    );
+    await Task.updateMany(
+      { workOrderId: scenario.workOrder._id },
+      { $set: { windowStart: null, windowEnd: null } },
+    );
+
+    const response = await propose(scenario.workOrder.id);
+    expect(response.status).toBe(201);
+    expect(response.body.data.assignments).toHaveLength(2);
+    for (const assignment of response.body.data.assignments) {
+      expect(new Date(assignment.startAt).getTime()).toBeGreaterThanOrEqual(
+        requestedStart.getTime(),
+      );
+      expect(new Date(assignment.endAt).getTime()).toBeLessThanOrEqual(requestedEnd.getTime());
+    }
+  });
+
   it('blocks approval when stock disappears after the proposal', async () => {
     const scenario = await seedScenario();
     const response = await propose(scenario.workOrder.id);
