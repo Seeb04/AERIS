@@ -719,6 +719,19 @@ function TaskView({ id, onBack, parts = [] }) {
                   </dd>
                 </div>
               </dl>
+              {canWrite ? (
+                <div className="form-actions">
+                  <Link
+                    className="btn btn-secondary btn-small"
+                    to={`/scheduling?task=${id}&reschedule=1`}
+                  >
+                    Reschedule
+                  </Link>
+                  <Link className="btn btn-secondary btn-small" to="/scheduling?tab=Proposals">
+                    Review proposal
+                  </Link>
+                </div>
+              ) : null}
             </>
           ) : (
             <>

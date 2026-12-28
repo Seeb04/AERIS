@@ -297,6 +297,15 @@ beforeEach(() => {
     schedules: buildSchedules(),
     tasks: buildOpenTasks(),
     workOrders: buildWorkOrders(),
+    feasibility: {
+      status: 'available',
+      reasons: [],
+      suggestedStartAt: iso(1, 10),
+      window: { startAt: iso(1, 10), endAt: iso(1, 12) },
+      eligibleTechnicians: [],
+      eligibleBays: [],
+      parts: [],
+    },
   };
 
   vi.stubGlobal(
@@ -321,6 +330,17 @@ beforeEach(() => {
           unscheduled: [],
           metrics: { runtimeMs: 5 },
         });
+      }
+      if (path === '/api/v1/availability/feasibility' && method === 'POST') {
+        return reply(mock.feasibility);
+      }
+      if (/^\/api\/v1\/work-orders\/[^/]+\/status$/.test(path) && method === 'POST') {
+        const id = path.split('/')[4];
+        const order = mock.workOrders.find((item) => item.id === id);
+        if (order) {
+          order.status = body.status;
+        }
+        return reply(order ?? { id, status: body.status });
       }
       if (path === '/api/v1/schedules/manual-assignments' && method === 'POST') {
         return reply({
@@ -575,7 +595,7 @@ describe('scheduling page', () => {
     expect(within(dialog).getByLabelText('End')).toHaveValue(
       toFacilityInput(iso(1, 10, 15)),
     );
-    expect(within(dialog).getByRole('button', { name: 'Confirm schedule' })).toBeEnabled();
+    expect(within(dialog).getByRole('button', { name: 'Review proposed schedule' })).toBeEnabled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
     const manualItem = container.querySelector('.manual-task-item[data-task-id="t3"]');
@@ -589,7 +609,7 @@ describe('scheduling page', () => {
 
   it('opens the manual dialog from ?task=<id>&assign=1 and the reschedule dialog from ?task=<id>&reschedule=1', async () => {
     const first = renderPage('/scheduling?task=t3&assign=1');
-    let dialog = await screen.findByRole('dialog', { name: 'Confirm manual schedule' });
+    let dialog = await screen.findByRole('dialog', { name: 'Schedule task' });
     expect(within(dialog).getByText('WO-0001 · T-03')).toBeInTheDocument();
     const startIso = fromFacilityInput(within(dialog).getByLabelText('Start').value);
     const endIso = fromFacilityInput(within(dialog).getByLabelText('End').value);
@@ -601,6 +621,40 @@ describe('scheduling page', () => {
     expect(within(dialog).getByLabelText('Start')).toHaveValue(toFacilityInput(iso(1, 9)));
     expect(within(dialog).getByLabelText('End')).toHaveValue(toFacilityInput(iso(1, 10)));
     expect(within(dialog).getByText(/Duration: 60 min/)).toBeInTheDocument();
+  });
+
+  it('auto-opens a draft work order from a task deep link before showing the schedule dialog', async () => {
+    renderPage('/scheduling?task=t8&assign=1');
+    const dialog = await screen.findByRole('dialog', { name: 'Schedule task' });
+    expect(within(dialog).getByText('WO-0008 · T-08')).toBeInTheDocument();
+    await waitFor(() => {
+      const call = calls.find(
+        (item) => item.url.endsWith('/work-orders/wo8/status') && item.method === 'POST',
+      );
+      expect(call).toBeDefined();
+      expect(call.body).toEqual({ status: 'open' });
+    });
+  });
+
+  it('opens the reschedule dialog for a task held in a proposed schedule', async () => {
+    renderPage('/scheduling?task=t4&assign=1');
+    const dialog = await screen.findByRole('dialog', { name: 'Confirm reschedule' });
+    expect(within(dialog).getByLabelText('Start')).toHaveValue(toFacilityInput(iso(1, 15)));
+    expect(within(dialog).getByLabelText('End')).toHaveValue(toFacilityInput(iso(1, 16)));
+    expect(within(dialog).getByRole('button', { name: 'Confirm move' })).toBeEnabled();
+  });
+
+  it('prefills the schedule dialog with the earliest feasible slot', async () => {
+    mock.feasibility = {
+      ...mock.feasibility,
+      suggestedStartAt: iso(3, 11),
+    };
+    renderPage('/scheduling?task=t3&assign=1');
+    const dialog = await screen.findByRole('dialog', { name: 'Schedule task' });
+    await waitFor(() => {
+      expect(within(dialog).getByLabelText('Start')).toHaveValue(toFacilityInput(iso(3, 11)));
+      expect(within(dialog).getByLabelText('End')).toHaveValue(toFacilityInput(iso(3, 12)));
+    });
   });
 
   it('highlights a task from ?task=<id> when no dialog applies and preselects ?workOrder=<id> in Generate proposal', async () => {
@@ -704,7 +758,7 @@ describe('scheduling page', () => {
     expect(await screen.findByText(/T-03 · Manual task/)).toBeInTheDocument();
   });
 
-  it('shows tasks held by a proposed schedule as locked instead of hiding them', async () => {
+  it('shows tasks held by a proposed schedule as locked with a reschedule action', async () => {
     const { container } = renderPage();
     await screen.findByText('Manual task');
 
@@ -712,7 +766,10 @@ describe('scheduling page', () => {
     expect(locked).not.toBeNull();
     expect(within(locked).getByText('T-04')).toBeInTheDocument();
     expect(within(locked).getByText('In proposal')).toBeInTheDocument();
-    expect(within(locked).queryByRole('button', { name: /Schedule/ })).not.toBeInTheDocument();
+    expect(within(locked).queryByRole('button', { name: 'Schedule…' })).not.toBeInTheDocument();
+    fireEvent.click(within(locked).getByRole('button', { name: 'Reschedule' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Confirm reschedule' });
+    expect(within(dialog).getByLabelText('Start')).toHaveValue(toFacilityInput(iso(1, 15)));
   });
 
   it('opens a day agenda with assignments and times when a calendar day is clicked', async () => {
@@ -771,22 +828,31 @@ describe('scheduling page', () => {
     expect(within(dialog).getByText('T-07 · conflict details')).toBeInTheDocument();
   });
 
-  it('schedules an unscheduled task manually after confirming', async () => {
+  it('reviews a proposed manual schedule and only books after approval', async () => {
     renderPage();
     expect(await screen.findByText('Manual task')).toBeInTheDocument();
 
     const item = document.querySelector('.manual-task-item[data-task-id="t3"]');
     fireEvent.click(within(item).getByRole('button', { name: 'Schedule…' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(
-      within(dialog).getByRole('heading', { name: 'Confirm manual schedule' }),
-    ).toBeInTheDocument();
+    let dialog = await screen.findByRole('dialog', { name: 'Schedule task' });
     expect(within(dialog).getByText(/Schedule WO-0001 \/ T-03/)).toBeInTheDocument();
 
     await waitFor(() => {
       expect(within(dialog).getByRole('checkbox', { name: /Ayesha Khan/ })).toBeChecked();
     });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm schedule' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Review proposed schedule' }));
+
+    dialog = await screen.findByRole('dialog', { name: 'Proposed schedule' });
+    expect(within(dialog).getByText(/Approve this proposed schedule for T-03/)).toBeInTheDocument();
+    expect(within(dialog).getByText('Ayesha Khan')).toBeInTheDocument();
+    expect(
+      calls.some(
+        (itemCall) =>
+          itemCall.url.endsWith('/schedules/manual-assignments') && itemCall.method === 'POST',
+      ),
+    ).toBe(false);
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Approve schedule' }));
 
     await waitFor(() => {
       const call = calls.find(
@@ -801,6 +867,31 @@ describe('scheduling page', () => {
       });
     });
     expect(await screen.findByText(/T-03 scheduled for/)).toBeInTheDocument();
+  });
+
+  it('denies a proposed schedule without creating a booking', async () => {
+    renderPage();
+    expect(await screen.findByText('Manual task')).toBeInTheDocument();
+
+    const item = document.querySelector('.manual-task-item[data-task-id="t3"]');
+    fireEvent.click(within(item).getByRole('button', { name: 'Schedule…' }));
+    const formDialog = await screen.findByRole('dialog', { name: 'Schedule task' });
+    await waitFor(() => {
+      expect(within(formDialog).getByRole('checkbox', { name: /Ayesha Khan/ })).toBeChecked();
+    });
+    fireEvent.click(within(formDialog).getByRole('button', { name: 'Review proposed schedule' }));
+
+    const review = await screen.findByRole('dialog', { name: 'Proposed schedule' });
+    fireEvent.click(within(review).getByRole('button', { name: 'Deny' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    expect(
+      calls.some(
+        (itemCall) =>
+          itemCall.url.endsWith('/schedules/manual-assignments') && itemCall.method === 'POST',
+      ),
+    ).toBe(false);
   });
 
   it('asks for confirmation before moving a dragged booking', async () => {

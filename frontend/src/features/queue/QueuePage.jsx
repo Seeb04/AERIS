@@ -141,7 +141,7 @@ export default function QueuePage() {
         title: `Schedule ${task.workOrderId?.code ?? 'WO'} / ${task.code}`,
         meta: `${task.title} · ${task.durationMinutes} min${task.bayRequired ? ' · bay required' : ''}`,
         action: 'Assign',
-        to: '/scheduling?tab=Assign%20staff',
+        to: `/scheduling?task=${task.id}&assign=1`,
         fields: [
           ['Work order', task.workOrderId?.code ?? '—'],
           ['Task', `${task.code} · ${task.title}`],

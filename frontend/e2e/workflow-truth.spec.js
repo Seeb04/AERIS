@@ -66,15 +66,18 @@ test('work order to completion follows one live assignment story', async ({ page
   await expect(page.getByText(/1 task still open/)).toBeVisible();
   await expect(page.getByText(/1 task not scheduled yet/)).toBeVisible();
 
-  // 2. Schedule the task through the work-order deep link.
+  // 2. Schedule the task through the work-order deep link, reviewing the proposal first.
   await page.getByRole('link', { name: 'Schedule task' }).click();
   await expect(page).toHaveURL(/\/scheduling\?task=[a-f0-9]{24}&assign=1/);
-  dialog = page.getByRole('dialog', { name: 'Confirm manual schedule' });
+  dialog = page.getByRole('dialog', { name: 'Schedule task' });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel('Start')).toHaveValue(pktInput(2, 10));
   await expect(dialog.getByLabel('End')).toHaveValue(pktInput(2, 11));
   await expect(dialog.getByRole('checkbox', { name: /Ayesha Khan/ })).toBeChecked();
-  await dialog.getByRole('button', { name: 'Confirm schedule' }).click();
+  await dialog.getByRole('button', { name: 'Review proposed schedule' }).click();
+  const proposalDialog = page.getByRole('dialog', { name: 'Proposed schedule' });
+  await expect(proposalDialog).toBeVisible();
+  await proposalDialog.getByRole('button', { name: 'Approve schedule' }).click();
   await expect(page.getByText(/T-01 scheduled for/)).toBeVisible();
   await expect(page).not.toHaveURL(/assign=1/);
 

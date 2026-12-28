@@ -242,7 +242,7 @@ describe('queue page', () => {
     expect(paymentRow.textContent).toMatch(/19 Dec 2026, 1:00 PM/);
   });
 
-  it('lists only active tasks without live bookings and links them to Assign staff', async () => {
+  it('lists only active tasks without live bookings and links them to the task schedule dialog', async () => {
     renderQueue();
     await screen.findByText('Unscheduled tasks');
 
@@ -254,8 +254,10 @@ describe('queue page', () => {
 
     const assignLinks = screen
       .getAllByRole('link', { name: 'Assign' })
-      .filter((link) => link.getAttribute('href') === '/scheduling?tab=Assign%20staff');
-    expect(assignLinks.length).toBeGreaterThanOrEqual(2);
+      .map((link) => link.getAttribute('href'));
+    expect(assignLinks).toEqual(
+      expect.arrayContaining(['/scheduling?task=t9&assign=1', '/scheduling?task=t13&assign=1']),
+    );
     expect(screen.getAllByText('Unscheduled').length).toBeGreaterThanOrEqual(2);
   });
 

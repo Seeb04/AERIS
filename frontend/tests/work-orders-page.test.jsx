@@ -737,6 +737,38 @@ describe('work orders page', () => {
     );
   });
 
+  it('offers Reschedule and Review proposal on a task waiting in a proposed schedule', async () => {
+    mock.schedules = [
+      {
+        id: 'sched-proposed',
+        status: 'proposed',
+        createdAt: '2026-12-28T09:00:00.000Z',
+        assignments: [
+          {
+            taskId: taskPopulated(baseTask),
+            status: 'proposed',
+            startAt: '2026-12-30T04:00:00.000Z',
+            endAt: '2026-12-30T05:00:00.000Z',
+            technicianIds: [{ id: 'r1', name: 'Ayesha Khan' }],
+            bayId: { id: 'b1', name: 'Bay 1', code: 'BAY-01' },
+          },
+        ],
+      },
+    ];
+    renderPage('/work-orders/wo1/tasks/t1');
+
+    expect(await screen.findByText('Task information')).toBeInTheDocument();
+    expect(await screen.findByText('Awaiting approval')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Reschedule' })).toHaveAttribute(
+      'href',
+      '/scheduling?task=t1&reschedule=1',
+    );
+    expect(screen.getByRole('link', { name: 'Review proposal' })).toHaveAttribute(
+      'href',
+      '/scheduling?tab=Proposals',
+    );
+  });
+
   it('edits a task title while booking fields are locked for a booked task, and locks prerequisite additions', async () => {
     mock.taskOrder = ['t1', 't2'];
     mock.tasksById.t2 = {

@@ -471,13 +471,16 @@ test('manual scheduling uses drag, confirmation, and cancelling a dragged bookin
     );
   }, 0);
 
-  const dialog = page.getByRole('dialog');
-  await expect(dialog.getByRole('heading', { name: 'Confirm manual schedule' })).toBeVisible();
+  let dialog = page.getByRole('dialog', { name: 'Schedule task' });
+  await expect(dialog).toBeVisible();
   await expect(dialog.getByText(/Schedule WO-/)).toBeVisible();
   await dialog.getByLabel('Start').fill(pktInput(1, 10));
   await dialog.getByLabel('End').fill(pktInput(1, 12));
   await expect(dialog.getByRole('checkbox', { name: /Ayesha Khan/ })).toBeChecked();
-  await dialog.getByRole('button', { name: 'Confirm schedule' }).click();
+  await dialog.getByRole('button', { name: 'Review proposed schedule' }).click();
+  dialog = page.getByRole('dialog', { name: 'Proposed schedule' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Approve schedule' }).click();
   await expect(page.getByText(/T-02 scheduled for/)).toBeVisible();
 
   const capsule = page.locator('.capsule.is-draggable').first();

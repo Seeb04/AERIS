@@ -164,7 +164,7 @@ test.describe('phone', () => {
     expect(Math.round(scheduleBox.height)).toBeGreaterThanOrEqual(44);
 
     await schedule.click();
-    const dialog = page.getByRole('dialog', { name: 'Confirm manual schedule' });
+    const dialog = page.getByRole('dialog', { name: 'Schedule task' });
     await expect(dialog).toBeVisible();
     await expect
       .poll(async () => {

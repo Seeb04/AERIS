@@ -648,6 +648,9 @@ function ManualScheduleModal({ request, onClose, onDone }) {
   const [bayId, setBayId] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
+  const [reviewing, setReviewing] = useState(false);
+  const startTouched = useRef(false);
+  const endTouched = useRef(false);
 
   const startIso = fromFacilityInput(startAtInput);
   const endIso = fromFacilityInput(endAtInput);
@@ -677,6 +680,46 @@ function ManualScheduleModal({ request, onClose, onDone }) {
     request.windowStart && request.windowEnd
       ? `${formatWhen(request.windowStart)} → ${formatWhen(request.windowEnd)}`
       : 'Any time';
+
+  // Start from the earliest slot the feasibility check finds, not just the raw window.
+  useEffect(() => {
+    if (!isManual) {
+      return undefined;
+    }
+    const qualifications = request.requirements ?? [];
+    if (!qualifications.length) {
+      return undefined;
+    }
+    let cancelled = false;
+    const payload = {
+      durationMinutes,
+      windowStart: request.windowStart ?? null,
+      windowEnd: request.windowEnd ?? null,
+      bayRequired: Boolean(request.bayRequired),
+      qualificationRequirements: qualifications,
+      ...(request.parts?.length ? { parts: request.parts } : {}),
+    };
+    api.availability
+      .feasibility(payload)
+      .then((result) => {
+        if (cancelled || !result || result.status !== 'available' || !result.suggestedStartAt) {
+          return;
+        }
+        if (startTouched.current || endTouched.current) {
+          return;
+        }
+        const suggested = new Date(result.suggestedStartAt);
+        if (request.dayKey && facilityDayKey(suggested) !== request.dayKey) {
+          return;
+        }
+        setStartAtInput(toFacilityInput(suggested));
+        setEndAtInput(toFacilityInput(new Date(suggested.getTime() + durationMinutes * 60000)));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isManual, request, durationMinutes]);
 
   const techAvailability = useResource(
     () =>
@@ -740,17 +783,8 @@ function ManualScheduleModal({ request, onClose, onDone }) {
     );
   };
 
-  const submit = async (event) => {
-    event.preventDefault();
+  const commit = async () => {
     setError(null);
-    if (timeError) {
-      setError(timeError);
-      return;
-    }
-    if (isManual && selectedTechIds.length === 0) {
-      setError('Select at least one technician for this task.');
-      return;
-    }
     setSaving(true);
     try {
       if (request.kind === 'reschedule') {
@@ -780,14 +814,127 @@ function ManualScheduleModal({ request, onClose, onDone }) {
     }
   };
 
+  const submit = (event) => {
+    event.preventDefault();
+    setError(null);
+    if (timeError) {
+      setError(timeError);
+      return;
+    }
+    if (isManual && selectedTechIds.length === 0) {
+      setError('Select at least one technician for this task.');
+      return;
+    }
+    if (isManual) {
+      setReviewing(true);
+      return;
+    }
+    void commit();
+  };
+
   const intro = isManual
     ? `Schedule ${request.workOrderCode ? `${request.workOrderCode} / ` : ''}${request.code} · ${request.title} from ${formatWhen(startIso)} to ${formatWhen(endIso)}?`
     : `Move ${request.workOrderCode ? `${request.workOrderCode} / ` : ''}${request.code} · ${request.title} from ${formatWhen(request.originalStartAt)} to ${formatWhen(startIso)}?`;
+  const selectedTechnicians = selectedTechIds
+    .map((id) => technicians.find((technician) => technician.id === id))
+    .filter(Boolean);
+  const selectedBay =
+    (bayAvailability.data ?? []).find((bay) => bay.id === bayId) ?? null;
+
+  if (isManual && reviewing) {
+    return (
+      <Modal
+        open
+        title="Proposed schedule"
+        micro={`${request.workOrderCode ?? 'Work order'} · ${request.code}`}
+        onClose={onClose}
+      >
+        <div className="form-grid">
+          <p className="confirm-message">
+            {`Approve this proposed schedule for ${request.code} · ${request.title}?`}
+          </p>
+          <dl className="detail-list">
+            <div>
+              <dt>Slot</dt>
+              <dd className="u-mono">
+                {formatWhen(startIso)} → {formatWhen(endIso)}
+              </dd>
+            </div>
+            <div>
+              <dt>Duration</dt>
+              <dd className="u-tabular">{durationMinutes} min</dd>
+            </div>
+            <div>
+              <dt>Technicians</dt>
+              <dd>
+                {selectedTechnicians.length
+                  ? selectedTechnicians
+                      .map((technician) => technician.name ?? technician.code)
+                      .join(', ')
+                  : 'None'}
+              </dd>
+            </div>
+            <div>
+              <dt>Bay</dt>
+              <dd>{selectedBay ? `${selectedBay.code} · ${selectedBay.name}` : 'None'}</dd>
+            </div>
+            {request.windowStart && request.windowEnd ? (
+              <div>
+                <dt>Requested window</dt>
+                <dd className="u-mono">
+                  {formatWhen(request.windowStart)} → {formatWhen(request.windowEnd)}
+                </dd>
+              </div>
+            ) : null}
+          </dl>
+          <p className="card-footnote">
+            Approving creates and approves the booking after the backend revalidates
+            technicians, bays, prerequisites and parts. Denying leaves nothing booked.
+          </p>
+          {error ? (
+            <div>
+              <p className="form-error" role="alert">
+                {error}
+              </p>
+              <button
+                type="button"
+                className="link-button"
+                onClick={() => {
+                  setError(null);
+                  setReviewing(false);
+                }}
+              >
+                Back to edit
+              </button>
+            </div>
+          ) : null}
+          <div className="form-actions">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={saving}
+              onClick={onClose}
+            >
+              Deny
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={saving}
+              onClick={commit}
+            >
+              {saving ? 'Saving…' : 'Approve schedule'}
+            </button>
+          </div>
+        </div>
+      </Modal>
+    );
+  }
 
   return (
     <Modal
       open
-      title={isManual ? 'Confirm manual schedule' : 'Confirm reschedule'}
+      title={isManual ? 'Schedule task' : 'Confirm reschedule'}
       micro={`${request.workOrderCode ?? 'Work order'} · ${request.code}`}
       onClose={onClose}
     >
@@ -798,7 +945,7 @@ function ManualScheduleModal({ request, onClose, onDone }) {
         </p>
         <p className="card-footnote">
           {isManual
-            ? 'Confirming creates and approves the booking after the backend revalidates technicians, bays, prerequisites and parts.'
+            ? 'Choose the slot and team, then review the proposed schedule before approving.'
             : 'Confirming updates the existing booking after the backend revalidates technicians, bays, prerequisites and parts.'}
         </p>
 
@@ -812,7 +959,10 @@ function ManualScheduleModal({ request, onClose, onDone }) {
               className="field"
               type="datetime-local"
               value={startAtInput}
-              onChange={(event) => setStartAtInput(event.target.value)}
+              onChange={(event) => {
+                startTouched.current = true;
+                setStartAtInput(event.target.value);
+              }}
               required
             />
           </div>
@@ -825,7 +975,10 @@ function ManualScheduleModal({ request, onClose, onDone }) {
               className="field"
               type="datetime-local"
               value={endAtInput}
-              onChange={(event) => setEndAtInput(event.target.value)}
+              onChange={(event) => {
+                endTouched.current = true;
+                setEndAtInput(event.target.value);
+              }}
               required
             />
           </div>
@@ -949,7 +1102,7 @@ function ManualScheduleModal({ request, onClose, onDone }) {
             Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={saving || Boolean(timeError)}>
-            {saving ? 'Saving…' : isManual ? 'Confirm schedule' : 'Confirm move'}
+            {saving ? 'Saving…' : isManual ? 'Review proposed schedule' : 'Confirm move'}
           </button>
         </div>
       </form>
@@ -1498,6 +1651,13 @@ export default function SchedulingPage() {
       windowEnd: task.windowEnd ?? null,
       requirements: task.qualificationRequirements ?? [],
       bayRequired: Boolean(task.bayRequired),
+      dayKey: targetDayKey ?? null,
+      parts: (task.parts ?? [])
+        .map((item) => ({
+          partId: String(item.partId?.id ?? item.partId?._id ?? item.partId ?? ''),
+          requiredQty: item.requiredQty,
+        }))
+        .filter((item) => item.partId && item.requiredQty > 0),
       startAt: defaults.startAt,
       endAt: defaults.endAt,
     });
@@ -1507,29 +1667,54 @@ export default function SchedulingPage() {
   useEffect(() => {
     if (!deepTaskId) {
       handledTaskRef.current = null;
-      return;
+      return undefined;
     }
     if (status !== 'ready' || handledTaskRef.current === deepTaskId) {
-      return;
+      return undefined;
     }
-    handledTaskRef.current = deepTaskId;
     const taskId = String(deepTaskId);
     const task = schedulableTasks.find((item) => String(item.id) === taskId) ?? null;
+    const rawTask = openTasks.find((item) => String(item.id) === taskId) ?? null;
     const liveItem = liveApprovedItems.find((item) => String(item.taskId) === taskId) ?? null;
     const proposedItem = proposedItems.find((item) => String(item.taskId) === taskId) ?? null;
-    const inProposal = proposedTaskIds.has(taskId);
     const inPalette = manualTasks.some((item) => String(item.id) === taskId);
 
-    if (!task && !liveItem && !proposedItem) {
+    if (!task && !rawTask && !liveItem && !proposedItem) {
+      handledTaskRef.current = deepTaskId;
       setNotice('That task is not available for manual scheduling.');
       clearDeepParams();
-      return;
+      return undefined;
     }
 
-    if (inProposal && !liveItem) {
-      setTab('Proposals');
-      return;
+    if (rawTask && !task) {
+      const workOrderId = String(rawTask.workOrderId?.id ?? rawTask.workOrderId ?? '');
+      const workOrder = workOrderById.get(workOrderId);
+      if (workOrder?.status === 'draft' && canWrite) {
+        handledTaskRef.current = deepTaskId;
+        (async () => {
+          try {
+            await api.workOrders.transition(workOrderId, 'open');
+            setNotice(`${workOrder.code ?? 'Work order'} opened for scheduling.`);
+            await reload();
+            openManual(rawTask);
+          } catch (failure) {
+            setActionError(failure.message);
+            clearDeepParams();
+          }
+        })();
+        return undefined;
+      }
+      handledTaskRef.current = deepTaskId;
+      setNotice(
+        workOrder?.status
+          ? `${rawTask.code} can't be scheduled while ${workOrder.code ?? 'its work order'} is ${workOrder.status}.`
+          : 'That task is not available for manual scheduling.',
+      );
+      clearDeepParams();
+      return undefined;
     }
+
+    handledTaskRef.current = deepTaskId;
 
     if (liveItem) {
       if (canWrite && !['in_progress', 'completed'].includes(liveItem.status)) {
@@ -1537,7 +1722,16 @@ export default function SchedulingPage() {
       } else {
         setTargetedTaskId(taskId);
       }
-      return;
+      return undefined;
+    }
+
+    if (proposedItem) {
+      if (canWrite && (deepAssign === '1' || deepReschedule === '1')) {
+        openReschedule(proposedItem, facilityDayKey(proposedItem.startAt));
+      } else {
+        setTab('Proposals');
+      }
+      return undefined;
     }
 
     if (task && inPalette) {
@@ -1546,16 +1740,17 @@ export default function SchedulingPage() {
       } else {
         setTargetedTaskId(taskId);
       }
-      return;
+      return undefined;
     }
 
     if (task) {
       setTargetedTaskId(taskId);
-      return;
+      return undefined;
     }
 
     setNotice('That task is not available for manual scheduling.');
     clearDeepParams();
+    return undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status, deepTaskId, deepAssign, deepReschedule, canWrite]);
 
@@ -1755,6 +1950,10 @@ export default function SchedulingPage() {
                     <div className="manual-task-list">
                       {group.tasks.map((task) => {
                         const inProposal = proposedTaskIds.has(String(task.id));
+                        const proposedItem =
+                          proposedItems.find(
+                            (item) => String(item.taskId) === String(task.id),
+                          ) ?? null;
                         const targeted = String(targetedTaskId ?? '') === String(task.id);
                         return (
                           <div
@@ -1782,7 +1981,25 @@ export default function SchedulingPage() {
                               </span>
                             </div>
                             {inProposal ? (
-                              <StatusTag tone="proposed">In proposal</StatusTag>
+                              canWrite && proposedItem ? (
+                                <span className="row-actions">
+                                  <StatusTag tone="proposed">In proposal</StatusTag>
+                                  <button
+                                    type="button"
+                                    className="btn btn-secondary btn-small"
+                                    onClick={() =>
+                                      openReschedule(
+                                        proposedItem,
+                                        facilityDayKey(proposedItem.startAt),
+                                      )
+                                    }
+                                  >
+                                    Reschedule
+                                  </button>
+                                </span>
+                              ) : (
+                                <StatusTag tone="proposed">In proposal</StatusTag>
+                              )
                             ) : canWrite ? (
                               <button
                                 type="button"
@@ -2258,7 +2475,10 @@ export default function SchedulingPage() {
         <ManualScheduleModal
           key={`${manualRequest.kind}-${manualRequest.taskId}-${new Date(manualRequest.startAt).getTime()}`}
           request={manualRequest}
-          onClose={() => setManualRequest(null)}
+          onClose={() => {
+            setManualRequest(null);
+            clearDeepParams();
+          }}
           onDone={finishManual}
         />
       ) : null}
