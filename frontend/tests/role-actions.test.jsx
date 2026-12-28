@@ -61,6 +61,49 @@ beforeEach(() => {
       if (target.includes('/auth/csrf')) {
         return reply({ token: 'test-token' });
       }
+      if (target.includes('/schedules')) {
+        return reply([
+          {
+            id: 'sched-1',
+            status: 'approved',
+            kind: 'manual',
+            approvedAt: new Date().toISOString(),
+            createdAt: new Date().toISOString(),
+            assignments: [
+              {
+                taskId: {
+                  id: 't1',
+                  code: 'T-01',
+                  title: 'Initial assessment',
+                  status: 'pending',
+                  workOrderId: { id: 'wo1', code: 'WO-0001' },
+                },
+                status: 'approved',
+                startAt: new Date(Date.now() + 3600 * 1000).toISOString(),
+                endAt: new Date(Date.now() + 7200 * 1000).toISOString(),
+                technicianIds: [{ id: 'r1', name: 'Ayesha Khan' }],
+                bayId: null,
+              },
+            ],
+          },
+        ]);
+      }
+      if (target.includes('/work-orders/wo1/activity')) {
+        return reply([]);
+      }
+      if (target.includes('/availability/feasibility')) {
+        return reply({
+          status: 'available',
+          reasons: [],
+          suggestedStartAt: new Date(Date.now() + 3600 * 1000).toISOString(),
+          eligibleTechnicians: [],
+          eligibleBays: [],
+          parts: [],
+        });
+      }
+      if (target.includes('/reference/qualifications')) {
+        return reply(['General', 'Electrical']);
+      }
       if (target.includes('/work-orders/wo1/availability')) {
         return reply({ workOrderId: 'wo1', tasks: [] });
       }
@@ -252,11 +295,13 @@ describe('work order write access', () => {
     expect(await screen.findByText('T-01')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add task' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Start work' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Complete work order' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByText('T-01').closest('a'));
     expect(await screen.findByText('Task information')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Start work' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Start work' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit task' })).not.toBeInTheDocument();
   });
 
   it('lets managers manage the work order and cancel tasks', async () => {
@@ -270,9 +315,11 @@ describe('work order write access', () => {
     expect(screen.getByRole('button', { name: 'Add task' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('T-01').closest('a'));
-    const actions = (await screen.findByText('Task information')).closest('.card');
-    expect(within(actions).getByRole('button', { name: 'Start work' })).toBeInTheDocument();
+    expect(await screen.findByText('Task information')).toBeInTheDocument();
+    const actions = screen.getByText('Task information').closest('.card');
+    expect(await within(actions).findByRole('button', { name: 'Start work' })).toBeInTheDocument();
     expect(within(actions).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit task' })).toBeInTheDocument();
   });
 });
 
@@ -331,8 +378,11 @@ describe('viewer read-only access', () => {
 
     fireEvent.click(screen.getByText('T-01').closest('a'));
     expect(await screen.findByText('Task information')).toBeInTheDocument();
+    expect(await screen.findByText('Ayesha Khan')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Start work' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Complete task' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit task' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Reschedule' })).not.toBeInTheDocument();
   });
 });

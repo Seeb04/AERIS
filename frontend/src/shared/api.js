@@ -267,6 +267,7 @@ export const api = {
     tasks: (id) => request(`/work-orders/${id}/tasks`),
     addTask: (id, payload) =>
       request(`/work-orders/${id}/tasks`, { method: 'POST', body: JSON.stringify(payload) }),
+    activity: (id) => request(`/work-orders/${id}/activity`),
   },
   tasks: {
     list: (params) => request(`/tasks${query(params)}`),
@@ -278,6 +279,11 @@ export const api = {
       request(`/tasks/${id}/status`, {
         method: 'POST',
         body: JSON.stringify({ status, progressPercent }),
+      }),
+    progress: (id, progressPercent) =>
+      request(`/tasks/${id}/progress`, {
+        method: 'PATCH',
+        body: JSON.stringify({ progressPercent }),
       }),
     setPrerequisites: (id, prerequisites) =>
       request(`/tasks/${id}/prerequisites`, {

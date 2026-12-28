@@ -32,7 +32,7 @@ export function emptyTaskForm(task = null) {
     parts: (task.parts ?? [])
       .filter((item) => item.partId)
       .map((item) => ({
-        partId: String(item.partId?._id ?? item.partId ?? ''),
+        partId: String(item.partId?.id ?? item.partId?._id ?? item.partId ?? ''),
         quantity: item.requiredQty ?? item.quantity ?? 1,
       })),
   };
@@ -126,6 +126,7 @@ export default function TaskFormFields({
   parts = [],
   lockedFields = [],
   lockNote = '',
+  titleLabel = 'Title',
 }) {
   const prefix = useId();
   const [customRows, setCustomRows] = useState(() => new Set());
@@ -158,7 +159,7 @@ export default function TaskFormFields({
       <div className="form-row">
         <div>
           <label className="field-label" htmlFor={`${prefix}-title`}>
-            Title
+            {titleLabel}
           </label>
           <input
             id={`${prefix}-title`}

@@ -1,14 +1,19 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
 import { api } from '../../shared/api.js';
+import AssignmentChip from '../../shared/AssignmentChip.jsx';
 import { useViewerRole } from '../../shared/auth.jsx';
 import { money } from '../../shared/format.js';
 import {
   canAdvanceTask,
   canManageRecords,
 } from '../../shared/permissions.js';
-import { formatDateTime as formatWhen } from '../../shared/time.js';
+import {
+  formatDateTime as formatWhen,
+  formatTime,
+  fromFacilityInput,
+} from '../../shared/time.js';
 import { useResource } from '../../shared/useResource.js';
 import {
   Alert,
@@ -24,6 +29,9 @@ import {
   TableSkeleton,
   Tabs,
 } from '../../shared/ui.jsx';
+
+import FeasibilityPanel from './FeasibilityPanel.jsx';
+import TaskFormFields, { emptyTaskForm, parseTaskForm } from './TaskFormFields.jsx';
 
 const TONES = {
   draft: 'draft',
@@ -45,6 +53,22 @@ const LABELS = {
   pending: 'Pending',
 };
 
+const PRIORITY_LABELS = {
+  low: 'Low',
+  normal: 'Normal',
+  high: 'High',
+  urgent: 'Urgent',
+};
+
+const BOOKING_LOCKED_FIELDS = [
+  'durationMinutes',
+  'windowStart',
+  'windowEnd',
+  'bayRequired',
+  'qualifications',
+  'parts',
+];
+
 function Status({ value }) {
   return <StatusTag tone={TONES[value] ?? 'requested'}>{LABELS[value] ?? value}</StatusTag>;
 }
@@ -59,65 +83,261 @@ function supplyPriceMinor(part) {
   return part?.defaultBillingPriceMinor ?? 0;
 }
 
-function parseQualifications(value) {
-  return value
-    .split(',')
-    .map((chunk) => chunk.trim())
-    .filter(Boolean)
-    .map((chunk) => {
-      const [qualification, count] = chunk.split(':').map((part) => part.trim());
-      return { qualification, count: Number(count ?? 1) };
-    })
-    .filter((item) => item.qualification && Number.isFinite(item.count) && item.count > 0);
+function taskIdOf(assignment) {
+  return String(assignment?.taskId?.id ?? assignment?.taskId ?? '');
 }
 
-function buildTaskPayload(form, requirements) {
-  const payload = {
-    title: form.title,
-    durationMinutes: Number(form.durationMinutes),
-    bayRequired: Boolean(form.bayRequired),
+function approvedBookingFor(taskId, schedules) {
+  const matches = [];
+  for (const schedule of schedules ?? []) {
+    if (schedule.status !== 'approved') {
+      continue;
+    }
+    for (const assignment of schedule.assignments ?? []) {
+      if (assignment.status !== 'approved' || taskIdOf(assignment) !== String(taskId)) {
+        continue;
+      }
+      matches.push({ ...assignment, schedule });
+    }
+  }
+  matches.sort(
+    (left, right) =>
+      new Date(right.schedule.approvedAt ?? 0) - new Date(left.schedule.approvedAt ?? 0),
+  );
+  return matches[0] ?? null;
+}
+
+function liveBookingFor(taskId, schedules, task) {
+  if (task && ['completed', 'cancelled'].includes(task.status)) {
+    return null;
+  }
+  return approvedBookingFor(taskId, schedules);
+}
+
+function latestProposalFor(taskId, schedules) {
+  const matches = [];
+  for (const schedule of schedules ?? []) {
+    if (schedule.status !== 'proposed') {
+      continue;
+    }
+    for (const assignment of schedule.assignments ?? []) {
+      if (assignment.status === 'superseded' || taskIdOf(assignment) !== String(taskId)) {
+        continue;
+      }
+      matches.push({ ...assignment, schedule });
+    }
+  }
+  matches.sort(
+    (left, right) =>
+      new Date(right.schedule.createdAt ?? 0) - new Date(left.schedule.createdAt ?? 0),
+  );
+  return matches[0] ?? null;
+}
+
+function technicianNames(assignment) {
+  return (assignment?.technicianIds ?? []).map(
+    (technician) => technician?.name ?? technician?.code ?? String(technician),
+  );
+}
+
+function chipForTask(task, schedules) {
+  if (task.status === 'completed') {
+    return { state: 'completed' };
+  }
+  if (task.status === 'cancelled') {
+    return null;
+  }
+  if (task.status === 'in_progress') {
+    return { state: 'in_progress', progress: task.progressPercent ?? 0 };
+  }
+  const live = liveBookingFor(task.id, schedules, task);
+  if (live) {
+    return { state: 'booked', at: live.startAt, technician: technicianNames(live)[0] ?? null };
+  }
+  const proposal = latestProposalFor(task.id, schedules);
+  if (proposal) {
+    return { state: 'proposed', at: proposal.startAt };
+  }
+  return { state: 'unassigned' };
+}
+
+function chipKey(task, schedules) {
+  if (task.status === 'completed') return 'completed';
+  if (task.status === 'cancelled') return 'cancelled';
+  if (task.status === 'in_progress') return 'in_progress';
+  const live = liveBookingFor(task.id, schedules, task);
+  if (live) return 'booked';
+  return latestProposalFor(task.id, schedules) ? 'proposed' : 'unassigned';
+}
+
+function ConfirmButton({
+  label,
+  confirmLabel = 'Confirm',
+  busy = false,
+  disabled = false,
+  className = 'btn btn-secondary',
+  onConfirm,
+}) {
+  const [confirming, setConfirming] = useState(false);
+  if (!confirming) {
+    return (
+      <button
+        type="button"
+        className={className}
+        disabled={busy || disabled}
+        onClick={() => setConfirming(true)}
+      >
+        {label}
+      </button>
+    );
+  }
+  return (
+    <span className="row-actions">
+      <button
+        type="button"
+        className="btn btn-primary"
+        disabled={busy}
+        onClick={async () => {
+          await onConfirm();
+          setConfirming(false);
+        }}
+      >
+        {confirmLabel}
+      </button>
+      <button
+        type="button"
+        className="btn btn-secondary"
+        disabled={busy}
+        onClick={() => setConfirming(false)}
+      >
+        Keep
+      </button>
+    </span>
+  );
+}
+
+function startVarianceLabel(plannedStart, actualStart) {
+  if (!plannedStart || !actualStart) {
+    return '—';
+  }
+  const minutes = Math.round(
+    (new Date(actualStart).getTime() - new Date(plannedStart).getTime()) / 60000,
+  );
+  if (minutes === 0) {
+    return 'On time';
+  }
+  return minutes > 0 ? `${minutes} min late` : `${-minutes} min early`;
+}
+
+function taskDraftFromTask(task) {
+  return {
+    durationMinutes: task.durationMinutes,
+    windowStart: task.windowStart ?? null,
+    windowEnd: task.windowEnd ?? null,
+    bayRequired: Boolean(task.bayRequired),
+    qualificationRequirements: task.qualificationRequirements ?? [],
+    parts: (task.parts ?? [])
+      .map((item) => ({
+        partId: String(item.partId?.id ?? item.partId?._id ?? item.partId ?? ''),
+        requiredQty: item.requiredQty,
+      }))
+      .filter((item) => item.partId && item.requiredQty > 0),
   };
-  const qualifications = parseQualifications(form.qualifications);
-  if (qualifications.length) {
-    payload.qualificationRequirements = qualifications;
-  }
-  const selectedParts = requirements
-    .filter((requirement) => requirement.partId)
-    .map((requirement) => ({
-      partId: requirement.partId,
-      requiredQty: Number(requirement.quantity),
-    }));
-  if (selectedParts.length) {
-    payload.parts = selectedParts;
-  }
-  return payload;
 }
 
-function TaskView({ id, onBack }) {
+function TaskFormModal({
+  heading,
+  submitLabel,
+  initialForm,
+  excludeTaskId = null,
+  lockedFields = [],
+  lockNote = '',
+  parts = [],
+  onClose,
+  onSubmit,
+}) {
+  const [form, setForm] = useState(initialForm);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+  const [showErrors, setShowErrors] = useState(false);
+  const [feasibility, setFeasibility] = useState(null);
+  const reference = useResource(() => api.reference.qualifications(), []);
+  const { payload, errors } = parseTaskForm(form);
+
+  const submit = async (event) => {
+    event.preventDefault();
+    setShowErrors(true);
+    if (errors.length > 0) {
+      setError(errors[0]);
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await onSubmit(payload, feasibility);
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal open title={heading} micro="Maintenance" onClose={onClose}>
+      <form className="form-grid" onSubmit={submit} noValidate>
+        <TaskFormFields
+          form={form}
+          onChange={setForm}
+          qualifications={reference.data ?? []}
+          parts={parts}
+          lockedFields={lockedFields}
+          lockNote={lockNote}
+          titleLabel="Task title"
+        />
+        <FeasibilityPanel
+          draft={errors.length === 0 ? payload : null}
+          excludeTaskId={excludeTaskId}
+          onResult={setFeasibility}
+        />
+        {showErrors && errors.length > 0 ? (
+          <p className="form-error">{errors.join(' ')}</p>
+        ) : null}
+        {error ? <p className="form-error">{error}</p> : null}
+        <div className="form-actions">
+          <button type="button" className="btn btn-secondary" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={saving}>
+            {saving ? 'Saving…' : submitLabel}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function TaskView({ id, onBack, parts = [] }) {
   const role = useViewerRole();
   const canWrite = canManageRecords(role);
   const canAdvance = canAdvanceTask(role);
   const { status, data: task, error, reload } = useResource(() => api.tasks.get(id), [id]);
   const workOrderId = task?.workOrderId?.id ?? task?.workOrderId;
-  const availability = useResource(
-    () =>
-      workOrderId
-        ? api.workOrders.availability(workOrderId)
-        : Promise.resolve(null),
-    [workOrderId],
-  );
-  const availabilityInfo = (availability.data?.tasks ?? []).find(
-    (item) => String(item.taskId) === String(task?.id),
-  );
   const relatedTasks = useResource(
     () => (workOrderId ? api.workOrders.tasks(workOrderId) : Promise.resolve([])),
     [workOrderId],
   );
-  const schedules = useResource(() => api.schedules.list({ taskId: id }), [id]);
+  const schedules = useResource(
+    () => api.schedules.list({ taskId: id, status: 'approved,proposed' }),
+    [id],
+  );
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState(null);
   const [prerequisiteId, setPrerequisiteId] = useState('');
   const [prereqSaving, setPrereqSaving] = useState(false);
+  const [progressInput, setProgressInput] = useState('');
+  const [progressSaving, setProgressSaving] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [notice, setNotice] = useState(null);
 
   const transition = async (next) => {
     setBusy(true);
@@ -145,6 +365,24 @@ function TaskView({ id, onBack }) {
     }
   };
 
+  const saveProgress = async () => {
+    const value = Number(progressInput);
+    if (!Number.isInteger(value) || value < 1 || value > 99) {
+      setActionError('Progress must be a whole number from 1 to 99.');
+      return;
+    }
+    setProgressSaving(true);
+    setActionError(null);
+    try {
+      await api.tasks.progress(id, value);
+      await reload();
+    } catch (failure) {
+      setActionError(failure.message);
+    } finally {
+      setProgressSaving(false);
+    }
+  };
+
   if (status === 'loading') {
     return <BlockSkeleton />;
   }
@@ -157,6 +395,25 @@ function TaskView({ id, onBack }) {
   }
 
   const workOrder = task.workOrderId;
+  const scheduleList = schedules.data ?? [];
+  const liveBooking = liveBookingFor(id, scheduleList, task);
+  const agreedBooking = approvedBookingFor(id, scheduleList);
+  const proposal = latestProposalFor(id, scheduleList);
+  const isClosed = ['completed', 'cancelled'].includes(task.status);
+  const liveTeam = liveBooking ? technicianNames(liveBooking) : [];
+  const agreedTeam = agreedBooking ? technicianNames(agreedBooking) : [];
+  const hasStarted = Boolean(task.startedAt);
+  const showTiming = Boolean(agreedBooking && (liveBooking || hasStarted));
+  let actualDuration = '—';
+  if (task.startedAt && task.completedAt) {
+    const minutes = Math.round(
+      (new Date(task.completedAt).getTime() - new Date(task.startedAt).getTime()) / 60000,
+    );
+    actualDuration = `${minutes} min (planned ${task.durationMinutes} min)`;
+  }
+  const progressValue =
+    progressInput === '' ? String(task.progressPercent ?? 50) : progressInput;
+
   return (
     <div className="page">
       <button type="button" className="back-link" onClick={onBack}>
@@ -166,12 +423,31 @@ function TaskView({ id, onBack }) {
         breadcrumb={`Work Orders / ${workOrder?.code ?? ''} / ${task.code}`}
         title={task.title}
         context={`${task.code} · ${task.durationMinutes} minutes`}
-        actions={<Status value={task.status} />}
+        actions={
+          <span className="row-actions">
+            {canWrite && !isClosed ? (
+              <button
+                type="button"
+                className="btn btn-secondary btn-small"
+                onClick={() => setEditing(true)}
+              >
+                Edit task
+              </button>
+            ) : null}
+            <Status value={task.status} />
+          </span>
+        }
       />
 
       {actionError ? (
-        <Alert tone="conflict" title="The transition was rejected">
+        <Alert tone="conflict" title="The task update was rejected">
           {actionError}
+        </Alert>
+      ) : null}
+
+      {notice ? (
+        <Alert tone="info" title="Task updated">
+          {notice}
         </Alert>
       ) : null}
 
@@ -196,13 +472,21 @@ function TaskView({ id, onBack }) {
             <div>
               <dt>Requested window</dt>
               <dd className="u-mono">
-                {task.windowStart ? `${formatWhen(task.windowStart)} → ${formatWhen(task.windowEnd)}` : 'Not requested'}
+                {task.windowStart
+                  ? `${formatWhen(task.windowStart)} → ${formatWhen(task.windowEnd)}`
+                  : 'Not requested'}
               </dd>
             </div>
             <div>
               <dt>Bay required</dt>
               <dd>{task.bayRequired ? 'Yes' : 'No'}</dd>
             </div>
+            {task.description ? (
+              <div>
+                <dt>Description</dt>
+                <dd>{task.description}</dd>
+              </div>
+            ) : null}
             <div>
               <dt>Prerequisites</dt>
               <dd>
@@ -211,7 +495,7 @@ function TaskView({ id, onBack }) {
                     {task.prerequisites.map((item) => (
                       <span className="prereq-chip" key={item.id ?? item.code}>
                         <span className="u-mono">{item.code}</span>
-                        {canWrite && !['completed', 'cancelled'].includes(task.status) ? (
+                        {canWrite && !isClosed ? (
                           <button
                             type="button"
                             aria-label={`Remove prerequisite ${item.code}`}
@@ -233,12 +517,13 @@ function TaskView({ id, onBack }) {
                 ) : (
                   'None'
                 )}
-                {canWrite && !['completed', 'cancelled'].includes(task.status) ? (
+                {canWrite && !isClosed ? (
                   <span className="prereq-add">
                     <select
                       className="field"
                       aria-label="Add prerequisite"
                       value={prerequisiteId}
+                      disabled={Boolean(liveBooking)}
                       onChange={(event) => setPrerequisiteId(event.target.value)}
                     >
                       <option value="">Add prerequisite…</option>
@@ -259,7 +544,7 @@ function TaskView({ id, onBack }) {
                     <button
                       type="button"
                       className="btn btn-secondary btn-small"
-                      disabled={!prerequisiteId || prereqSaving}
+                      disabled={!prerequisiteId || prereqSaving || Boolean(liveBooking)}
                       onClick={() => {
                         savePrerequisites([
                           ...(task.prerequisites ?? []).map((row) => String(row.id)),
@@ -270,6 +555,11 @@ function TaskView({ id, onBack }) {
                     >
                       Add
                     </button>
+                    {liveBooking ? (
+                      <span className="card-footnote">
+                        Reschedule the booking before adding prerequisites.
+                      </span>
+                    ) : null}
                   </span>
                 ) : null}
               </dd>
@@ -280,8 +570,34 @@ function TaskView({ id, onBack }) {
             </div>
           </dl>
 
+          {task.status === 'in_progress' && canAdvance ? (
+            <div className="form-inline-actions">
+              <label className="field-label" htmlFor="task-progress-input">
+                Update progress
+              </label>
+              <input
+                id="task-progress-input"
+                className="field u-tabular"
+                type="number"
+                min="1"
+                max="99"
+                value={progressValue}
+                onChange={(event) => setProgressInput(event.target.value)}
+                aria-label="Progress percent"
+              />
+              <button
+                type="button"
+                className="btn btn-secondary btn-small"
+                disabled={progressSaving}
+                onClick={saveProgress}
+              >
+                Update progress
+              </button>
+            </div>
+          ) : null}
+
           <div className="form-actions">
-            {canAdvance && (task.status === 'pending' || task.status === 'scheduled') ? (
+            {canAdvance && (task.status === 'pending' || task.status === 'scheduled') && liveBooking ? (
               <button
                 type="button"
                 className="btn btn-secondary"
@@ -290,6 +606,9 @@ function TaskView({ id, onBack }) {
               >
                 Start work
               </button>
+            ) : null}
+            {canAdvance && (task.status === 'pending' || task.status === 'scheduled') && !liveBooking ? (
+              <span className="section-hint">A live booking is required before work can start.</span>
             ) : null}
             {canAdvance && task.status === 'in_progress' ? (
               <button
@@ -302,76 +621,153 @@ function TaskView({ id, onBack }) {
               </button>
             ) : null}
             {canWrite && ['pending', 'scheduled', 'in_progress'].includes(task.status) ? (
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={busy}
-                onClick={() => transition('cancelled')}
-              >
-                Cancel
-              </button>
+              <ConfirmButton
+                label="Cancel"
+                confirmLabel="Confirm cancel"
+                busy={busy}
+                onConfirm={() => transition('cancelled')}
+              />
             ) : null}
           </div>
         </Card>
 
         <Card>
-          <SectionHeader
-            title="Resource availability"
-            hint="Checked against approved bookings for the requested window"
-          />
-          {availability.status === 'loading' ? (
-            <p className="loading-line">Checking recorded availability…</p>
-          ) : null}
-          {availability.status === 'error' ? (
-            <Alert tone="conflict" title="Could not check availability">
-              {availability.error?.message}
-            </Alert>
-          ) : null}
-          {availability.status === 'ready' ? (
-            availabilityInfo ? (
-              <>
-                <p>
-                  <StatusTag
-                    tone={
-                      availabilityInfo.status === 'available'
-                        ? 'approved'
-                        : availabilityInfo.status === 'conflict'
-                          ? 'conflict'
-                          : 'draft'
-                    }
-                  >
-                    {availabilityInfo.status === 'available'
-                      ? 'Available'
-                      : availabilityInfo.status === 'conflict'
-                        ? 'Conflict'
-                        : 'Unchecked'}
-                  </StatusTag>
-                </p>
-                {availabilityInfo.reasons?.length ? (
-                  <ul className="detail-list">
-                    {availabilityInfo.reasons.map((reason) => (
-                      <li key={reason}>{reason}</li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="card-footnote">
-                    No blocking resource is recorded for the requested window.
-                  </p>
-                )}
-                {availabilityInfo.window?.startAt ? (
-                  <p className="card-footnote u-mono">
-                    Window {formatWhen(availabilityInfo.window.startAt)} →{' '}
-                    {formatWhen(availabilityInfo.window.endAt)}
-                  </p>
-                ) : null}
-              </>
+          <SectionHeader title="Assignment" hint="The live booking or the best available slot" />
+          {isClosed ? (
+            agreedBooking ? (
+              <dl className="detail-list">
+                <div>
+                  <dt>Booked slot</dt>
+                  <dd className="u-mono">
+                    {formatWhen(agreedBooking.startAt)} → {formatWhen(agreedBooking.endAt)}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Technicians</dt>
+                  <dd>{agreedTeam.join(', ') || 'None'}</dd>
+                </div>
+                <div>
+                  <dt>Status</dt>
+                  <dd>
+                    <Status value={task.status} />
+                  </dd>
+                </div>
+              </dl>
             ) : (
-              <p className="card-footnote">
-                No availability result is recorded for this task yet.
-              </p>
+              <p className="card-footnote">No approved booking is recorded for this task.</p>
             )
-          ) : null}
+          ) : liveBooking ? (
+            <>
+              <dl className="detail-list">
+                <div>
+                  <dt>Booked slot</dt>
+                  <dd className="u-mono">
+                    {formatWhen(liveBooking.startAt)} → {formatWhen(liveBooking.endAt)}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Technicians</dt>
+                  <dd>{liveTeam.join(', ') || 'None'}</dd>
+                </div>
+                <div>
+                  <dt>Bay</dt>
+                  <dd>{liveBooking.bayId?.code ?? 'None'}</dd>
+                </div>
+                <div>
+                  <dt>Schedule</dt>
+                  <dd>
+                    <span className="u-mono">
+                      {String(liveBooking.schedule.id).slice(-6).toUpperCase()}
+                    </span>{' '}
+                    <StatusTag tone="approved">Approved</StatusTag>
+                  </dd>
+                </div>
+              </dl>
+              {canWrite ? (
+                <div className="form-actions">
+                  <Link
+                    className="btn btn-secondary btn-small"
+                    to={`/scheduling?task=${id}&reschedule=1`}
+                  >
+                    Reschedule
+                  </Link>
+                </div>
+              ) : null}
+            </>
+          ) : proposal ? (
+            <>
+              <dl className="detail-list">
+                <div>
+                  <dt>Proposed slot</dt>
+                  <dd className="u-mono">
+                    {formatWhen(proposal.startAt)} → {formatWhen(proposal.endAt)}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Technicians</dt>
+                  <dd>{technicianNames(proposal).join(', ') || 'None'}</dd>
+                </div>
+                <div>
+                  <dt>Bay</dt>
+                  <dd>{proposal.bayId?.code ?? 'None'}</dd>
+                </div>
+                <div>
+                  <dt>Status</dt>
+                  <dd>
+                    <StatusTag tone="proposed">Awaiting approval</StatusTag>
+                  </dd>
+                </div>
+              </dl>
+            </>
+          ) : (
+            <>
+              <FeasibilityPanel
+                draft={taskDraftFromTask(task)}
+                excludeTaskId={task.id}
+              />
+              {canWrite ? (
+                <div className="form-actions">
+                  <Link
+                    className="btn btn-primary btn-small"
+                    to={`/scheduling?task=${id}&assign=1`}
+                  >
+                    Schedule task
+                  </Link>
+                </div>
+              ) : null}
+            </>
+          )}
         </Card>
+
+        {showTiming ? (
+          <Card>
+            <SectionHeader title="Timing" hint="Planned slot against what actually happened" />
+            <dl className="detail-list">
+              <div>
+                <dt>Planned slot</dt>
+                <dd className="u-mono">
+                  {formatWhen(agreedBooking.startAt)} → {formatTime(agreedBooking.endAt)}
+                </dd>
+              </div>
+              <div>
+                <dt>Started (actual)</dt>
+                <dd className="u-mono">{task.startedAt ? formatWhen(task.startedAt) : '—'}</dd>
+              </div>
+              <div>
+                <dt>Finished (actual)</dt>
+                <dd className="u-mono">{task.completedAt ? formatWhen(task.completedAt) : '—'}</dd>
+              </div>
+              <div>
+                <dt>Start variance</dt>
+                <dd>{startVarianceLabel(agreedBooking.startAt, task.startedAt)}</dd>
+              </div>
+              <div>
+                <dt>Actual duration</dt>
+                <dd>{actualDuration}</dd>
+              </div>
+            </dl>
+          </Card>
+        ) : null}
 
         <Card>
           <SectionHeader title="Staffing and parts" hint="Requirements recorded by Maintenance" />
@@ -386,258 +782,143 @@ function TaskView({ id, onBack }) {
                   : 'None specified'}
               </dd>
             </div>
-            <div>
-              <dt>Parts</dt>
-              <dd>
-                {task.parts?.length
-                  ? task.parts
-                      .map((item) => `${item.requiredQty} × ${item.partId?.sku ?? 'part'}`)
-                      .join(', ')
-                  : 'No requirement'}
-              </dd>
-            </div>
           </dl>
-          <p className="card-footnote">
-            Resource checks and approved assignments are produced by the Scheduling layer. A
-            requirement here is not a booking.
-          </p>
-        </Card>
-
-        <Card>
-          <SectionHeader
-            title="Booking"
-            hint="Approved schedule assignment for this task"
-            action={
-              <Link className="link-button" to="/scheduling">
-                Open scheduling
-              </Link>
-            }
-          />
-          {schedules.status === 'ready' ? (
-            (() => {
-              const booking = (schedules.data ?? [])
-                .flatMap((schedule) =>
-                  (schedule.assignments ?? [])
-                    .filter(
-                      (assignment) =>
-                        String(assignment.taskId?.id ?? assignment.taskId) === String(id),
-                    )
-                    .map((assignment) => ({ ...assignment, schedule })),
-                )
-                .at(0);
-              if (!booking) {
-                return (
-                  <p className="card-footnote">
-                    This task is not booked yet. Assign staff and a time from Scheduling.
-                  </p>
-                );
-              }
-              return (
-                <dl className="detail-list">
-                  <div>
-                    <dt>Window</dt>
-                    <dd className="u-mono">
-                      {formatWhen(booking.startAt)} → {formatWhen(booking.endAt)}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Technicians</dt>
-                    <dd>
-                      {(booking.technicianIds ?? [])
-                        .map((tech) => tech.name ?? tech.code)
-                        .join(', ') || 'None'}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Bay</dt>
-                    <dd>{booking.bayId?.code ?? 'None'}</dd>
-                  </div>
-                  <div>
-                    <dt>Schedule</dt>
-                    <dd>
-                      <span className="u-mono">
-                        {String(booking.schedule.id).slice(-6).toUpperCase()}
-                      </span>{' '}
-                      <StatusTag
-                        tone={booking.schedule.status === 'approved' ? 'approved' : 'proposed'}
-                      >
-                        {booking.schedule.status}
-                      </StatusTag>
-                    </dd>
-                  </div>
-                </dl>
-              );
-            })()
+          {task.parts?.length ? (
+            <DataTable
+              columns={[
+                {
+                  key: 'sku',
+                  label: 'Part',
+                  render: (row) => (
+                    <span className="u-mono">{row.partId?.sku ?? '—'}</span>
+                  ),
+                },
+                { key: 'requiredQty', label: 'Required', align: 'right' },
+                { key: 'reservedQty', label: 'Reserved', align: 'right' },
+                { key: 'issuedQty', label: 'Issued', align: 'right' },
+              ]}
+              rows={task.parts}
+            />
           ) : (
-            <p className="loading-line">Checking recorded bookings…</p>
+            <p className="card-footnote">No parts required.</p>
           )}
         </Card>
       </div>
+
+      {editing ? (
+        <TaskFormModal
+          heading="Edit task"
+          submitLabel="Save task"
+          initialForm={emptyTaskForm(task)}
+          excludeTaskId={task.id}
+          lockedFields={liveBooking ? BOOKING_LOCKED_FIELDS : []}
+          lockNote={
+            liveBooking
+              ? 'Cancel or reschedule the booking before changing timing, requirements or parts.'
+              : ''
+          }
+          parts={parts}
+          onClose={() => setEditing(false)}
+          onSubmit={async (payload) => {
+            await api.tasks.update(id, payload);
+            setEditing(false);
+            await reload();
+            setNotice(`${task.code} updated.`);
+          }}
+        />
+      ) : null}
     </div>
   );
 }
 
-function AddTaskModal({ open, onClose, workOrderId, onCreated, parts = [] }) {
-  const [form, setForm] = useState({
-    title: '',
-    durationMinutes: '60',
-    qualifications: '',
-    bayRequired: false,
-  });
-  const [requirements, setRequirements] = useState([]);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState(null);
-
-  const submit = async (event) => {
-    event.preventDefault();
-    setSaving(true);
-    setError(null);
-    try {
-      await api.workOrders.addTask(workOrderId, buildTaskPayload(form, requirements));
-      setForm({ title: '', durationMinutes: '60', qualifications: '', bayRequired: false });
-      setRequirements([]);
-      onClose();
-      await onCreated();
-    } catch (failure) {
-      setError(failure.message);
-    } finally {
-      setSaving(false);
+function activityLabel(row) {
+  const meta = row.metadata ?? {};
+  const code = meta.taskCode ?? meta.code;
+  switch (row.action) {
+    case 'work_order.created':
+      return 'Work order created';
+    case 'work_order.opened':
+      return 'Work order opened';
+    case 'work_order.completed':
+      return 'Work order completed';
+    case 'work_order.cancelled':
+      return 'Work order cancelled';
+    case 'task.created':
+      return `${code ?? 'Task'} created`;
+    case 'task.updated':
+      return `${code ?? 'Task'} updated`;
+    case 'task.started':
+      return `${code ?? 'Task'} started`;
+    case 'task.completed':
+      return `${code ?? 'Task'} completed`;
+    case 'task.cancelled':
+      return `${code ?? 'Task'} cancelled`;
+    case 'task.progress_updated':
+      return `${code ?? 'Task'} progress ${meta.progressPercent ?? ''}%`;
+    case 'task.prerequisites_updated':
+      return `${code ?? 'Task'} prerequisites updated`;
+    case 'schedule.approved':
+      return 'Schedule approved';
+    case 'schedule.rescheduled':
+      return 'Schedule rescheduled';
+    case 'schedule.repair_proposed':
+      return 'Repair proposed';
+    case 'parts.issued':
+      return 'Parts issued';
+    case 'parts.released':
+      return 'Parts released';
+    default: {
+      const text = String(row.action ?? '').replace(/[._]/g, ' ');
+      return text ? text[0].toUpperCase() + text.slice(1) : 'Event';
     }
-  };
+  }
+}
 
-  return (
-    <Modal open={open} title="Add task" micro="Maintenance" onClose={onClose}>
-      <form className="form-grid" onSubmit={submit}>
-        <label className="field-label" htmlFor="task-title">
-          Task title
-        </label>
-        <input
-          id="task-title"
-          className="field"
-          value={form.title}
-          onChange={(event) =>
-            setForm((current) => ({ ...current, title: event.target.value }))
-          }
-          required
-        />
-
-        <label className="field-label" htmlFor="task-duration">
-          Duration (minutes)
-        </label>
-        <input
-          id="task-duration"
-          className="field u-tabular"
-          type="number"
-          min="1"
-          value={form.durationMinutes}
-          onChange={(event) =>
-            setForm((current) => ({ ...current, durationMinutes: event.target.value }))
-          }
-          required
-        />
-
-        <label className="field-label" htmlFor="task-qualifications">
-          Qualification slots (name:count, comma separated)
-        </label>
-        <input
-          id="task-qualifications"
-          className="field"
-          placeholder="Electrical:1, General:2"
-          value={form.qualifications}
-          onChange={(event) =>
-            setForm((current) => ({ ...current, qualifications: event.target.value }))
-          }
-        />
-
-        <label className="checkbox-row" htmlFor="task-bay">
-          <input
-            id="task-bay"
-            type="checkbox"
-            checked={form.bayRequired}
-            onChange={(event) =>
-              setForm((current) => ({ ...current, bayRequired: event.target.checked }))
-            }
-          />
-          Requires a maintenance bay
-        </label>
-
-        <label className="field-label">Parts requirements</label>
-        <div className="part-list">
-          {requirements.map((requirement, index) => (
-            <div className="part-row" key={index}>
-              <select
-                className="field"
-                value={requirement.partId}
-                aria-label={`Part ${index + 1}`}
-                onChange={(event) =>
-                  setRequirements((current) =>
-                    current.map((item, position) =>
-                      position === index ? { ...item, partId: event.target.value } : item,
-                    ),
-                  )
-                }
-              >
-                <option value="">Select a part</option>
-                {parts.map((part) => (
-                  <option key={part.id} value={part.id}>
-                    {part.sku} · {part.name}
-                  </option>
-                ))}
-              </select>
-              <input
-                className="field u-tabular"
-                type="number"
-                min="1"
-                value={requirement.quantity}
-                aria-label={`Part ${index + 1} quantity`}
-                onChange={(event) =>
-                  setRequirements((current) =>
-                    current.map((item, position) =>
-                      position === index ? { ...item, quantity: event.target.value } : item,
-                    ),
-                  )
-                }
-              />
-              <button
-                type="button"
-                className="line-remove"
-                aria-label={`Remove part ${index + 1}`}
-                onClick={() =>
-                  setRequirements((current) => current.filter((_, position) => position !== index))
-                }
-              >
-                ×
-              </button>
-            </div>
-          ))}
-        </div>
-        {parts.length === 0 ? (
-          <p className="section-hint">No catalog parts are recorded yet.</p>
-        ) : (
-          <button
-            type="button"
-            className="link-button part-add"
-            onClick={() =>
-              setRequirements((current) => [...current, { partId: '', quantity: '1' }])
-            }
-          >
-            Add part requirement
-          </button>
-        )}
-
-        {error ? <p className="form-error">{error}</p> : null}
-
-        <div className="form-actions">
-          <button type="button" className="btn btn-secondary" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" className="btn btn-primary" disabled={saving}>
-            {saving ? 'Saving…' : 'Add task'}
-          </button>
-        </div>
-      </form>
-    </Modal>
-  );
+function activityDetails(row) {
+  const meta = row.metadata ?? {};
+  const bits = [];
+  if (row.action === 'work_order.created') {
+    if (meta.code) bits.push(meta.code);
+    if (meta.taskCount != null) bits.push(`${meta.taskCount} task${meta.taskCount === 1 ? '' : 's'}`);
+    return bits.join(' · ');
+  }
+  if (row.action.startsWith('work_order.')) {
+    return meta.code ?? '';
+  }
+  if (row.action.startsWith('task.')) {
+    if (meta.title) bits.push(meta.title);
+    if (meta.fields?.length) bits.push(`changed ${meta.fields.join(', ')}`);
+    if (row.action === 'task.progress_updated' && meta.progressPercent != null) {
+      bits.push(`${meta.progressPercent}%`);
+    }
+    if (row.action === 'task.prerequisites_updated' && Array.isArray(meta.prerequisites)) {
+      bits.push(`${meta.prerequisites.length} prerequisite${meta.prerequisites.length === 1 ? '' : 's'}`);
+    }
+    return bits.join(' · ');
+  }
+  if (meta.taskCode) bits.push(meta.taskCode);
+  if (meta.startAt && meta.endAt) {
+    bits.push(`${formatWhen(meta.startAt)} → ${formatTime(meta.endAt)}`);
+  }
+  if (meta.kind && row.action === 'schedule.approved') bits.push(meta.kind);
+  if (meta.assigned != null && row.action === 'schedule.approved') {
+    bits.push(`${meta.assigned} booking${meta.assigned === 1 ? '' : 's'}`);
+    if (meta.manual) bits.push('manual');
+  }
+  if (meta.changedTaskCount != null && row.action === 'schedule.repair_proposed') {
+    bits.push(`${meta.changedTaskCount} move${meta.changedTaskCount === 1 ? '' : 's'}`);
+  }
+  if (Array.isArray(meta.released) && meta.released.length) {
+    bits.push(
+      meta.released
+        .map((item) => `${item.quantity} × ${item.sku ?? item.partId}`)
+        .join(', '),
+    );
+  }
+  if (row.action === 'parts.issued') {
+    bits.push(`${meta.quantity ?? 0} × ${meta.sku ?? meta.partId ?? 'part'}`);
+  }
+  return bits.join(' · ');
 }
 
 function WorkOrderView({ id, onBack, parts }) {
@@ -648,14 +929,16 @@ function WorkOrderView({ id, onBack, parts }) {
       Promise.all([
         api.workOrders.get(id),
         api.workOrders.tasks(id),
-        api.workOrders.availability(id),
+        api.schedules.list({ status: 'approved,proposed' }),
       ]),
     [id],
   );
+  const activity = useResource(() => api.workOrders.activity(id), [id]);
   const [tab, setTab] = useState('Tasks');
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState(null);
+  const [taskNotice, setTaskNotice] = useState(null);
 
   if (status === 'loading') {
     return <BlockSkeleton />;
@@ -668,14 +951,27 @@ function WorkOrderView({ id, onBack, parts }) {
     );
   }
 
-  const [order, tasks, availability] = data;
+  const [order, tasks, schedules] = data;
+  const scheduleList = schedules ?? [];
   const completed = tasks.filter((task) => task.status === 'completed').length;
-  const openTasks = tasks.filter(
+  const cancelled = tasks.filter((task) => task.status === 'cancelled').length;
+  const active = tasks.length - cancelled;
+  const activeOpen = tasks.filter(
     (task) => !['completed', 'cancelled'].includes(task.status),
-  ).length;
-  const availabilityByTask = new Map(
-    (availability?.tasks ?? []).map((item) => [String(item.taskId), item]),
   );
+  const openTasks = activeOpen.length;
+  const allClosed = openTasks === 0;
+  const pendingTasks = tasks.filter((task) => task.status === 'pending');
+  const bookedCount = tasks.filter(
+    (task) => chipKey(task, scheduleList) === 'booked' || chipKey(task, scheduleList) === 'in_progress',
+  ).length;
+  const isClosed = ['completed', 'cancelled'].includes(order.status);
+  const requestedWindow =
+    order.requestedStart || order.requestedEnd
+      ? `${order.requestedStart ? formatWhen(order.requestedStart) : '…'} → ${
+          order.requestedEnd ? formatWhen(order.requestedEnd) : '…'
+        }`
+      : 'Not set';
 
   const partRows = tasks.flatMap((task) =>
     (task.parts ?? []).map((requirement) => {
@@ -698,24 +994,6 @@ function WorkOrderView({ id, onBack, parts }) {
     0,
   );
 
-  const activityRows = tasks
-    .flatMap((task) => {
-      const rows = [{ id: `${task.id}-created`, taskCode: task.code, event: 'Created', at: task.createdAt }];
-      if (task.startedAt) {
-        rows.push({ id: `${task.id}-started`, taskCode: task.code, event: 'Started', at: task.startedAt });
-      }
-      if (task.completedAt) {
-        rows.push({
-          id: `${task.id}-completed`,
-          taskCode: task.code,
-          event: 'Completed',
-          at: task.completedAt,
-        });
-      }
-      return rows;
-    })
-    .sort((left, right) => new Date(right.at) - new Date(left.at));
-
   const transition = async (next) => {
     setBusy(true);
     setActionError(null);
@@ -729,6 +1007,8 @@ function WorkOrderView({ id, onBack, parts }) {
     }
   };
 
+  const firstPending = pendingTasks[0] ?? null;
+
   return (
     <div className="page">
       <button type="button" className="back-link" onClick={onBack}>
@@ -741,9 +1021,34 @@ function WorkOrderView({ id, onBack, parts }) {
         actions={<Status value={order.status} />}
       />
 
+      <p className="section-hint work-order-meta">
+        Priority: <strong>{PRIORITY_LABELS[order.priority] ?? order.priority ?? 'Normal'}</strong>{' '}
+        · Requested window: <span className="u-mono">{requestedWindow}</span>
+      </p>
+
       {actionError ? (
         <Alert tone="conflict" title="The transition was rejected">
           {actionError}
+        </Alert>
+      ) : null}
+
+      {taskNotice ? (
+        <Alert
+          tone="info"
+          title="Task created"
+          action={
+            <Link
+              className="btn btn-secondary btn-small"
+              to={`/scheduling?task=${taskNotice.taskId}&assign=1`}
+            >
+              Schedule task
+            </Link>
+          }
+        >
+          {taskNotice.code} created.
+          {taskNotice.reasons?.length
+            ? ` Assignment check: ${taskNotice.reasons.join(' · ')}`
+            : ''}
         </Alert>
       ) : null}
 
@@ -758,56 +1063,68 @@ function WorkOrderView({ id, onBack, parts }) {
         </div>
         <div>
           <span className="summary-label">Tasks</span>
-          <span className="summary-value u-tabular">{tasks.length}</span>
+          <span className="summary-value u-tabular">
+            {completed}/{active} done
+            {cancelled > 0 ? ` · ${cancelled} cancelled` : ''}
+          </span>
         </div>
         <div>
-          <span className="summary-label">Completed</span>
+          <span className="summary-label">Booked</span>
           <span className="summary-value u-tabular">
-            {completed} / {tasks.length}
+            {bookedCount}/{active}
           </span>
         </div>
       </Card>
 
       <div className="form-actions work-order-actions">
         {canWrite && order.status === 'draft' ? (
-          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => transition('open')}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={busy}
+            onClick={() => transition('open')}
+          >
             Open work order
           </button>
         ) : null}
-        {canWrite && order.status === 'open' ? (
-          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => transition('scheduled')}>
-            Mark scheduled
-          </button>
-        ) : null}
-        {canWrite && order.status === 'scheduled' ? (
-          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => transition('in_progress')}>
-            Start work
-          </button>
-        ) : null}
-        {canWrite && ['scheduled', 'in_progress'].includes(order.status) ? (
+        {canWrite && !isClosed && allClosed ? (
           <button
             type="button"
-            className="btn btn-secondary"
-            disabled={busy || openTasks > 0}
-            title={
-              openTasks > 0 ? 'Finish or cancel every task before completing' : undefined
-            }
+            className="btn btn-primary"
+            disabled={busy}
             onClick={() => transition('completed')}
           >
             Complete work order
           </button>
         ) : null}
-        {canWrite && !['completed', 'cancelled'].includes(order.status) ? (
-          <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => transition('cancelled')}>
-            Cancel
-          </button>
+        {canWrite && !isClosed ? (
+          <ConfirmButton
+            label="Cancel"
+            confirmLabel="Confirm cancel"
+            busy={busy}
+            onConfirm={() => transition('cancelled')}
+          />
         ) : null}
       </div>
 
-      {canWrite && ['scheduled', 'in_progress'].includes(order.status) && openTasks > 0 ? (
+      {openTasks > 0 ? (
         <p className="section-hint">
-          {openTasks} task{openTasks === 1 ? ' is' : 's are'} still open before the work order
-          can be completed.
+          {openTasks} task{openTasks === 1 ? '' : 's'} still open — start a task from its task
+          page.
+        </p>
+      ) : null}
+
+      {pendingTasks.length > 0 && !isClosed ? (
+        <p className="section-hint">
+          {pendingTasks.length} task{pendingTasks.length === 1 ? '' : 's'} not scheduled yet.{' '}
+          {firstPending && canWrite ? (
+            <Link
+              className="link-button"
+              to={`/scheduling?task=${firstPending.id}&assign=1`}
+            >
+              Schedule task
+            </Link>
+          ) : null}
         </p>
       ) : null}
 
@@ -820,8 +1137,12 @@ function WorkOrderView({ id, onBack, parts }) {
               title="Maintenance tasks"
               hint="Select a task to open its detail"
               action={
-                canWrite ? (
-                  <button type="button" className="btn btn-secondary" onClick={() => setAdding(true)}>
+                canWrite && !isClosed ? (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => setAdding(true)}
+                  >
                     Add task
                   </button>
                 ) : null
@@ -834,13 +1155,7 @@ function WorkOrderView({ id, onBack, parts }) {
             ) : (
               <div className="task-list">
                 {tasks.map((task) => {
-                  const availabilityInfo = availabilityByTask.get(String(task.id));
-                  const warning =
-                    availabilityInfo?.status === 'conflict'
-                      ? availabilityInfo.reasons.join(' · ')
-                      : availabilityInfo?.status === 'unchecked'
-                        ? availabilityInfo.reasons[0]
-                        : null;
+                  const chip = chipForTask(task, scheduleList);
                   return (
                     <Link
                       key={task.id}
@@ -850,8 +1165,10 @@ function WorkOrderView({ id, onBack, parts }) {
                       <span className="task-code u-mono">{task.code}</span>
                       <span className="task-main">
                         <span className="task-title">{task.title}</span>
-                        <span className={`task-note ${warning ? 'is-warning' : ''}`.trim()}>
-                          {warning ? `! ${warning}` : `${task.durationMinutes} min`}
+                        <span className="task-note">
+                          {chip ? <AssignmentChip {...chip} /> : null}
+                          {chip ? ' · ' : ''}
+                          {task.durationMinutes} min
                         </span>
                       </span>
                       <Status value={task.status} />
@@ -898,182 +1215,60 @@ function WorkOrderView({ id, onBack, parts }) {
             </>
           )
         ) : (
-          activityRows.length === 0 ? (
-            <EmptyState title="No task activity recorded" />
-          ) : (
-            <DataTable
-              columns={[
-                { key: 'taskCode', label: 'Task', render: (row) => <span className="u-mono">{row.taskCode}</span> },
-                { key: 'event', label: 'Event' },
-                {
-                  key: 'at',
-                  label: 'Recorded',
-                  render: (row) => formatWhen(row.at),
-                },
-              ]}
-              rows={activityRows}
-            />
-          )
+          <div>
+            {activity.status === 'loading' ? <p className="loading-line">Loading activity…</p> : null}
+            {activity.status === 'error' ? (
+              <Alert tone="conflict" title="Could not load activity">
+                {activity.error?.message}
+              </Alert>
+            ) : null}
+            {activity.status === 'ready' ? (
+              (activity.data ?? []).length === 0 ? (
+                <EmptyState title="No activity recorded" />
+              ) : (
+                <DataTable
+                  columns={[
+                    {
+                      key: 'at',
+                      label: 'When',
+                      render: (row) => <span className="u-mono">{formatWhen(row.at)}</span>,
+                    },
+                    { key: 'event', label: 'Event', render: (row) => activityLabel(row) },
+                    {
+                      key: 'by',
+                      label: 'By',
+                      render: (row) => row.actorName ?? 'System',
+                    },
+                    { key: 'details', label: 'Details', render: (row) => activityDetails(row) },
+                  ]}
+                  rows={activity.data}
+                />
+              )
+            ) : null}
+          </div>
         )}
       </Card>
 
-      <AddTaskModal
-        open={adding}
-        onClose={() => setAdding(false)}
-        workOrderId={id}
-        parts={parts}
-        onCreated={reload}
-      />
-    </div>
-  );
-}
-
-function emptyInlineTask() {
-  return {
-    title: '',
-    durationMinutes: '60',
-    qualifications: '',
-    bayRequired: false,
-    requirements: [],
-  };
-}
-
-function InlineTaskCard({ index, task, parts, onChange, onRemove }) {
-  const updateRequirement = (requirementIndex, patch) => {
-    onChange({
-      requirements: task.requirements.map((requirement, position) =>
-        position === requirementIndex ? { ...requirement, ...patch } : requirement,
-      ),
-    });
-  };
-
-  const idPrefix = `wo-task-${index}`;
-  return (
-    <div className="task-draft-card">
-      <div className="task-draft-head">
-        <strong>Task {index + 1}</strong>
-        <button
-          type="button"
-          className="link-button"
-          aria-label={`Remove task ${index + 1}`}
-          onClick={onRemove}
-        >
-          Remove
-        </button>
-      </div>
-
-      <div className="form-row">
-        <div>
-          <label className="field-label" htmlFor={`${idPrefix}-title`}>
-            Task title
-          </label>
-          <input
-            id={`${idPrefix}-title`}
-            className="field"
-            value={task.title}
-            onChange={(event) => onChange({ title: event.target.value })}
-            required
-          />
-        </div>
-        <div>
-          <label className="field-label" htmlFor={`${idPrefix}-duration`}>
-            Duration (minutes)
-          </label>
-          <input
-            id={`${idPrefix}-duration`}
-            className="field u-tabular"
-            type="number"
-            min="1"
-            value={task.durationMinutes}
-            onChange={(event) => onChange({ durationMinutes: event.target.value })}
-            required
-          />
-        </div>
-      </div>
-
-      <label className="field-label" htmlFor={`${idPrefix}-qualifications`}>
-        Qualification slots (name:count, comma separated)
-      </label>
-      <input
-        id={`${idPrefix}-qualifications`}
-        className="field"
-        placeholder="Electrical:1, General:2"
-        value={task.qualifications}
-        onChange={(event) => onChange({ qualifications: event.target.value })}
-      />
-
-      <label className="checkbox-row" htmlFor={`${idPrefix}-bay`}>
-        <input
-          id={`${idPrefix}-bay`}
-          type="checkbox"
-          checked={task.bayRequired}
-          onChange={(event) => onChange({ bayRequired: event.target.checked })}
+      {adding ? (
+        <TaskFormModal
+          heading="Add task"
+          submitLabel="Add task"
+          initialForm={emptyTaskForm()}
+          parts={parts}
+          onClose={() => setAdding(false)}
+          onSubmit={async (payload, feasibility) => {
+            const created = await api.workOrders.addTask(id, payload);
+            setAdding(false);
+            await reload();
+            setTaskNotice({
+              code: created.code,
+              taskId: created.id,
+              reasons:
+                feasibility?.status === 'conflict' ? feasibility.reasons ?? [] : [],
+            });
+          }}
         />
-        Requires a maintenance bay
-      </label>
-
-      <label className="field-label">Parts requirements</label>
-      <div className="part-list">
-        {task.requirements.map((requirement, requirementIndex) => (
-          <div className="part-row" key={requirementIndex}>
-            <select
-              className="field"
-              value={requirement.partId}
-              aria-label={`Task ${index + 1} part ${requirementIndex + 1}`}
-              onChange={(event) =>
-                updateRequirement(requirementIndex, { partId: event.target.value })
-              }
-            >
-              <option value="">Select a part</option>
-              {parts.map((part) => (
-                <option key={part.id} value={part.id}>
-                  {part.sku} / {part.name}
-                </option>
-              ))}
-            </select>
-            <input
-              className="field u-tabular"
-              type="number"
-              min="1"
-              value={requirement.quantity}
-              aria-label={`Quantity for task ${index + 1} part ${requirementIndex + 1}`}
-              onChange={(event) =>
-                updateRequirement(requirementIndex, { quantity: event.target.value })
-              }
-            />
-            <button
-              type="button"
-              className="line-remove"
-              aria-label={`Remove part ${requirementIndex + 1} from task ${index + 1}`}
-              onClick={() =>
-                onChange({
-                  requirements: task.requirements.filter(
-                    (_, position) => position !== requirementIndex,
-                  ),
-                })
-              }
-            >
-              ×
-            </button>
-          </div>
-        ))}
-      </div>
-      {parts.length === 0 ? (
-        <p className="section-hint">No catalog parts are recorded yet.</p>
-      ) : (
-        <button
-          type="button"
-          className="link-button part-add"
-          aria-label={`Add part requirement for task ${index + 1}`}
-          onClick={() =>
-            onChange({
-              requirements: [...task.requirements, { partId: '', quantity: '1' }],
-            })
-          }
-        >
-          Add part requirement
-        </button>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -1081,17 +1276,25 @@ function InlineTaskCard({ index, task, parts, onChange, onRemove }) {
 function CreateWorkOrderModal({ open, onClose, refs, parts = [], onCreated }) {
   const clients = refs?.[0] ?? [];
   const aircraft = refs?.[1] ?? [];
-  const [form, setForm] = useState({ clientId: '', aircraftId: '', title: '', priority: 'normal' });
+  const reference = useResource(
+    () => (open ? api.reference.qualifications() : Promise.resolve([])),
+    [open],
+  );
+  const [form, setForm] = useState({
+    clientId: '',
+    aircraftId: '',
+    title: '',
+    description: '',
+    priority: 'normal',
+    requestedStart: '',
+    requestedEnd: '',
+  });
   const [tasks, setTasks] = useState([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
 
-  const eligible = useMemo(
-    () =>
-      aircraft.filter(
-        (item) => String(item.clientId?.id ?? item.clientId) === String(form.clientId),
-      ),
-    [aircraft, form.clientId],
+  const eligible = aircraft.filter(
+    (item) => String(item.clientId?.id ?? item.clientId) === String(form.clientId),
   );
 
   const updateTask = (index, patch) => {
@@ -1104,19 +1307,47 @@ function CreateWorkOrderModal({ open, onClose, refs, parts = [], onCreated }) {
 
   const submit = async (event) => {
     event.preventDefault();
-    setSaving(true);
     setError(null);
+    if (Boolean(form.requestedStart) !== Boolean(form.requestedEnd)) {
+      setError('Set both requested dates or leave both empty.');
+      return;
+    }
+    const requestedStart = fromFacilityInput(form.requestedStart);
+    const requestedEnd = fromFacilityInput(form.requestedEnd);
+    if (requestedStart && requestedEnd && new Date(requestedEnd) <= new Date(requestedStart)) {
+      setError('The requested end must be after the requested start.');
+      return;
+    }
+    const parsedTasks = [];
+    for (let index = 0; index < tasks.length; index += 1) {
+      const parsed = parseTaskForm(tasks[index]);
+      if (parsed.errors.length > 0) {
+        setError(`Task ${index + 1}: ${parsed.errors[0]}`);
+        return;
+      }
+      parsedTasks.push(parsed.payload);
+    }
+    setSaving(true);
     try {
       const created = await api.workOrders.create({
         clientId: form.clientId,
         aircraftId: form.aircraftId,
         title: form.title,
+        description: form.description.trim() || undefined,
         priority: form.priority,
-        ...(tasks.length
-          ? { tasks: tasks.map((task) => buildTaskPayload(task, task.requirements)) }
-          : {}),
+        requestedStart,
+        requestedEnd,
+        ...(parsedTasks.length ? { tasks: parsedTasks } : {}),
       });
-      setForm({ clientId: '', aircraftId: '', title: '', priority: 'normal' });
+      setForm({
+        clientId: '',
+        aircraftId: '',
+        title: '',
+        description: '',
+        priority: 'normal',
+        requestedStart: '',
+        requestedEnd: '',
+      });
       setTasks([]);
       onClose();
       await onCreated(created);
@@ -1129,7 +1360,7 @@ function CreateWorkOrderModal({ open, onClose, refs, parts = [], onCreated }) {
 
   return (
     <Modal open={open} title="New work order" micro="Maintenance" onClose={onClose}>
-      <form className="form-grid" onSubmit={submit}>
+      <form className="form-grid" onSubmit={submit} noValidate>
         <label className="field-label" htmlFor="wo-client">
           Client
         </label>
@@ -1178,20 +1409,59 @@ function CreateWorkOrderModal({ open, onClose, refs, parts = [], onCreated }) {
           required
         />
 
-        <label className="field-label" htmlFor="wo-priority">
-          Priority
+        <label className="field-label" htmlFor="wo-description">
+          Description
         </label>
-        <select
-          id="wo-priority"
+        <textarea
+          id="wo-description"
           className="field"
-          value={form.priority}
-          onChange={(event) => setForm({ ...form, priority: event.target.value })}
-        >
-          <option value="low">Low</option>
-          <option value="normal">Normal</option>
-          <option value="high">High</option>
-          <option value="urgent">Urgent</option>
-        </select>
+          rows={2}
+          value={form.description}
+          onChange={(event) => setForm({ ...form, description: event.target.value })}
+        />
+
+        <div className="form-row">
+          <div>
+            <label className="field-label" htmlFor="wo-priority">
+              Priority
+            </label>
+            <select
+              id="wo-priority"
+              className="field"
+              value={form.priority}
+              onChange={(event) => setForm({ ...form, priority: event.target.value })}
+            >
+              <option value="low">Low</option>
+              <option value="normal">Normal</option>
+              <option value="high">High</option>
+              <option value="urgent">Urgent</option>
+            </select>
+          </div>
+          <div>
+            <label className="field-label" htmlFor="wo-requested-start">
+              Requested start
+            </label>
+            <input
+              id="wo-requested-start"
+              className="field"
+              type="datetime-local"
+              value={form.requestedStart}
+              onChange={(event) => setForm({ ...form, requestedStart: event.target.value })}
+            />
+          </div>
+          <div>
+            <label className="field-label" htmlFor="wo-requested-end">
+              Requested end
+            </label>
+            <input
+              id="wo-requested-end"
+              className="field"
+              type="datetime-local"
+              value={form.requestedEnd}
+              onChange={(event) => setForm({ ...form, requestedEnd: event.target.value })}
+            />
+          </div>
+        </div>
 
         <div className="task-draft-section">
           <div className="task-draft-section-head">
@@ -1204,7 +1474,7 @@ function CreateWorkOrderModal({ open, onClose, refs, parts = [], onCreated }) {
             <button
               type="button"
               className="btn btn-secondary"
-              onClick={() => setTasks((current) => [...current, emptyInlineTask()])}
+              onClick={() => setTasks((current) => [...current, emptyTaskForm()])}
             >
               Add task
             </button>
@@ -1213,18 +1483,36 @@ function CreateWorkOrderModal({ open, onClose, refs, parts = [], onCreated }) {
             <p className="field-hint">No tasks added yet.</p>
           ) : (
             <div className="task-draft-list">
-              {tasks.map((task, index) => (
-                <InlineTaskCard
-                  key={index}
-                  index={index}
-                  task={task}
-                  parts={parts}
-                  onChange={(patch) => updateTask(index, patch)}
-                  onRemove={() =>
-                    setTasks((current) => current.filter((_, position) => position !== index))
-                  }
-                />
-              ))}
+              {tasks.map((task, index) => {
+                const parsed = parseTaskForm(task);
+                return (
+                  <div className="task-draft-card" key={index}>
+                    <div className="task-draft-head">
+                      <strong>Task {index + 1}</strong>
+                      <button
+                        type="button"
+                        className="link-button"
+                        aria-label={`Remove task ${index + 1}`}
+                        onClick={() =>
+                          setTasks((current) =>
+                            current.filter((_, position) => position !== index),
+                          )
+                        }
+                      >
+                        Remove
+                      </button>
+                    </div>
+                    <TaskFormFields
+                      form={task}
+                      onChange={(next) => updateTask(index, next)}
+                      qualifications={reference.data ?? []}
+                      parts={parts}
+                      titleLabel="Task title"
+                    />
+                    <FeasibilityPanel draft={parsed.errors.length ? null : parsed.payload} />
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
@@ -1280,20 +1568,14 @@ export default function WorkOrdersPage() {
   const partsCatalog = useResource(() => api.parts.list(), []);
   const orders = list.data?.data ?? [];
   const ordersTotal = list.data?.meta?.total ?? orders.length;
-  const listedKey = orders.map((row) => row.id).join(',');
-  const availability = useResource(
-    () =>
-      listedKey
-        ? api.workOrders.availabilityBatch(listedKey.split(','))
-        : Promise.resolve([]),
-    [listedKey],
-  );
+  const parts = partsCatalog.data ?? [];
 
   if (workOrderId && taskId) {
     return (
       <TaskView
         id={taskId}
         onBack={() => navigate(`/work-orders/${workOrderId}`)}
+        parts={parts}
       />
     );
   }
@@ -1303,29 +1585,12 @@ export default function WorkOrdersPage() {
       <WorkOrderView
         id={workOrderId}
         onBack={() => navigate('/work-orders')}
-        parts={partsCatalog.data ?? []}
+        parts={parts}
       />
     );
   }
 
-  const alertByOrder = new Map(
-    (availability.data ?? []).map((row) => [String(row.workOrderId), row]),
-  );
-  const filters = ['All', 'draft', 'open', 'scheduled', 'in_progress', 'completed'];
-
-  const alertForOrder = (id) => {
-    const row = alertByOrder.get(String(id));
-    if (!row) {
-      return undefined;
-    }
-    if (row.conflictCount > 0) {
-      return `${row.conflictCount} task conflict${row.conflictCount === 1 ? '' : 's'}`;
-    }
-    if (row.uncheckedCount > 0) {
-      return `${row.uncheckedCount} task${row.uncheckedCount === 1 ? '' : 's'} unchecked`;
-    }
-    return undefined;
-  };
+  const filters = ['All', 'draft', 'open', 'scheduled', 'in_progress', 'completed', 'cancelled'];
 
   return (
     <div className="page">
@@ -1394,19 +1659,27 @@ export default function WorkOrdersPage() {
             </EmptyState>
           ) : (
             <div className="strip-list">
-              {orders.map((order) => (
-                <FlightStrip
-                  key={order.id}
-                  code={order.code}
-                  title={order.title}
-                  meta={`${order.aircraftId?.registration ?? '—'} · ${order.clientId?.displayName ?? '—'}`}
-                  time={`${order.completedTaskCount}/${order.taskCount} tasks`}
-                  status={LABELS[order.status] ?? order.status}
-                  tone={TONES[order.status] ?? 'requested'}
-                  alert={alertForOrder(order.id)}
-                  onClick={() => navigate(`/work-orders/${order.id}`)}
-                />
-              ))}
+              {orders.map((order) => {
+                const cancelledCount = order.cancelledTaskCount ?? 0;
+                const activeCount = Math.max(0, (order.taskCount ?? 0) - cancelledCount);
+                return (
+                  <FlightStrip
+                    key={order.id}
+                    code={order.code}
+                    title={order.title}
+                    meta={`${order.aircraftId?.registration ?? '—'} · ${order.clientId?.displayName ?? '—'}`}
+                    time={`${order.bookedTaskCount ?? 0}/${activeCount} booked`}
+                    status={LABELS[order.status] ?? order.status}
+                    tone={TONES[order.status] ?? 'requested'}
+                    alert={
+                      order.pendingTaskCount > 0
+                        ? `${order.pendingTaskCount} task${order.pendingTaskCount === 1 ? '' : 's'} not scheduled`
+                        : undefined
+                    }
+                    onClick={() => navigate(`/work-orders/${order.id}`)}
+                  />
+                );
+              })}
             </div>
           )
         ) : null}
@@ -1424,16 +1697,18 @@ export default function WorkOrdersPage() {
         ) : null}
       </Card>
 
-      <CreateWorkOrderModal
-        open={creating}
-        onClose={() => setCreating(false)}
-        refs={refs.data}
-        parts={partsCatalog.data ?? []}
-        onCreated={(created) => {
-          list.reload();
-          navigate(`/work-orders/${created.id}`);
-        }}
-      />
+      {creating ? (
+        <CreateWorkOrderModal
+          open
+          onClose={() => setCreating(false)}
+          refs={refs.data}
+          parts={parts}
+          onCreated={(created) => {
+            list.reload();
+            navigate(`/work-orders/${created.id}`);
+          }}
+        />
+      ) : null}
     </div>
   );
 }
