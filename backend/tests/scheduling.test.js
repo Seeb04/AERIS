@@ -576,19 +576,37 @@ describe('manual scheduling and drag rescheduling', () => {
     );
   });
 
-  it('moves a draft work order to scheduled when its task is assigned', async () => {
+  it('rejects draft work orders and schedules an open one once every active task is booked', async () => {
     const scenario = await seedScenario();
     await WorkOrder.updateOne({ _id: scenario.workOrder.id }, { $set: { status: 'draft' } });
 
-    const response = await deliver('/api/v1/schedules/manual-assignments', {
+    let response = await deliver('/api/v1/schedules/manual-assignments', {
       taskId: scenario.first.id,
       technicianIds: [scenario.general.id],
       startAt: '2026-12-14T06:00:00Z',
       endAt: '2026-12-14T07:00:00Z',
     });
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe('WORK_ORDER_NOT_OPEN');
 
+    await WorkOrder.updateOne({ _id: scenario.workOrder.id }, { $set: { status: 'open' } });
+    response = await deliver('/api/v1/schedules/manual-assignments', {
+      taskId: scenario.first.id,
+      technicianIds: [scenario.general.id],
+      startAt: '2026-12-14T06:00:00Z',
+      endAt: '2026-12-14T07:00:00Z',
+    });
     expect(response.status).toBe(201);
-    const workOrder = await WorkOrder.findById(scenario.workOrder.id);
-    expect(workOrder.status).toBe('scheduled');
+    expect((await WorkOrder.findById(scenario.workOrder.id)).status).toBe('open');
+
+    response = await deliver('/api/v1/schedules/manual-assignments', {
+      taskId: scenario.second.id,
+      technicianIds: [scenario.electrical.id],
+      bayId: scenario.bay.id,
+      startAt: '2026-12-14T08:00:00Z',
+      endAt: '2026-12-14T09:00:00Z',
+    });
+    expect(response.status).toBe(201);
+    expect((await WorkOrder.findById(scenario.workOrder.id)).status).toBe('scheduled');
   });
 });

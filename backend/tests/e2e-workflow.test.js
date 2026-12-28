@@ -12,11 +12,28 @@ import { Schedule } from '../src/modules/scheduling/model.js';
 
 import { csrf, login, seedUser, startTestApp } from './support/test-app.js';
 
+function pkt(dayOffset, hour, minute = 0) {
+  const nowPkt = new Date(Date.now() + 5 * 60 * 60 * 1000);
+  return new Date(
+    Date.UTC(
+      nowPkt.getUTCFullYear(),
+      nowPkt.getUTCMonth(),
+      nowPkt.getUTCDate() + dayOffset,
+      hour - 5,
+      minute,
+    ),
+  );
+}
+
 const HORIZON = {
-  startAt: '2026-12-14T03:00:00Z',
-  endAt: '2026-12-14T13:00:00Z',
+  startAt: pkt(1, 9).toISOString(),
+  endAt: pkt(1, 17).toISOString(),
 };
-const WORKING_HOURS = [{ dayOfWeek: 0, startMinute: 480, endMinute: 1080 }];
+const WORKING_HOURS = Array.from({ length: 7 }, (_, day) => ({
+  dayOfWeek: day,
+  startMinute: 480,
+  endMinute: 1080,
+}));
 
 let context;
 let agent;
@@ -171,10 +188,6 @@ describe('end-to-end maintenance workflow', () => {
       expect(completed.body.data.status).toBe('completed');
     }
 
-    response = await deliver(`/api/v1/work-orders/${workOrderId}/status`, {
-      status: 'in_progress',
-    });
-    expect(response.status).toBe(200);
     response = await deliver(`/api/v1/work-orders/${workOrderId}/status`, {
       status: 'completed',
     });

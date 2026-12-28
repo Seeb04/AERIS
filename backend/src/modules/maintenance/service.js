@@ -9,6 +9,7 @@ import { Schedule } from '../scheduling/model.js';
 import { releaseTaskClaims } from '../scheduling/service.js';
 import { availabilityFromContext, loadAvailabilityContext } from '../resources/service.js';
 
+import { syncWorkOrderStatus } from './lifecycle.js';
 import {
   TASK_TRANSITIONS,
   WORK_ORDER_TRANSITIONS,
@@ -203,10 +204,29 @@ export async function listWorkOrders({ limit = 200, offset = 0, ...query } = {})
         completedTaskCount: {
           $sum: { $cond: [{ $eq: ['$status', 'completed'] }, 1, 0] },
         },
+        pendingTaskCount: {
+          $sum: { $cond: [{ $eq: ['$status', 'pending'] }, 1, 0] },
+        },
+        cancelledTaskCount: {
+          $sum: { $cond: [{ $eq: ['$status', 'cancelled'] }, 1, 0] },
+        },
       },
     },
   ]);
   const byId = new Map(counts.map((entry) => [String(entry._id), entry]));
+
+  const live = await loadLiveAssignments();
+  const liveTasks = live.length
+    ? await Task.find({
+        _id: { $in: live.map((assignment) => assignment.taskId) },
+        workOrderId: { $in: orders.map((order) => order._id) },
+      }).select('workOrderId')
+    : [];
+  const bookedByOrder = new Map();
+  for (const task of liveTasks) {
+    const key = String(task.workOrderId);
+    bookedByOrder.set(key, (bookedByOrder.get(key) ?? 0) + 1);
+  }
 
   return orders.map((order) => {
     const count = byId.get(String(order._id));
@@ -214,6 +234,9 @@ export async function listWorkOrders({ limit = 200, offset = 0, ...query } = {})
       ...order.toJSON(),
       taskCount: count?.taskCount ?? 0,
       completedTaskCount: count?.completedTaskCount ?? 0,
+      pendingTaskCount: count?.pendingTaskCount ?? 0,
+      cancelledTaskCount: count?.cancelledTaskCount ?? 0,
+      bookedTaskCount: bookedByOrder.get(String(order._id)) ?? 0,
     };
   });
 }
@@ -319,6 +342,7 @@ export async function createTask(workOrderId, input) {
     code: `T-${pad(sequence, 2)}`,
     status: 'pending',
   });
+  await syncWorkOrderStatus(workOrderId);
   return getTask(task.id);
 }
 
@@ -351,6 +375,7 @@ export async function updateTask(id, input) {
   await assertPartsExist(input.parts);
   Object.assign(task, input);
   await task.save();
+  await syncWorkOrderStatus(task.workOrderId?._id ?? task.workOrderId);
   return getTask(id);
 }
 
@@ -367,6 +392,25 @@ export async function transitionTask(id, status, progressPercent, actor, request
         `A task cannot move from ${task.status} to ${status}`,
         400,
       );
+    }
+
+    if (status === 'in_progress') {
+      const live = await loadLiveAssignments({ session });
+      const booking = live.find((item) => item.taskId === String(task._id));
+      if (!booking) {
+        throw new AppError(
+          'TASK_NOT_SCHEDULED',
+          'This task needs an approved booking before work can start',
+          409,
+        );
+      }
+      if (booking.endAt.getTime() < Date.now()) {
+        throw new AppError(
+          'BOOKING_EXPIRED',
+          'The booked slot for this task has already ended; reschedule it before starting',
+          409,
+        );
+      }
     }
 
     if (status === 'completed' || status === 'cancelled') {
@@ -393,7 +437,7 @@ export async function transitionTask(id, status, progressPercent, actor, request
 
     if (status === 'in_progress') {
       task.startedAt = task.startedAt ?? new Date();
-      task.progressPercent = progressPercent ?? Math.max(task.progressPercent, 1);
+      task.progressPercent = Math.max(task.progressPercent, progressPercent ?? 1, 1);
     } else if (status === 'completed') {
       task.completedAt = new Date();
       task.progressPercent = 100;
@@ -403,6 +447,7 @@ export async function transitionTask(id, status, progressPercent, actor, request
 
     task.status = status;
     await task.save({ session });
+    await syncWorkOrderStatus(task.workOrderId, session);
   });
   return getTask(id);
 }
@@ -449,6 +494,7 @@ export async function setPrerequisites(id, prerequisiteIds) {
 
   task.prerequisites = unique;
   await task.save();
+  await syncWorkOrderStatus(task.workOrderId?._id ?? task.workOrderId);
   return getTask(id);
 }
 

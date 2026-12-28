@@ -1,5 +1,6 @@
 import { AppError } from '../../shared/errors/app-error.js';
 import { Part } from '../inventory/model.js';
+import { ACTIVE_WORK_ORDER_STATUSES } from '../maintenance/lifecycle.js';
 import { Task, WorkOrder } from '../maintenance/model.js';
 import { Resource } from '../resources/model.js';
 
@@ -108,7 +109,7 @@ export async function buildInitialSnapshot({ workOrderIds, horizon, slotMinutes 
   const rawTasks = await Task.find(filter);
   const workOrders = await WorkOrder.find({
     _id: { $in: rawTasks.map((task) => task.workOrderId) },
-    status: { $nin: ['completed', 'cancelled'] },
+    status: { $in: ACTIVE_WORK_ORDER_STATUSES },
   }).select('_id');
   const allowed = new Set(workOrders.map((order) => String(order._id)));
   const tasks = rawTasks.filter((task) => allowed.has(String(task.workOrderId)));
@@ -186,7 +187,13 @@ export async function buildRepairSnapshot({
   }
 
   const taskIds = [...new Set(base.assignments.map((assignment) => String(assignment.taskId)))];
-  const tasks = await Task.find({ _id: { $in: taskIds } });
+  const allTasks = await Task.find({ _id: { $in: taskIds } });
+  const activeWorkOrders = await WorkOrder.find({
+    _id: { $in: allTasks.map((task) => task.workOrderId) },
+    status: { $in: ACTIVE_WORK_ORDER_STATUSES },
+  }).select('_id');
+  const activeWorkOrderIds = new Set(activeWorkOrders.map((order) => String(order._id)));
+  const tasks = allTasks.filter((task) => activeWorkOrderIds.has(String(task.workOrderId)));
   const taskMap = new Map(tasks.map((task) => [String(task._id), task]));
   for (const taskId of affectedTaskIds) {
     if (!taskMap.has(String(taskId))) {
@@ -198,8 +205,12 @@ export async function buildRepairSnapshot({
     }
   }
 
-  const starts = base.assignments.map((assignment) => assignment.startAt.getTime());
-  const ends = base.assignments.map((assignment) => assignment.endAt.getTime());
+  const starts = base.assignments
+    .filter((assignment) => taskMap.has(String(assignment.taskId)))
+    .map((assignment) => assignment.startAt.getTime());
+  const ends = base.assignments
+    .filter((assignment) => taskMap.has(String(assignment.taskId)))
+    .map((assignment) => assignment.endAt.getTime());
   const resolvedHorizon = {
     startAt: horizon?.startAt ? new Date(horizon.startAt) : new Date(Math.min(...starts)),
     endAt: horizon?.endAt ? new Date(horizon.endAt) : new Date(Math.max(...ends)),
@@ -218,7 +229,10 @@ export async function buildRepairSnapshot({
 
   const live = await loadLiveAssignments();
   const baselineAssignments = live
-    .filter((assignment) => assignment.scheduleId === base.id)
+    .filter(
+      (assignment) =>
+        assignment.scheduleId === base.id && taskMap.has(String(assignment.taskId)),
+    )
     .map((assignment) => ({
       taskId: assignment.taskId,
       startAt: assignment.startAt,

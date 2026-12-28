@@ -17,16 +17,16 @@ export const TASK_STATUSES = ['pending', 'scheduled', 'in_progress', 'completed'
 
 export const WORK_ORDER_TRANSITIONS = {
   draft: ['open', 'cancelled'],
-  open: ['scheduled', 'cancelled'],
-  scheduled: ['in_progress', 'completed', 'cancelled'],
+  open: ['cancelled'],
+  scheduled: ['completed', 'cancelled'],
   in_progress: ['completed', 'cancelled'],
   completed: [],
   cancelled: [],
 };
 
 export const TASK_TRANSITIONS = {
-  pending: ['scheduled', 'in_progress', 'cancelled'],
-  scheduled: ['pending', 'in_progress', 'cancelled'],
+  pending: ['in_progress', 'cancelled'],
+  scheduled: ['in_progress', 'cancelled'],
   in_progress: ['completed', 'cancelled'],
   completed: [],
   cancelled: [],

@@ -46,6 +46,20 @@ async function patch(path, body) {
   return agent.patch(path).set('x-csrf-token', header).send(body);
 }
 
+// Direct model booking: an approved live assignment in the near future.
+async function bookTask(taskId) {
+  const startAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  const endAt = new Date(startAt.getTime() + 60 * 60 * 1000);
+  await Schedule.create({
+    kind: 'manual',
+    status: 'approved',
+    assignments: [
+      { taskId, startAt, endAt, technicianIds: [], bayId: null, status: 'approved' },
+    ],
+  });
+  await Task.updateOne({ _id: taskId }, { $set: { status: 'scheduled' } });
+}
+
 async function seedAircraft({
   clientName = 'Northstar Aviation',
   registration = 'PK-ABC',
@@ -249,6 +263,8 @@ describe('tasks and prerequisites', () => {
       prerequisites: [prerequisiteId],
     });
     expect(linked.status).toBe(200);
+    await bookTask(prerequisiteId);
+    await bookTask(dependentId);
 
     let response = await post(`/api/v1/tasks/${dependentId}/status`, {
       status: 'in_progress',
@@ -405,10 +421,23 @@ describe('tasks and prerequisites', () => {
 describe('status transitions', () => {
   it('walks a work order and its tasks through the approved lifecycle', async () => {
     const { workOrder } = await createWorkOrder();
+    const technician = await Resource.create({
+      type: 'technician',
+      code: 'TEC-LC',
+      name: 'Lifecycle Tech',
+      qualifications: ['General'],
+      workingHours: Array.from({ length: 7 }, (_, day) => ({
+        dayOfWeek: day,
+        startMinute: 0,
+        endMinute: 24 * 60,
+      })),
+    });
     const task = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
       title: 'Only task',
       durationMinutes: 60,
+      qualificationRequirements: [{ qualification: 'General', count: 1 }],
     });
+    expect(task.status).toBe(201);
     const taskId = task.body.data.id;
 
     let response = await post(`/api/v1/work-orders/${workOrder.id}/status`, { status: 'open' });
@@ -421,21 +450,28 @@ describe('status transitions', () => {
     response = await post(`/api/v1/work-orders/${workOrder.id}/status`, {
       status: 'scheduled',
     });
-    expect(response.body.data.status).toBe('scheduled');
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('INVALID_TRANSITION');
 
-    response = await post(`/api/v1/tasks/${taskId}/status`, { status: 'scheduled' });
-    expect(response.body.data.status).toBe('scheduled');
+    const startAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const endAt = new Date(startAt.getTime() + 60 * 60 * 1000);
+    response = await post('/api/v1/schedules/manual-assignments', {
+      taskId,
+      technicianIds: [technician.id],
+      startAt: startAt.toISOString(),
+      endAt: endAt.toISOString(),
+    });
+    expect(response.status).toBe(201);
+    expect((await WorkOrder.findById(workOrder.id)).status).toBe('scheduled');
 
     response = await post(`/api/v1/tasks/${taskId}/status`, { status: 'in_progress' });
+    expect(response.status).toBe(200);
     expect(response.body.data.progressPercent).toBe(1);
+    expect((await WorkOrder.findById(workOrder.id)).status).toBe('in_progress');
 
     response = await post(`/api/v1/tasks/${taskId}/status`, { status: 'completed' });
     expect(response.body.data.progressPercent).toBe(100);
-
-    response = await post(`/api/v1/work-orders/${workOrder.id}/status`, {
-      status: 'in_progress',
-    });
-    expect(response.body.data.status).toBe('in_progress');
+    expect((await WorkOrder.findById(workOrder.id)).status).toBe('in_progress');
 
     response = await post(`/api/v1/work-orders/${workOrder.id}/status`, {
       status: 'completed',
@@ -449,16 +485,16 @@ describe('status transitions', () => {
     await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
       title: 'Still open',
       durationMinutes: 60,
+      qualificationRequirements: [{ qualification: 'General', count: 1 }],
     });
 
     await post(`/api/v1/work-orders/${workOrder.id}/status`, { status: 'open' });
-    await post(`/api/v1/work-orders/${workOrder.id}/status`, { status: 'scheduled' });
     const response = await post(`/api/v1/work-orders/${workOrder.id}/status`, {
       status: 'completed',
     });
 
     expect(response.status).toBe(400);
-    expect(response.body.error.code).toBe('WORK_ORDER_TASKS_OPEN');
+    expect(response.body.error.code).toBe('INVALID_TRANSITION');
   });
 
   it('blocks edits on a completed task', async () => {
@@ -466,8 +502,10 @@ describe('status transitions', () => {
     const task = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
       title: 'Finish me',
       durationMinutes: 30,
+      qualificationRequirements: [{ qualification: 'General', count: 1 }],
     });
     const taskId = task.body.data.id;
+    await bookTask(taskId);
 
     await post(`/api/v1/tasks/${taskId}/status`, { status: 'in_progress' });
     await post(`/api/v1/tasks/${taskId}/status`, { status: 'completed' });
@@ -521,19 +559,23 @@ describe('technician task access', () => {
     const assigned = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
       title: 'Assigned task',
       durationMinutes: 60,
+      qualificationRequirements: [{ qualification: 'General', count: 1 }],
     });
     const other = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
       title: 'Other task',
       durationMinutes: 60,
+      qualificationRequirements: [{ qualification: 'General', count: 1 }],
     });
+    const startAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const endAt = new Date(startAt.getTime() + 60 * 60 * 1000);
     await Schedule.create({
       kind: 'initial',
       status: 'approved',
       assignments: [
         {
           taskId: assigned.body.data.id,
-          startAt: new Date('2026-12-14T03:00:00Z'),
-          endAt: new Date('2026-12-14T04:00:00Z'),
+          startAt,
+          endAt,
           technicianIds: [technician.id],
           bayId: null,
           status: 'approved',
@@ -601,9 +643,8 @@ describe('task listing filters', () => {
     expect(second.status).toBe(201);
     expect(third.status).toBe(201);
 
-    await post(`/api/v1/tasks/${second.body.data.id}/status`, { status: 'scheduled' });
-    await post(`/api/v1/tasks/${third.body.data.id}/status`, { status: 'in_progress' });
-    await post(`/api/v1/tasks/${third.body.data.id}/status`, { status: 'completed' });
+    await Task.updateOne({ _id: second.body.data.id }, { $set: { status: 'scheduled' } });
+    await Task.updateOne({ _id: third.body.data.id }, { $set: { status: 'completed' } });
 
     const list = await agent.get('/api/v1/tasks?status=pending,scheduled');
     expect(list.status).toBe(200);

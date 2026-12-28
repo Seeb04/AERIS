@@ -7,7 +7,11 @@ import {
   releaseWithinSession,
   reserveWithinSession,
 } from '../inventory/transactions.js';
-import { Task, WorkOrder } from '../maintenance/model.js';
+import {
+  ACTIVE_WORK_ORDER_STATUSES,
+  syncWorkOrderStatusesForTasks,
+} from '../maintenance/lifecycle.js';
+import { Task } from '../maintenance/model.js';
 import { Resource } from '../resources/model.js';
 
 import { LIVE_TASK_EXCLUDED, loadLiveAssignments, loadProposedAssignments } from './live.js';
@@ -334,17 +338,13 @@ export async function approveSchedule(id, { version } = {}, actor, request) {
     }
 
     const workOrderIds = [
-      ...new Set(assignableIds.map((taskId) => String(taskMap.get(taskId).workOrderId))),
+      ...new Set(taskDocs.map((task) => String(task.workOrderId))),
     ];
-    if (workOrderIds.length) {
-      await WorkOrder.updateMany(
-        { _id: { $in: workOrderIds }, status: { $nin: ['completed', 'cancelled'] } },
-        { $set: { status: 'scheduled' } },
-        { session },
-      );
-    }
-
-    await reconcileUnbookedScheduledTasks(workOrderIds, session, { actor, request });
+    const orphans = await reconcileUnbookedScheduledTasks(workOrderIds, session, {
+      actor,
+      request,
+    });
+    await syncWorkOrderStatusesForTasks([...taskIds, ...orphans], session);
 
     await recordAudit({
       actor,
@@ -459,6 +459,13 @@ export async function createManualProposal(input, actor, request) {
   }
   if (['completed', 'cancelled'].includes(task.status)) {
     throw new AppError('TASK_CLOSED', 'A completed or cancelled task cannot be assigned', 400);
+  }
+  if (!ACTIVE_WORK_ORDER_STATUSES.includes(task.workOrderId?.status)) {
+    throw new AppError(
+      'WORK_ORDER_NOT_OPEN',
+      'Open the work order before scheduling its tasks',
+      409,
+    );
   }
 
   const slots = (task.qualificationRequirements ?? []).reduce(
@@ -640,6 +647,7 @@ export async function rescheduleAssignment(scheduleId, taskId, input, actor, req
 
     schedule.version += 1;
     await schedule.save({ session });
+    await syncWorkOrderStatusesForTasks([taskId], session);
     await recordAudit({
       actor,
       action: 'schedule.reschedule',
@@ -671,6 +679,16 @@ export async function createManualAssignment(input, actor, request) {
   }
   if (['completed', 'cancelled'].includes(task.status)) {
     throw new AppError('TASK_CLOSED', 'A completed or cancelled task cannot be scheduled', 400);
+  }
+  if (!ACTIVE_WORK_ORDER_STATUSES.includes(task.workOrderId?.status)) {
+    throw new AppError(
+      'WORK_ORDER_NOT_OPEN',
+      'Open the work order before scheduling its tasks',
+      409,
+    );
+  }
+  if (task.status === 'in_progress') {
+    throw new AppError('TASK_IN_PROGRESS', 'Work has already started on this task', 409);
   }
 
   const startAt = new Date(input.startAt);
