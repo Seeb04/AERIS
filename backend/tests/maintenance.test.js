@@ -285,6 +285,46 @@ describe('work orders', () => {
     expect(response.status).toBe(400);
     expect(response.body.error.code).toBe('VALIDATION_ERROR');
   });
+
+  it('rejects a work order created with only a requested start', async () => {
+    const { client, aircraft } = await seedAircraft();
+    const response = await post('/api/v1/work-orders', {
+      clientId: client.id,
+      aircraftId: aircraft.id,
+      title: 'Half requested window',
+      requestedStart: pkt(1, 9).toISOString(),
+    });
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('rejects a work order update whose requested end is before its start', async () => {
+    const { workOrder } = await createWorkOrder();
+    const response = await patch(`/api/v1/work-orders/${workOrder.id}`, {
+      requestedStart: pkt(1, 11).toISOString(),
+      requestedEnd: pkt(1, 9).toISOString(),
+    });
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('rejects a work order update with only a requested start', async () => {
+    const { workOrder } = await createWorkOrder();
+    const response = await patch(`/api/v1/work-orders/${workOrder.id}`, {
+      requestedStart: pkt(1, 9).toISOString(),
+    });
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('accepts a work order update with a valid requested window pair', async () => {
+    const { workOrder } = await createWorkOrder();
+    const response = await patch(`/api/v1/work-orders/${workOrder.id}`, {
+      requestedStart: pkt(1, 9).toISOString(),
+      requestedEnd: pkt(1, 11).toISOString(),
+    });
+    expect(response.status).toBe(200);
+  });
 });
 
 describe('tasks and prerequisites', () => {

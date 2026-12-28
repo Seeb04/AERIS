@@ -55,6 +55,26 @@ function checkWindowPair(value, ctx) {
   }
 }
 
+function checkRequestedWindowPair(value, ctx) {
+  const hasStart = value.requestedStart !== undefined && value.requestedStart !== null;
+  const hasEnd = value.requestedEnd !== undefined && value.requestedEnd !== null;
+  if (hasStart !== hasEnd) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['requestedEnd'],
+      message: 'requestedStart and requestedEnd must be provided together',
+    });
+    return;
+  }
+  if (hasStart && hasEnd && value.requestedEnd <= value.requestedStart) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['requestedEnd'],
+      message: 'requestedEnd must be after requestedStart',
+    });
+  }
+}
+
 export const createTaskSchema = z
   .object({
     title: z.string().trim().min(2).max(160),
@@ -79,13 +99,7 @@ export const createWorkOrderSchema = z
     requestedEnd: nullableDate,
     tasks: z.array(createTaskSchema).max(20).optional(),
   })
-  .refine(
-    (value) =>
-      !value.requestedStart ||
-      !value.requestedEnd ||
-      value.requestedEnd > value.requestedStart,
-    { message: 'requestedEnd must be after requestedStart' },
-  );
+  .superRefine(checkRequestedWindowPair);
 
 export const updateWorkOrderSchema = z
   .object({
@@ -95,6 +109,7 @@ export const updateWorkOrderSchema = z
     requestedStart: nullableDate,
     requestedEnd: nullableDate,
   })
+  .superRefine(checkRequestedWindowPair)
   .refine((value) => Object.keys(value).length > 0, {
     message: 'At least one field is required',
   });
