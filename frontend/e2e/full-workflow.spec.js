@@ -418,22 +418,26 @@ test('administrator self-edit and disable controls are blocked', async ({ page }
 test('theme select switches themes and persists across reloads', async ({ page }) => {
   await page.goto('/login');
 
-  const picker = page.getByRole('combobox', { name: 'Theme' });
-  await expect(picker).toHaveValue('dark');
+  const trigger = page.getByRole('button', { name: 'Theme' });
+  await expect(trigger).toHaveText('Dark');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 
-  await picker.selectOption({ label: 'Dark mode (legacy)' });
+  await trigger.click();
+  await page.getByRole('option', { name: 'Dark mode (legacy)' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'legacy');
+  await expect(trigger).toHaveText('Dark mode (legacy)');
 
   await page.reload();
-  await expect(picker).toHaveValue('legacy');
+  await expect(trigger).toHaveText('Dark mode (legacy)');
 
-  await picker.selectOption('light');
+  await trigger.click();
+  await page.getByRole('option', { name: 'Light', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.reload();
-  await expect(picker).toHaveValue('light');
+  await expect(trigger).toHaveText('Light');
 
-  await picker.selectOption('dark');
+  await trigger.click();
+  await page.getByRole('option', { name: 'Dark', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 });
 

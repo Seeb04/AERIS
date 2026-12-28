@@ -2005,8 +2005,7 @@ a.user-name:hover {
 }
 
 .btn,
-.chip,
-.theme-select {
+.chip {
   box-shadow: var(--shadow-control);
 }
 
@@ -2067,32 +2066,138 @@ textarea {
 }
 
 .theme-select {
-  width: auto;
-  min-height: 34px;
-  padding: 5px 28px 5px 12px;
+  position: relative;
+  display: inline-flex;
+}
+
+.theme-select-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 8px 0 10px;
   border: 1px solid var(--line);
   border-radius: 999px;
   background-color: var(--surface-soft);
-  background-image:
-    linear-gradient(45deg, transparent 50%, currentColor 50%),
-    linear-gradient(135deg, currentColor 50%, transparent 50%);
-  background-position:
-    calc(100% - 15px) 50%,
-    calc(100% - 11px) 50%;
-  background-size: 4px 4px, 4px 4px;
-  background-repeat: no-repeat;
   color: var(--ink-2);
   font-family: var(--font-display);
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.02em;
+  line-height: 1;
   cursor: pointer;
-  appearance: none;
+  box-shadow: var(--shadow-control);
   transition:
     background-color var(--dur-2) var(--ease-in-out),
     border-color var(--dur-2) var(--ease-in-out),
     color var(--dur-2) var(--ease-in-out),
     box-shadow var(--dur-2) var(--ease-in-out);
+}
+
+.theme-select-trigger:hover,
+.theme-select-trigger[aria-expanded="true"] {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.theme-select-chevron {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.theme-select-trigger[aria-expanded="true"] .theme-select-chevron {
+  transform: rotate(180deg);
+}
+
+.theme-select-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  display: grid;
+  gap: 2px;
+  min-width: 168px;
+  padding: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px) scale(0.96);
+  transform-origin: top right;
+  transition:
+    opacity 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.theme-select-menu.is-open {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0) scale(1);
+}
+
+.theme-select-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-2);
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  line-height: 1.3;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.theme-select-option:hover {
+  background: var(--hangar-2);
+  color: var(--ink);
+}
+
+.theme-select-option:focus-visible {
+  background: var(--hangar-2);
+  color: var(--ink);
+  outline: 2px solid var(--brass);
+  outline-offset: -2px;
+}
+
+.theme-select-option.is-selected {
+  background: var(--navy-soft);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.theme-select-option.is-selected:hover,
+.theme-select-option.is-selected:focus-visible {
+  background: var(--navy-soft);
+}
+
+.theme-select-check {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  fill: none;
+  stroke: var(--brass);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .theme-select-floating {
@@ -2106,7 +2211,7 @@ textarea {
   position: relative;
 }
 
-[data-mode="dark"] .theme-select {
+[data-mode="dark"] .theme-select-trigger {
   border-color: var(--line-strong);
   background-color: var(--surface-soft);
   color: var(--ink);
@@ -2159,7 +2264,6 @@ textarea {
 .tab,
 .chip,
 .sidebar-auth,
-.theme-select,
 .counter,
 .flight-strip,
 .task-row,
@@ -2201,7 +2305,7 @@ textarea {
   .chip:hover,
   .tab:hover,
   .nav-link:hover,
-  .theme-select:hover {
+  .theme-select-trigger:hover {
     transform: translateY(-1px);
   }
 
@@ -2221,7 +2325,7 @@ textarea {
 .chip:active,
 .tab:active,
 .nav-link:active,
-.theme-select:active {
+.theme-select-trigger:active {
   transform: translateY(0) scale(0.985);
 }
 
@@ -3667,7 +3771,9 @@ textarea {
 
 .sidebar,
 .sidebar *,
-.theme-select {
+.theme-select-trigger,
+.theme-select-option,
+.theme-select-chevron {
   --ease: var(--ease-in-out);
 }
 
@@ -4162,7 +4268,7 @@ textarea {
   .chip,
   .tab,
   .nav-link,
-  .theme-select,
+  .theme-select-trigger,
   .notif-button,
   .sidebar-auth,
   .modal-close,

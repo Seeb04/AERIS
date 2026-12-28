@@ -17,37 +17,65 @@ afterEach(() => {
 });
 
 describe('theme select', () => {
-  it('defaults to the blue dark theme when nothing is stored', () => {
+  it('defaults to the blue dark theme and opens a listbox of the three themes', () => {
     render(<ThemeSelect />);
-    expect(screen.getByRole('combobox', { name: 'Theme' })).toHaveValue('dark');
+    const trigger = screen.getByRole('button', { name: 'Theme' });
+    expect(trigger).toHaveTextContent('Dark');
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
     expect(document.documentElement.dataset.theme).toBe('dark');
     expect(document.documentElement.dataset.mode).toBe('dark');
+
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
     expect(
-      [...screen.getByRole('combobox', { name: 'Theme' }).options].map((option) => option.text),
+      screen.getAllByRole('option').map((option) => option.textContent),
     ).toEqual(['Dark', 'Light', 'Dark mode (legacy)']);
+    expect(screen.getByRole('option', { name: 'Dark' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
   });
 
   it('switches between the three themes and remembers the choice', () => {
     const { unmount } = render(<ThemeSelect />);
-    const select = screen.getByRole('combobox', { name: 'Theme' });
+    const trigger = screen.getByRole('button', { name: 'Theme' });
 
-    fireEvent.change(select, { target: { value: 'light' } });
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('option', { name: 'Light' }));
     expect(document.documentElement.dataset.theme).toBe('light');
     expect(document.documentElement.dataset.mode).toBe('light');
     expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('light');
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
 
     unmount();
     render(<ThemeSelect />);
-    const restored = screen.getByRole('combobox', { name: 'Theme' });
-    expect(restored).toHaveValue('light');
+    const restored = screen.getByRole('button', { name: 'Theme' });
+    expect(restored).toHaveTextContent('Light');
 
-    fireEvent.change(restored, { target: { value: 'legacy' } });
+    fireEvent.click(restored);
+    fireEvent.click(screen.getByRole('option', { name: 'Dark mode (legacy)' }));
     expect(document.documentElement.dataset.theme).toBe('legacy');
     expect(document.documentElement.dataset.mode).toBe('dark');
     expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('legacy');
 
-    fireEvent.change(restored, { target: { value: 'dark' } });
+    fireEvent.click(restored);
+    fireEvent.click(screen.getByRole('option', { name: 'Dark' }));
     expect(document.documentElement.dataset.theme).toBe('dark');
     expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark');
+  });
+
+  it('supports arrow keys and Escape', () => {
+    render(<ThemeSelect />);
+    const trigger = screen.getByRole('button', { name: 'Theme' });
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+
+    const listbox = screen.getByRole('listbox', { name: 'Theme' });
+    expect(document.activeElement).toBe(screen.getByRole('option', { name: 'Dark' }));
+    fireEvent.keyDown(listbox, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(screen.getByRole('option', { name: 'Light' }));
+    fireEvent.keyDown(listbox, { key: 'Escape' });
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(document.activeElement).toBe(trigger);
   });
 });
