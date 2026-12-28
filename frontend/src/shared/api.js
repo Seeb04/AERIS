@@ -187,6 +187,13 @@ export const api = {
         body: JSON.stringify(payload),
       }),
   },
+  availability: {
+    feasibility: (payload) =>
+      request('/availability/feasibility', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+  },
   finance: {
     invoices: {
       list: (params) => request(`/invoices${query(params)}`),
