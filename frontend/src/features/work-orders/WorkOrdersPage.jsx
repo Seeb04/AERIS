@@ -956,6 +956,7 @@ function WorkOrderView({ id, onBack, parts }) {
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [rescheduling, setRescheduling] = useState(false);
+  const [confirmRescheduleOpen, setConfirmRescheduleOpen] = useState(false);
   const [actionError, setActionError] = useState(null);
   const [notice, setNotice] = useState(null);
   const [taskNotice, setTaskNotice] = useState(null);
@@ -1059,6 +1060,11 @@ function WorkOrderView({ id, onBack, parts }) {
     } finally {
       setRescheduling(false);
     }
+  };
+
+  const confirmReschedule = async () => {
+    await rescheduleAll();
+    setConfirmRescheduleOpen(false);
   };
 
   const firstPending = pendingTasks[0] ?? null;
@@ -1165,13 +1171,14 @@ function WorkOrderView({ id, onBack, parts }) {
 
       <div className="form-actions work-order-actions">
         {canWrite && !isClosed && reschedulableBookings.length > 0 ? (
-          <ConfirmButton
-            label="Reschedule all tasks"
-            confirmLabel={rescheduling ? 'Rescheduling…' : 'Confirm reschedule'}
+          <button
+            type="button"
             className="btn btn-primary"
-            busy={rescheduling || busy}
-            onConfirm={rescheduleAll}
-          />
+            disabled={rescheduling || busy}
+            onClick={() => setConfirmRescheduleOpen(true)}
+          >
+            Reschedule all tasks
+          </button>
         ) : null}
         {canWrite && order.status === 'draft' ? (
           <button
@@ -1404,6 +1411,48 @@ function WorkOrderView({ id, onBack, parts }) {
             });
           }}
         />
+      ) : null}
+
+      {confirmRescheduleOpen ? (
+        <Modal
+          open
+          title="Reschedule all tasks"
+          micro={order.code}
+          onClose={() => {
+            if (!rescheduling) {
+              setConfirmRescheduleOpen(false);
+            }
+          }}
+        >
+          <div className="form-grid">
+            <p className="confirm-message">
+              Move all booked tasks on this work order to the next feasible future slots?
+            </p>
+            <p className="card-footnote">
+              Expired bookings move automatically, keeping each task&apos;s technicians and bay.
+              Tasks already booked in the future stay where they are. Nothing changes until you
+              confirm.
+            </p>
+            <div className="form-actions">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={rescheduling}
+                onClick={() => setConfirmRescheduleOpen(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={rescheduling}
+                onClick={confirmReschedule}
+              >
+                {rescheduling ? 'Rescheduling…' : 'Confirm reschedule'}
+              </button>
+            </div>
+          </div>
+        </Modal>
       ) : null}
     </div>
   );

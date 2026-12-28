@@ -353,13 +353,19 @@ describe('work orders page', () => {
     renderPage('/work-orders/wo1');
     await screen.findByText('Maintenance tasks');
     fireEvent.click(screen.getByRole('button', { name: 'Reschedule all tasks' }));
+    const dialog = screen.getByRole('dialog', { name: 'Reschedule all tasks' });
+    expect(dialog).toBeInTheDocument();
     expect(
       calls.some(
         (item) => item.method === 'POST' && item.url.endsWith('/work-orders/wo1/reschedule'),
       ),
     ).toBe(false);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm reschedule' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reschedule all tasks' }));
+    const confirmDialog = screen.getByRole('dialog', { name: 'Reschedule all tasks' });
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Confirm reschedule' }));
     await waitFor(() => {
       const call = calls.find(
         (item) => item.method === 'POST' && item.url.endsWith('/work-orders/wo1/reschedule'),
