@@ -138,7 +138,7 @@ async function assertPartsExist(parts = []) {
   }
 }
 
-async function settleTaskBookings(task, { cancelled, actor, request }, session) {
+export async function settleTaskBookings(task, { cancelled, actor, request }, session) {
   const schedules = await Schedule.find({
     status: 'approved',
     'assignments.taskId': task._id,
@@ -161,20 +161,29 @@ async function settleTaskBookings(task, { cancelled, actor, request }, session) 
     await releaseTaskClaims([task._id], session);
   }
 
+  const released = [];
   for (const requirement of task.parts ?? []) {
     if (requirement.reservedQty > 0) {
-      await releaseWithinSession(
+      const quantity = requirement.reservedQty;
+      const outcome = await releaseWithinSession(
         {
           taskId: task._id,
           workOrderId: task.workOrderId,
           partId: requirement.partId,
+          quantity,
           actor,
           request,
         },
         session,
       );
+      released.push({
+        partId: String(requirement.partId),
+        sku: outcome.part?.sku ?? null,
+        quantity,
+      });
     }
   }
+  return { released };
 }
 
 export async function createWorkOrder(input, actor, request) {

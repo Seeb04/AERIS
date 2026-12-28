@@ -1,7 +1,7 @@
 import { AppError } from '../../shared/errors/app-error.js';
 import { withTransaction } from '../../shared/db/transaction.js';
 import { recordAudit } from '../administration/audit.js';
-import { Task } from '../maintenance/model.js';
+import { Task, WorkOrder } from '../maintenance/model.js';
 
 import { InventoryMovement } from './movement-model.js';
 import { Part } from './model.js';
@@ -74,12 +74,36 @@ export async function issueParts(input, actor, request, options = {}) {
       throw new AppError('TASK_NOT_FOUND', 'The requested task does not exist', 404);
     }
 
+    if (['completed', 'cancelled'].includes(task.status)) {
+      throw new AppError(
+        'TASK_CLOSED',
+        'Parts cannot be issued to a completed or cancelled task',
+        409,
+      );
+    }
+    const workOrder = await WorkOrder.findById(input.workOrderId).session(session);
+    if (workOrder && ['completed', 'cancelled'].includes(workOrder.status)) {
+      throw new AppError(
+        'WORK_ORDER_CLOSED',
+        'Parts cannot be issued to a completed or cancelled work order',
+        409,
+      );
+    }
+
     const requirement = requirementFor(task, input.partId);
     if (!requirement) {
       throw new AppError(
         'TASK_PART_NOT_REQUIRED',
         'This part is not required by the selected task',
         400,
+      );
+    }
+    const remaining = requirement.requiredQty - requirement.issuedQty;
+    if (input.quantity > remaining) {
+      throw new AppError(
+        'OVER_ISSUE',
+        `Only ${Math.max(remaining, 0)} unit(s) remain to issue for this task`,
+        409,
       );
     }
 
@@ -311,7 +335,10 @@ export async function releaseReservation(input, actor, request) {
 }
 
 export async function listDemand() {
-  const tasks = await Task.find({ 'parts.0': { $exists: true } })
+  const tasks = await Task.find({
+    'parts.0': { $exists: true },
+    status: { $in: ['pending', 'scheduled', 'in_progress'] },
+  })
     .populate('workOrderId', 'code title status')
     .populate(
       'parts.partId',
@@ -321,6 +348,9 @@ export async function listDemand() {
 
   const rows = [];
   for (const task of tasks) {
+    if (!['open', 'scheduled', 'in_progress'].includes(task.workOrderId?.status)) {
+      continue;
+    }
     for (const requirement of task.parts) {
       const part = requirement.partId;
       const unresolved = Math.max(
@@ -331,8 +361,10 @@ export async function listDemand() {
       rows.push({
         workOrderId: task.workOrderId?._id ?? null,
         workOrderCode: task.workOrderId?.code ?? null,
+        workOrderStatus: task.workOrderId?.status ?? null,
         taskId: task._id,
         taskCode: task.code,
+        taskStatus: task.status,
         taskTitle: task.title,
         partId: part?._id ?? null,
         sku: part?.sku ?? null,
