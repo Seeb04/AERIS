@@ -4805,3 +4805,37 @@ button.feasibility-more:focus-visible {
   color: var(--ink);
   background: var(--surface-strong);
 }
+
+/* Proposed bulk reschedule list (before/after per task). */
+.reschedule-plan {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.reschedule-plan-item {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-soft);
+}
+.reschedule-plan-task {
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.reschedule-plan-task .u-mono {
+  margin-right: 4px;
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.reschedule-plan-times {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}

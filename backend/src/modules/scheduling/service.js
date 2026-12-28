@@ -844,7 +844,7 @@ export async function rescheduleAssignment(scheduleId, taskId, input, actor, req
   return getSchedule(scheduleId);
 }
 
-export async function rescheduleWorkOrderBookings(workOrderId, actor, request) {
+export async function rescheduleWorkOrderBookings(workOrderId, actor, request, { preview = false } = {}) {
   const workOrder = await WorkOrder.findById(workOrderId);
   if (!workOrder) {
     throw new AppError('WORK_ORDER_NOT_FOUND', 'The requested work order does not exist', 404);
@@ -1022,10 +1022,33 @@ export async function rescheduleWorkOrderBookings(workOrderId, actor, request) {
         scheduleId: booking.scheduleId,
         taskId: booking.taskId,
         code: task.code,
+        title: task.title,
+        previousStartAt: originalStart,
+        previousEndAt: originalEnd,
         startAt: slot.startAt,
         endAt: slot.endAt,
       });
     }
+  }
+
+  const result = () => ({
+    workOrderId: String(workOrder._id),
+    code: workOrder.code,
+    count: moves.length,
+    preview,
+    moved: moves.map((move) => ({
+      taskId: move.taskId,
+      code: move.code,
+      title: move.title,
+      previousStartAt: move.previousStartAt,
+      previousEndAt: move.previousEndAt,
+      startAt: move.startAt,
+      endAt: move.endAt,
+    })),
+  });
+
+  if (preview) {
+    return result();
   }
 
   const movesByTask = new Map(moves.map((move) => [move.taskId, move]));
@@ -1165,17 +1188,7 @@ export async function rescheduleWorkOrderBookings(workOrderId, actor, request) {
     }
   });
 
-  return {
-    workOrderId: String(workOrder._id),
-    code: workOrder.code,
-    count: moves.length,
-    moved: moves.map((move) => ({
-      taskId: move.taskId,
-      code: move.code,
-      startAt: move.startAt,
-      endAt: move.endAt,
-    })),
-  };
+  return result();
 }
 
 export async function createManualAssignment(input, actor, request) {

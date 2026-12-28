@@ -221,11 +221,23 @@ beforeEach(() => {
         return reply(mock.order);
       }
       if (path === '/api/v1/work-orders/wo1/reschedule' && method === 'POST') {
+        const preview = body?.preview === true;
         return reply({
           workOrderId: 'wo1',
           code: 'WO-0001',
           count: 1,
-          moved: [{ taskId: 't1', code: 'T-01' }],
+          preview,
+          moved: [
+            {
+              taskId: 't1',
+              code: 'T-01',
+              title: 'Initial assessment',
+              previousStartAt: '2026-12-21T03:00:00.000Z',
+              previousEndAt: '2026-12-21T04:00:00.000Z',
+              startAt: '2026-12-29T04:00:00.000Z',
+              endAt: '2026-12-29T05:00:00.000Z',
+            },
+          ],
         });
       }
       if (path === '/api/v1/work-orders/wo1' && method === 'GET') {
@@ -349,7 +361,7 @@ describe('work orders page', () => {
     );
   });
 
-  it('confirms and then reschedules every booked task, with a dismissible notice', async () => {
+  it('previews before/after timings, and only applies after approval', async () => {
     renderPage('/work-orders/wo1');
     await screen.findByText('Maintenance tasks');
     fireEvent.click(screen.getByRole('button', { name: 'Reschedule all tasks' }));
@@ -364,11 +376,64 @@ describe('work orders page', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Reschedule all tasks' }));
-    const confirmDialog = screen.getByRole('dialog', { name: 'Reschedule all tasks' });
-    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Confirm reschedule' }));
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Reschedule all tasks' })).getByRole(
+        'button',
+        { name: 'Confirm reschedule' },
+      ),
+    );
+
+    const previewDialog = await screen.findByRole('dialog', {
+      name: 'Proposed reschedule',
+    });
+    expect(within(previewDialog).getByText(/Initial assessment/)).toBeInTheDocument();
+    expect(within(previewDialog).getByText(/21 Dec 2026/)).toBeInTheDocument();
+    expect(within(previewDialog).getByText(/29 Dec 2026/)).toBeInTheDocument();
+    const previewCall = calls.find(
+      (item) =>
+        item.method === 'POST' &&
+        item.url.endsWith('/work-orders/wo1/reschedule') &&
+        item.body?.preview === true,
+    );
+    expect(previewCall).toBeDefined();
+    expect(
+      calls.some(
+        (item) =>
+          item.method === 'POST' &&
+          item.url.endsWith('/work-orders/wo1/reschedule') &&
+          item.body?.preview !== true,
+      ),
+    ).toBe(false);
+
+    fireEvent.click(within(previewDialog).getByRole('button', { name: 'Deny' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(
+      calls.some(
+        (item) =>
+          item.method === 'POST' &&
+          item.url.endsWith('/work-orders/wo1/reschedule') &&
+          item.body?.preview !== true,
+      ),
+    ).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reschedule all tasks' }));
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Reschedule all tasks' })).getByRole(
+        'button',
+        { name: 'Confirm reschedule' },
+      ),
+    );
+    const secondPreview = await screen.findByRole('dialog', { name: 'Proposed reschedule' });
+    fireEvent.click(
+      within(secondPreview).getByRole('button', { name: 'Approve reschedule' }),
+    );
+
     await waitFor(() => {
       const call = calls.find(
-        (item) => item.method === 'POST' && item.url.endsWith('/work-orders/wo1/reschedule'),
+        (item) =>
+          item.method === 'POST' &&
+          item.url.endsWith('/work-orders/wo1/reschedule') &&
+          item.body?.preview !== true,
       );
       expect(call).toBeDefined();
     });

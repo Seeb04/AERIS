@@ -956,7 +956,9 @@ function WorkOrderView({ id, onBack, parts }) {
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [rescheduling, setRescheduling] = useState(false);
-  const [confirmRescheduleOpen, setConfirmRescheduleOpen] = useState(false);
+  const [rescheduleStep, setRescheduleStep] = useState(null);
+  const [reschedulePlan, setReschedulePlan] = useState(null);
+  const [rescheduleError, setRescheduleError] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [notice, setNotice] = useState(null);
   const [taskNotice, setTaskNotice] = useState(null);
@@ -1041,9 +1043,43 @@ function WorkOrderView({ id, onBack, parts }) {
     }
   };
 
-  const rescheduleAll = async () => {
+  const failureText = (failure) => {
+    const detailText = Array.isArray(failure.details) ? failure.details.join(' · ') : '';
+    return detailText ? `${failure.message}: ${detailText}` : failure.message;
+  };
+
+  const openRescheduleConfirm = () => {
+    setRescheduleStep('confirm');
+    setReschedulePlan(null);
+    setRescheduleError(null);
+  };
+
+  const closeReschedule = () => {
+    if (rescheduling) {
+      return;
+    }
+    setRescheduleStep(null);
+    setReschedulePlan(null);
+    setRescheduleError(null);
+  };
+
+  const loadReschedulePlan = async () => {
     setRescheduling(true);
-    setActionError(null);
+    setRescheduleError(null);
+    try {
+      const plan = await api.workOrders.reschedulePreview(id);
+      setReschedulePlan(plan);
+      setRescheduleStep('preview');
+    } catch (failure) {
+      setRescheduleError(failureText(failure));
+    } finally {
+      setRescheduling(false);
+    }
+  };
+
+  const applyReschedulePlan = async () => {
+    setRescheduling(true);
+    setRescheduleError(null);
     setNotice(null);
     try {
       const result = await api.workOrders.rescheduleAll(id);
@@ -1053,18 +1089,14 @@ function WorkOrderView({ id, onBack, parts }) {
           ? `${count} task${count === 1 ? '' : 's'} rescheduled to the next future slots.`
           : 'Every booked task is already in the future.',
       );
+      setRescheduleStep(null);
+      setReschedulePlan(null);
       await reload();
     } catch (failure) {
-      const detailText = Array.isArray(failure.details) ? failure.details.join(' · ') : '';
-      setActionError(detailText ? `${failure.message}: ${detailText}` : failure.message);
+      setRescheduleError(failureText(failure));
     } finally {
       setRescheduling(false);
     }
-  };
-
-  const confirmReschedule = async () => {
-    await rescheduleAll();
-    setConfirmRescheduleOpen(false);
   };
 
   const firstPending = pendingTasks[0] ?? null;
@@ -1175,7 +1207,7 @@ function WorkOrderView({ id, onBack, parts }) {
             type="button"
             className="btn btn-primary"
             disabled={rescheduling || busy}
-            onClick={() => setConfirmRescheduleOpen(true)}
+            onClick={openRescheduleConfirm}
           >
             Reschedule all tasks
           </button>
@@ -1413,45 +1445,119 @@ function WorkOrderView({ id, onBack, parts }) {
         />
       ) : null}
 
-      {confirmRescheduleOpen ? (
+      {rescheduleStep ? (
         <Modal
           open
-          title="Reschedule all tasks"
+          title={rescheduleStep === 'preview' ? 'Proposed reschedule' : 'Reschedule all tasks'}
           micro={order.code}
-          onClose={() => {
-            if (!rescheduling) {
-              setConfirmRescheduleOpen(false);
-            }
-          }}
+          onClose={closeReschedule}
         >
-          <div className="form-grid">
-            <p className="confirm-message">
-              Move all booked tasks on this work order to the next feasible future slots?
-            </p>
-            <p className="card-footnote">
-              Expired bookings move automatically, keeping each task&apos;s technicians and bay.
-              Tasks already booked in the future stay where they are. Nothing changes until you
-              confirm.
-            </p>
-            <div className="form-actions">
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={rescheduling}
-                onClick={() => setConfirmRescheduleOpen(false)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={rescheduling}
-                onClick={confirmReschedule}
-              >
-                {rescheduling ? 'Rescheduling…' : 'Confirm reschedule'}
-              </button>
+          {rescheduleStep === 'confirm' ? (
+            <div className="form-grid">
+              <p className="confirm-message">
+                Move all booked tasks on this work order to the next feasible future slots?
+              </p>
+              <p className="card-footnote">
+                Expired bookings move automatically, keeping each task&apos;s technicians and bay.
+                Tasks already booked in the future stay where they are. Nothing changes until you
+                confirm.
+              </p>
+              {rescheduleError ? (
+                <p className="form-error" role="alert">
+                  {rescheduleError}
+                </p>
+              ) : null}
+              <div className="form-actions">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={rescheduling}
+                  onClick={closeReschedule}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={rescheduling}
+                  onClick={loadReschedulePlan}
+                >
+                  {rescheduling ? 'Finding slots…' : 'Confirm reschedule'}
+                </button>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="form-grid">
+              <p className="confirm-message">
+                {reschedulePlan?.count
+                  ? 'These tasks will move. Approve to apply the reschedule.'
+                  : 'Every booked task is already in the future.'}
+              </p>
+              {reschedulePlan?.count ? (
+                <ul className="reschedule-plan">
+                  {(reschedulePlan.moved ?? []).map((move) => (
+                    <li key={move.taskId} className="reschedule-plan-item">
+                      <div className="reschedule-plan-task">
+                        <span className="u-mono">{move.code}</span> {move.title}
+                      </div>
+                      <div className="reschedule-plan-times">
+                        <TimeCapsule
+                          compact
+                          tone="requested"
+                          label="Before"
+                          startAt={move.previousStartAt}
+                          endAt={move.previousEndAt}
+                        />
+                        <TimeCapsule
+                          compact
+                          tone="proposed"
+                          label="After"
+                          startAt={move.startAt}
+                          endAt={move.endAt}
+                        />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {rescheduleError ? (
+                <p className="form-error" role="alert">
+                  {rescheduleError}
+                </p>
+              ) : null}
+              <div className="form-actions">
+                {reschedulePlan?.count ? (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      disabled={rescheduling}
+                      onClick={closeReschedule}
+                    >
+                      Deny
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={rescheduling}
+                      onClick={applyReschedulePlan}
+                    >
+                      {rescheduling ? 'Applying…' : 'Approve reschedule'}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={rescheduling}
+                    onClick={closeReschedule}
+                  >
+                    Close
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </Modal>
       ) : null}
     </div>

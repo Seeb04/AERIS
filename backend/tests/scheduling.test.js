@@ -750,6 +750,52 @@ describe('manual scheduling and drag rescheduling', () => {
     );
   });
 
+  it('previews the before and after slots without moving anything', async () => {
+    const scenario = await seedScenario();
+    await Task.updateMany(
+      { workOrderId: scenario.workOrder.id },
+      { $set: { windowStart: null, windowEnd: null, status: 'scheduled' } },
+    );
+    const previousStart = pkt(-5, 9);
+    const previousEnd = pkt(-5, 10);
+    const schedule = await Schedule.create({
+      kind: 'initial',
+      status: 'approved',
+      version: 1,
+      approvedAt: pkt(-5, 8).toISOString(),
+      assignments: [
+        {
+          taskId: scenario.first.id,
+          status: 'approved',
+          startAt: previousStart,
+          endAt: previousEnd,
+          technicianIds: [scenario.general.id],
+          bayId: null,
+        },
+      ],
+      unscheduled: [],
+    });
+
+    const response = await deliver(`/api/v1/work-orders/${scenario.workOrder.id}/reschedule`, {
+      preview: true,
+    });
+    expect(response.status).toBe(200);
+    expect(response.body.data.preview).toBe(true);
+    expect(response.body.data.count).toBe(1);
+    const [move] = response.body.data.moved;
+    expect(move.title).toBe('Initial assessment');
+    expect(new Date(move.previousStartAt).toISOString()).toBe(previousStart.toISOString());
+    expect(new Date(move.previousEndAt).toISOString()).toBe(previousEnd.toISOString());
+    expect(new Date(move.startAt).getTime()).toBeGreaterThan(Date.now());
+    expect(new Date(move.endAt).getTime() - new Date(move.startAt).getTime()).toBe(60 * 60000);
+
+    const unchanged = await Schedule.findById(schedule.id);
+    expect(unchanged.version).toBe(1);
+    expect(new Date(unchanged.assignments[0].startAt).toISOString()).toBe(
+      previousStart.toISOString(),
+    );
+  });
+
   it('reschedules one work order inside a shared schedule without touching other orders', async () => {
     const scenario = await seedScenario();
     await Task.updateMany(

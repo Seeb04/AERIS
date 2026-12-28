@@ -48,6 +48,7 @@ export async function rescheduleWorkOrder(request, response) {
     request.validatedParams.id,
     request.user,
     request,
+    { preview: request.body?.preview === true },
   );
   response.json({ data: result });
 }
