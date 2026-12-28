@@ -415,18 +415,26 @@ test('administrator self-edit and disable controls are blocked', async ({ page }
   ).toBeVisible();
 });
 
-test('theme toggle switches modes and persists across reloads', async ({ page }) => {
+test('theme select switches themes and persists across reloads', async ({ page }) => {
   await page.goto('/login');
 
-  await page.getByRole('button', { name: 'Switch to dark mode' }).click();
+  const picker = page.getByRole('combobox', { name: 'Theme' });
+  await expect(picker).toHaveValue('dark');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await expect(page.getByRole('button', { name: 'Switch to light mode' })).toBeVisible();
+
+  await picker.selectOption({ label: 'Dark mode (legacy)' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'legacy');
 
   await page.reload();
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(picker).toHaveValue('legacy');
 
-  await page.getByRole('button', { name: 'Switch to light mode' }).click();
+  await picker.selectOption('light');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.reload();
+  await expect(picker).toHaveValue('light');
+
+  await picker.selectOption('dark');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 });
 
 test('manual scheduling uses drag, confirmation, and cancelling a dragged booking', async ({ page }) => {

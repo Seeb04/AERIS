@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { useAuth } from '../../shared/auth.jsx';
 import BrandMark from '../../shared/BrandMark.jsx';
-import ThemeToggle from '../../shared/ThemeToggle.jsx';
+import ThemeSelect from '../../shared/ThemeSelect.jsx';
 import { Modal } from '../../shared/ui.jsx';
 import { HOME_BY_ROLE } from '../../app/navigation.js';
 import { api } from '../../shared/api.js';
@@ -93,7 +93,7 @@ export default function LoginPage() {
 
   return (
     <div className="login-screen">
-      <ThemeToggle className="theme-toggle-floating" />
+      <ThemeSelect className="theme-select-floating" />
       <div className="login-brand">
         <div className="brand">
           <button

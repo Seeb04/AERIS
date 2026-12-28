@@ -4,7 +4,7 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { ROLE_LABELS, useAuth } from '../shared/auth.jsx';
 import BrandMark from '../shared/BrandMark.jsx';
 import NotificationBell from '../shared/NotificationBell.jsx';
-import ThemeToggle from '../shared/ThemeToggle.jsx';
+import ThemeSelect from '../shared/ThemeSelect.jsx';
 import { useHealth } from '../shared/useHealth.js';
 import { canSeeAdministration, canSeeDashboard, groupsForRole } from './navigation.js';
 
@@ -268,7 +268,7 @@ export default function AppShell() {
           </div>
           <div className="topbar-right">
             <NotificationBell />
-            <ThemeToggle />
+            <ThemeSelect />
             <span className={`api-chip api-${health.status}`}>
               <span className="api-dot" aria-hidden="true" />
               {health.status === 'online'

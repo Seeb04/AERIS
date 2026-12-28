@@ -122,7 +122,7 @@
   white-space: nowrap;
 }
 
-[data-theme="dark"] .ops-link { color: var(--brass); }
+[data-mode="dark"] .ops-link { color: var(--brass); }
 
 .ops-empty {
   margin: 0;
@@ -690,57 +690,57 @@
 
 /* Dark mode: lift the small print for contrast */
 
-[data-theme="dark"] .ops-money-sub,
-[data-theme="dark"] .ops-money-rows span,
-[data-theme="dark"] .ops-pipe-note,
-[data-theme="dark"] .ops-stock-row span,
-[data-theme="dark"] .ops-day span,
-[data-theme="dark"] .ops-day em,
-[data-theme="dark"] .ops-load b,
-[data-theme="dark"] .ops-att-main span,
-[data-theme="dark"] .ops-tile-label,
-[data-theme="dark"] .ops-tile-hint,
-[data-theme="dark"] .ops-next-row span,
-[data-theme="dark"] .ops-next-row em {
+[data-mode="dark"] .ops-money-sub,
+[data-mode="dark"] .ops-money-rows span,
+[data-mode="dark"] .ops-pipe-note,
+[data-mode="dark"] .ops-stock-row span,
+[data-mode="dark"] .ops-day span,
+[data-mode="dark"] .ops-day em,
+[data-mode="dark"] .ops-load b,
+[data-mode="dark"] .ops-att-main span,
+[data-mode="dark"] .ops-tile-label,
+[data-mode="dark"] .ops-tile-hint,
+[data-mode="dark"] .ops-next-row span,
+[data-mode="dark"] .ops-next-row em {
   color: #b6c0ca;
 }
 
-[data-theme="dark"] .ops-money-rows b,
-[data-theme="dark"] .ops-pipe-legend b,
-[data-theme="dark"] .ops-att-main strong,
-[data-theme="dark"] .ops-next-row strong,
-[data-theme="dark"] .ops-stock-row strong {
+[data-mode="dark"] .ops-money-rows b,
+[data-mode="dark"] .ops-pipe-legend b,
+[data-mode="dark"] .ops-att-main strong,
+[data-mode="dark"] .ops-next-row strong,
+[data-mode="dark"] .ops-stock-row strong {
   color: #f2f5f8;
 }
 
-[data-theme="dark"] .ops-pipe-legend div {
+[data-mode="dark"] .ops-pipe-legend div {
   color: #dde5ec;
 }
 
-[data-theme="dark"] .ops-money-stack,
-[data-theme="dark"] .ops-load-bar {
+[data-mode="dark"] .ops-money-stack,
+[data-mode="dark"] .ops-load-bar {
   background: #2a3542;
 }
 
-[data-theme="dark"] .ops-day {
+[data-mode="dark"] .ops-day {
   border-color: #33404e;
 }
 
 /* Dark mode: make the money and pipeline segments stand off the panel */
 
-[data-theme="dark"] .ops-money-stack {
+[data-mode="dark"] .ops-money-stack {
   background: #2b3644;
 }
 
-[data-theme="dark"] .ops-money-stack i {
+[data-mode="dark"] .ops-money-stack i {
   filter: brightness(1.18) saturate(1.2);
 }
 
-[data-theme="dark"] .ops-pipe-bar {
+[data-mode="dark"] .ops-pipe-bar {
   border-color: var(--line-strong);
 }
 
-[data-theme="dark"] .ops-pipe-bar i {
+[data-mode="dark"] .ops-pipe-bar i {
   filter: brightness(1.15) saturate(1.15);
 }
 
