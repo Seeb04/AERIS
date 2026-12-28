@@ -636,4 +636,63 @@ describe('manual scheduling and drag rescheduling', () => {
     expect(response.status).toBe(201);
     expect((await WorkOrder.findById(scenario.workOrder.id)).status).toBe('scheduled');
   });
+
+  it('reschedules every active booking of a work order into future slots', async () => {
+    const scenario = await seedScenario();
+    await Task.updateMany(
+      { workOrderId: scenario.workOrder.id },
+      { $set: { windowStart: null, windowEnd: null } },
+    );
+
+    let response = await deliver('/api/v1/schedules/manual-assignments', {
+      taskId: scenario.first.id,
+      technicianIds: [scenario.general.id],
+      startAt: pkt(1, 9).toISOString(),
+      endAt: pkt(1, 10).toISOString(),
+    });
+    expect(response.status).toBe(201);
+    const firstScheduleId = response.body.data.id;
+
+    response = await deliver('/api/v1/schedules/manual-assignments', {
+      taskId: scenario.second.id,
+      technicianIds: [scenario.electrical.id],
+      bayId: scenario.bay.id,
+      startAt: pkt(1, 10).toISOString(),
+      endAt: pkt(1, 11).toISOString(),
+    });
+    expect(response.status).toBe(201);
+    const secondScheduleId = response.body.data.id;
+
+    await Promise.all([
+      Schedule.updateOne(
+        { _id: firstScheduleId },
+        { $set: { 'assignments.0.startAt': pkt(-5, 9), 'assignments.0.endAt': pkt(-5, 10) } },
+      ),
+      Schedule.updateOne(
+        { _id: secondScheduleId },
+        { $set: { 'assignments.0.startAt': pkt(-5, 10), 'assignments.0.endAt': pkt(-5, 11) } },
+      ),
+    ]);
+
+    const before = Date.now();
+    response = await deliver(`/api/v1/work-orders/${scenario.workOrder.id}/reschedule`, {});
+    expect(response.status).toBe(200);
+    expect(response.body.data.count).toBe(2);
+    expect(response.body.data.moved.map((item) => item.code).sort()).toEqual(['T-01', 'T-02']);
+
+    const schedules = await Promise.all([
+      Schedule.findById(firstScheduleId),
+      Schedule.findById(secondScheduleId),
+    ]);
+    for (const schedule of schedules) {
+      const assignment = schedule.assignments[0];
+      expect(new Date(assignment.startAt).getTime()).toBeGreaterThanOrEqual(before);
+      expect(new Date(assignment.endAt).getTime() - new Date(assignment.startAt).getTime()).toBe(
+        60 * 60000,
+      );
+    }
+    const tasks = await Task.find({ workOrderId: scenario.workOrder.id });
+    expect(tasks.every((task) => task.status === 'scheduled')).toBe(true);
+    expect((await WorkOrder.findById(scenario.workOrder.id)).status).toBe('scheduled');
+  });
 });

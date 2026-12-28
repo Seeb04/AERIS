@@ -17,7 +17,7 @@ import { notifyBookingChange } from '../notifications/service.js';
 import { Resource } from '../resources/model.js';
 import { loadAvailabilityContext } from '../resources/service.js';
 
-import { evaluateDraftFeasibility } from './feasibility.js';
+import { evaluateDraftFeasibility, findMatchingAssignmentSlot } from './feasibility.js';
 import { LIVE_TASK_EXCLUDED, loadLiveAssignments, loadProposedAssignments } from './live.js';
 import { Schedule } from './model.js';
 import { TaskBooking } from './claim-model.js';
@@ -840,6 +840,160 @@ export async function rescheduleAssignment(scheduleId, taskId, input, actor, req
     throw new AppError('RESCHEDULE_FAILED', 'The assignment could not be rescheduled', 500);
   }
   return getSchedule(scheduleId);
+}
+
+export async function rescheduleWorkOrderBookings(workOrderId, actor, request) {
+  const workOrder = await WorkOrder.findById(workOrderId);
+  if (!workOrder) {
+    throw new AppError('WORK_ORDER_NOT_FOUND', 'The requested work order does not exist', 404);
+  }
+  if (['completed', 'cancelled'].includes(workOrder.status)) {
+    throw new AppError('WORK_ORDER_CLOSED', 'A closed work order cannot be rescheduled', 400);
+  }
+  const [tasks, resources, live, proposed] = await Promise.all([
+    Task.find({ workOrderId: workOrder._id }),
+    Resource.find({ isActive: true }),
+    loadLiveAssignments(),
+    loadProposedAssignments(),
+  ]);
+  const taskById = new Map(tasks.map((task) => [String(task._id), task]));
+  const reschedulableTaskIds = new Set(
+    tasks
+      .filter((task) => ['pending', 'scheduled'].includes(task.status))
+      .map((task) => String(task._id)),
+  );
+  const targets = live.filter((booking) => reschedulableTaskIds.has(booking.taskId));
+  if (!targets.length) {
+    throw new AppError(
+      'NO_RESCHEDULABLE_BOOKINGS',
+      'This work order has no booked tasks that can be rescheduled',
+      400,
+    );
+  }
+
+  // Move prerequisites before their dependants.
+  const targetIds = new Set(targets.map((booking) => booking.taskId));
+  const ordered = [];
+  const remaining = [...targets].sort(
+    (left, right) =>
+      new Date(left.startAt) - new Date(right.startAt) ||
+      String(left.taskCode ?? '').localeCompare(String(right.taskCode ?? '')),
+  );
+  while (remaining.length) {
+    const index = remaining.findIndex((booking) => {
+      const task = taskById.get(booking.taskId);
+      return (task.prerequisites ?? []).every(
+        (prereqId) =>
+          !targetIds.has(String(prereqId)) ||
+          ordered.some((item) => item.booking.taskId === String(prereqId)),
+      );
+    });
+    const [booking] = remaining.splice(index === -1 ? 0 : index, 1);
+    ordered.push({ booking, task: taskById.get(booking.taskId) });
+  }
+
+  const prerequisiteIds = [
+    ...new Set(ordered.flatMap(({ task }) => (task.prerequisites ?? []).map(String))),
+  ];
+  const prereqDocs = prerequisiteIds.length
+    ? await Task.find({ _id: { $in: prerequisiteIds } }).select('_id status')
+    : [];
+  const prereqStatus = new Map(prereqDocs.map((doc) => [String(doc._id), doc.status]));
+
+  const now = new Date();
+  const context = {
+    resources,
+    bookings: [...live.map((booking) => ({ ...booking })), ...proposed.map((booking) => ({ ...booking }))],
+  };
+  const plannedEndByTask = new Map();
+  const moves = [];
+  for (const { booking, task } of ordered) {
+    const searchContext = {
+      resources,
+      bookings: context.bookings.filter((entry) => entry.taskId !== booking.taskId),
+    };
+    let minStartAt = null;
+    for (const prereqId of task.prerequisites ?? []) {
+      const key = String(prereqId);
+      const status = prereqStatus.get(key);
+      if (!status || ['completed', 'cancelled'].includes(status)) {
+        continue;
+      }
+      const bound =
+        plannedEndByTask.get(key) ??
+        live.find((item) => item.taskId === key)?.endAt ??
+        null;
+      if (bound && (!minStartAt || bound > minStartAt)) {
+        minStartAt = bound;
+      }
+    }
+    const originalStart = new Date(booking.startAt);
+    const originalEnd = new Date(booking.endAt);
+    const keepFutureSlot = originalStart.getTime() >= now.getTime() - 60000;
+    const slot = findMatchingAssignmentSlot(task, searchContext, {
+      now,
+      technicianIds: booking.technicianIds,
+      bayId: booking.bayId,
+      minStartAt:
+        keepFutureSlot && minStartAt && minStartAt > originalStart
+          ? minStartAt
+          : keepFutureSlot
+            ? originalStart
+            : minStartAt,
+    });
+    if (!slot) {
+      throw new AppError(
+        'WORK_ORDER_RESCHEDULE_FAILED',
+        `No future slot is available for ${task.code}`,
+        409,
+        [
+          `Task ${task.code} (${task.title}) has no free future slot inside its window with its current team and bay`,
+        ],
+      );
+    }
+    plannedEndByTask.set(booking.taskId, slot.endAt);
+    context.bookings.push({
+      taskId: booking.taskId,
+      startAt: slot.startAt,
+      endAt: slot.endAt,
+      technicianIds: slot.technicianIds,
+      bayId: slot.bayId,
+    });
+    if (
+      slot.startAt.getTime() !== originalStart.getTime() ||
+      slot.endAt.getTime() !== originalEnd.getTime()
+    ) {
+      moves.push({
+        scheduleId: booking.scheduleId,
+        taskId: booking.taskId,
+        code: task.code,
+        startAt: slot.startAt,
+        endAt: slot.endAt,
+      });
+    }
+  }
+
+  for (const move of moves) {
+    await rescheduleAssignment(
+      move.scheduleId,
+      move.taskId,
+      { startAt: move.startAt, endAt: move.endAt },
+      actor,
+      request,
+    );
+  }
+
+  return {
+    workOrderId: String(workOrder._id),
+    code: workOrder.code,
+    count: moves.length,
+    moved: moves.map((move) => ({
+      taskId: move.taskId,
+      code: move.code,
+      startAt: move.startAt,
+      endAt: move.endAt,
+    })),
+  };
 }
 
 export async function createManualAssignment(input, actor, request) {

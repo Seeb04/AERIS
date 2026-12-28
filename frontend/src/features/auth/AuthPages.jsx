@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 
 import { api } from '../../shared/api.js';
 import BrandMark from '../../shared/BrandMark.jsx';
+import PasswordInput from '../../shared/PasswordInput.jsx';
 
 function AuthShell({ kicker, title, copy, children }) {
   return (
@@ -114,10 +115,8 @@ export function SignupPage() {
           <label className="field-label" htmlFor="signup-password">
             Password (at least 10 characters)
           </label>
-          <input
+          <PasswordInput
             id="signup-password"
-            className="field"
-            type="password"
             value={form.password}
             onChange={(event) => setForm({ ...form, password: event.target.value })}
             minLength={10}
@@ -126,10 +125,8 @@ export function SignupPage() {
           <label className="field-label" htmlFor="signup-confirm">
             Confirm password
           </label>
-          <input
+          <PasswordInput
             id="signup-confirm"
-            className="field"
-            type="password"
             value={form.confirm}
             onChange={(event) => setForm({ ...form, confirm: event.target.value })}
             required
@@ -315,10 +312,8 @@ export function ResetPasswordPage() {
           <label className="field-label" htmlFor="reset-password">
             New password (at least 10 characters)
           </label>
-          <input
+          <PasswordInput
             id="reset-password"
-            className="field"
-            type="password"
             value={form.password}
             onChange={(event) => setForm({ ...form, password: event.target.value })}
             minLength={10}
@@ -327,10 +322,8 @@ export function ResetPasswordPage() {
           <label className="field-label" htmlFor="reset-confirm">
             Confirm password
           </label>
-          <input
+          <PasswordInput
             id="reset-confirm"
-            className="field"
-            type="password"
             value={form.confirm}
             onChange={(event) => setForm({ ...form, confirm: event.target.value })}
             required

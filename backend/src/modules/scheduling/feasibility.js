@@ -164,6 +164,65 @@ function candidateStarts(windowStart, windowEnd, durationMs, now) {
   return starts;
 }
 
+// Earliest future slot where a task's existing team/bay can stay on the booking.
+export function findMatchingAssignmentSlot(task, context, options = {}) {
+  const current = options.now instanceof Date ? options.now : new Date(options.now ?? Date.now());
+  const durationMs = task.durationMinutes * 60000;
+  const hasWindow = Boolean(task.windowStart && task.windowEnd);
+  const windowStart = hasWindow ? new Date(task.windowStart) : roundUpToSlot(current);
+  const windowEnd = hasWindow
+    ? new Date(task.windowEnd)
+    : new Date(current.getTime() + MAX_WINDOW_DAYS * DAY);
+  const minStart = options.minStartAt ? new Date(options.minStartAt) : null;
+  const earliest = Math.max(
+    windowStart.getTime(),
+    roundUpToSlot(current).getTime(),
+    minStart ? minStart.getTime() : 0,
+  );
+  const latest = windowEnd.getTime() - durationMs;
+  const step = SLOT_MINUTES * 60 * 1000;
+  const slots = flattenSlots(task.qualificationRequirements);
+  const preferredTeam = (options.technicianIds ?? []).map(String);
+  const preferredBay = options.bayId ? String(options.bayId) : null;
+  if (!preferredTeam.length || (task.bayRequired && !preferredBay)) {
+    return null;
+  }
+  const firstGrid = Math.ceil(earliest / step) * step;
+  const candidates = [];
+  if (firstGrid > earliest) {
+    candidates.push(earliest);
+  }
+  for (let time = firstGrid; time <= latest; time += step) {
+    candidates.push(time);
+  }
+  for (const time of candidates) {
+    const start = new Date(time);
+    const end = new Date(time + durationMs);
+    const availableTechs = availableResources(context, 'technician', start, end);
+    const team = preferredTeam.map((id) =>
+      availableTechs.find((tech) => String(tech.id ?? tech._id) === id),
+    );
+    if (!team.every(Boolean) || !teamFor(team, slots)) {
+      continue;
+    }
+    let bay = null;
+    if (preferredBay) {
+      const bays = availableResources(context, 'bay', start, end);
+      bay = bays.find((item) => String(item.id ?? item._id) === preferredBay) ?? null;
+      if (!bay) {
+        continue;
+      }
+    }
+    return {
+      startAt: start,
+      endAt: end,
+      technicianIds: preferredTeam,
+      bayId: preferredBay,
+    };
+  }
+  return null;
+}
+
 export function evaluateTaskAvailability(task, context, now = new Date()) {
   const current = now instanceof Date ? now : new Date(now);
   const durationMs = task.durationMinutes * 60000;

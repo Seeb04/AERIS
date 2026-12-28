@@ -926,8 +926,25 @@ a.user-name:hover {
 }
 
 .task-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
   color: var(--muted);
   font-size: 12px;
+}
+
+.work-order-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin: 0;
+}
+
+.work-order-priority {
+  color: var(--muted);
+  font-size: var(--text-sm);
 }
 
 .summary-strip {
@@ -4688,6 +4705,42 @@ button.feasibility-more:focus-visible {
   border-style: dashed;
   background: transparent;
 }
+.time-capsule-compact {
+  display: inline-flex;
+  max-width: 100%;
+}
+.time-capsule-compact .time-capsule-body {
+  gap: 4px 8px;
+  padding: 5px 9px;
+  border-radius: 10px;
+}
+.time-capsule-compact .time-capsule-date,
+.time-capsule-compact .time-capsule-duration {
+  min-height: 22px;
+  padding: 2px 8px;
+}
+.time-capsule-compact .time-capsule-times {
+  margin-right: 0;
+  font-size: 12.5px;
+  gap: 5px;
+}
+.time-capsule-compact-label {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--green);
+}
+.time-capsule-requested .time-capsule-compact-label {
+  color: var(--red);
+}
+.time-capsule-meta {
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
 .time-capsule-anytime {
   margin-right: auto;
   color: var(--ink-2);
@@ -4707,4 +4760,40 @@ button.feasibility-more:focus-visible {
 .time-capsule-pair {
   display: grid;
   gap: 12px;
+}
+
+/* Reveal button on password fields. */
+.password-input {
+  position: relative;
+  display: block;
+}
+.password-input .field {
+  padding-right: 62px;
+}
+.password-toggle {
+  position: absolute;
+  top: 18px;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition:
+    color var(--dur-1) var(--ease),
+    background-color var(--dur-1) var(--ease);
+}
+.password-toggle:hover,
+.password-toggle[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--surface-strong);
 }

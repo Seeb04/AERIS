@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { api } from '../../shared/api.js';
 import { ROLE_LABELS, useAuth, useViewer } from '../../shared/auth.jsx';
+import PasswordInput from '../../shared/PasswordInput.jsx';
 import { isReadOnly } from '../../shared/permissions.js';
 import { Card, Modal, PageHeader, SectionHeader, StatusTag } from '../../shared/ui.jsx';
 
@@ -38,7 +39,6 @@ export default function AccountPage() {
   const [emailBusy, setEmailBusy] = useState(false);
 
   const [form, setForm] = useState(EMPTY_PASSWORD);
-  const [show, setShow] = useState(false);
   const [notice, setNotice] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -168,7 +168,6 @@ export default function AccountPage() {
     }
   };
 
-  const passwordType = show ? 'text' : 'password';
   const otherRoles = Object.entries(ROLE_LABELS).filter(([value]) => value !== viewer?.role);
 
   return (
@@ -305,10 +304,8 @@ export default function AccountPage() {
           <label className="field-label" htmlFor="account-email-password">
             Current password
           </label>
-          <input
+          <PasswordInput
             id="account-email-password"
-            className="field"
-            type="password"
             value={emailForm.currentPassword}
             onChange={(event) =>
               setEmailForm({ ...emailForm, currentPassword: event.target.value })
@@ -370,22 +367,11 @@ export default function AccountPage() {
         onClose={closePassword}
       >
         <form className="form-grid" onSubmit={submitPassword}>
-          <div className="form-actions">
-            <button
-              type="button"
-              className="link-button"
-              onClick={() => setShow(!show)}
-            >
-              {show ? 'Hide passwords' : 'Show passwords'}
-            </button>
-          </div>
           <label className="field-label" htmlFor="account-current">
             Current password
           </label>
-          <input
+          <PasswordInput
             id="account-current"
-            className="field"
-            type={passwordType}
             value={form.currentPassword}
             onChange={(event) => setForm({ ...form, currentPassword: event.target.value })}
             required
@@ -393,10 +379,8 @@ export default function AccountPage() {
           <label className="field-label" htmlFor="account-new">
             New password (at least 10 characters)
           </label>
-          <input
+          <PasswordInput
             id="account-new"
-            className="field"
-            type={passwordType}
             value={form.newPassword}
             onChange={(event) => setForm({ ...form, newPassword: event.target.value })}
             minLength={10}
@@ -405,10 +389,8 @@ export default function AccountPage() {
           <label className="field-label" htmlFor="account-confirm">
             Confirm new password
           </label>
-          <input
+          <PasswordInput
             id="account-confirm"
-            className="field"
-            type={passwordType}
             value={form.confirm}
             onChange={(event) => setForm({ ...form, confirm: event.target.value })}
             required

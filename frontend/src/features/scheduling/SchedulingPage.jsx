@@ -19,6 +19,7 @@ import {
   toFacilityInput,
 } from '../../shared/time.js';
 import { canManageRecords } from '../../shared/permissions.js';
+import TimeCapsule from '../../shared/TimeCapsule.jsx';
 import { useResource } from '../../shared/useResource.js';
 import {
   Alert,
@@ -99,43 +100,6 @@ function manualDefaults(task, targetDayKey) {
     startAt: start,
     endAt: new Date(start.getTime() + durationMinutes * 60000),
   };
-}
-
-function TimeCapsule({ label, startAt, endAt, durationMinutes = null, tone = 'proposed' }) {
-  if (!startAt || !endAt) {
-    return null;
-  }
-  const startKey = facilityDayKey(startAt);
-  const endKey = facilityDayKey(endAt);
-  const sameDay = startKey === endKey;
-  const minutes =
-    durationMinutes ??
-    Math.max(1, Math.round((new Date(endAt).getTime() - new Date(startAt).getTime()) / 60000));
-  return (
-    <div className={`time-capsule time-capsule-${tone}`}>
-      <span className="time-capsule-label">{label}</span>
-      <div className="time-capsule-body">
-        <span className="time-capsule-date">
-          {formatDayKey(startKey, { weekday: true })}
-        </span>
-        <span className="time-capsule-times">
-          <span className="time-capsule-time">{timeLabel(startAt)}</span>
-          <span className="time-capsule-arrow" aria-hidden="true">
-            →
-          </span>
-          {!sameDay ? (
-            <span className="time-capsule-date">
-              {formatDayKey(endKey, { weekday: true })}
-            </span>
-          ) : null}
-          <span className="time-capsule-time">{timeLabel(endAt)}</span>
-        </span>
-        {tone === 'proposed' ? (
-          <span className="time-capsule-duration">{minutes} min</span>
-        ) : null}
-      </div>
-    </div>
-  );
 }
 
 function executionState(item) {

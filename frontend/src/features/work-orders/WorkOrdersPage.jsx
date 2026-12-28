@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import { api } from '../../shared/api.js';
 import AssignmentChip from '../../shared/AssignmentChip.jsx';
+import TimeCapsule from '../../shared/TimeCapsule.jsx';
 import { useViewerRole } from '../../shared/auth.jsx';
 import { money } from '../../shared/format.js';
 import {
@@ -954,7 +955,9 @@ function WorkOrderView({ id, onBack, parts }) {
   );
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [rescheduling, setRescheduling] = useState(false);
   const [actionError, setActionError] = useState(null);
+  const [notice, setNotice] = useState(null);
   const [taskNotice, setTaskNotice] = useState(null);
 
   if (status === 'loading') {
@@ -983,6 +986,11 @@ function WorkOrderView({ id, onBack, parts }) {
     (task) => chipKey(task, scheduleList) === 'booked' || chipKey(task, scheduleList) === 'in_progress',
   ).length;
   const isClosed = ['completed', 'cancelled'].includes(order.status);
+  const reschedulableBookings = tasks.filter(
+    (task) =>
+      ['pending', 'scheduled'].includes(task.status) &&
+      liveBookingFor(task.id, scheduleList, task),
+  );
   const requestedWindow =
     order.requestedStart || order.requestedEnd
       ? `${order.requestedStart ? formatWhen(order.requestedStart) : '…'} → ${
@@ -1024,6 +1032,27 @@ function WorkOrderView({ id, onBack, parts }) {
     }
   };
 
+  const rescheduleAll = async () => {
+    setRescheduling(true);
+    setActionError(null);
+    setNotice(null);
+    try {
+      const result = await api.workOrders.rescheduleAll(id);
+      const count = result?.count ?? 0;
+      setNotice(
+        count > 0
+          ? `${count} task${count === 1 ? '' : 's'} rescheduled to the next future slots.`
+          : 'Every booked task is already in the future.',
+      );
+      await reload();
+    } catch (failure) {
+      const detailText = Array.isArray(failure.details) ? failure.details.join(' · ') : '';
+      setActionError(detailText ? `${failure.message}: ${detailText}` : failure.message);
+    } finally {
+      setRescheduling(false);
+    }
+  };
+
   const firstPending = pendingTasks[0] ?? null;
 
   return (
@@ -1038,14 +1067,35 @@ function WorkOrderView({ id, onBack, parts }) {
         actions={<Status value={order.status} />}
       />
 
-      <p className="section-hint work-order-meta">
-        Priority: <strong>{PRIORITY_LABELS[order.priority] ?? order.priority ?? 'Normal'}</strong>{' '}
-        · Requested window: <span className="u-mono">{requestedWindow}</span>
-      </p>
+      <div className="work-order-meta">
+        <span className="work-order-priority">
+          Priority:{' '}
+          <strong>{PRIORITY_LABELS[order.priority] ?? order.priority ?? 'Normal'}</strong>
+        </span>
+        {order.requestedStart && order.requestedEnd ? (
+          <TimeCapsule
+            compact
+            label="Requested window"
+            tone="requested"
+            startAt={order.requestedStart}
+            endAt={order.requestedEnd}
+          />
+        ) : (
+          <span className="section-hint">
+            Requested window: <span className="u-mono">{requestedWindow}</span>
+          </span>
+        )}
+      </div>
 
       {actionError ? (
         <Alert tone="conflict" title="The transition was rejected">
           {actionError}
+        </Alert>
+      ) : null}
+
+      {notice ? (
+        <Alert tone="info" title="Work order updated">
+          {notice}
         </Alert>
       ) : null}
 
@@ -1094,6 +1144,16 @@ function WorkOrderView({ id, onBack, parts }) {
       </Card>
 
       <div className="form-actions work-order-actions">
+        {canWrite && !isClosed && reschedulableBookings.length > 0 ? (
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={rescheduling || busy}
+            onClick={rescheduleAll}
+          >
+            {rescheduling ? 'Rescheduling…' : 'Reschedule all tasks'}
+          </button>
+        ) : null}
         {canWrite && order.status === 'draft' ? (
           <button
             type="button"
@@ -1178,6 +1238,35 @@ function WorkOrderView({ id, onBack, parts }) {
               <div className="task-list">
                 {tasks.map((task) => {
                   const chip = chipForTask(task, scheduleList);
+                  const live = liveBookingFor(task.id, scheduleList, task);
+                  const proposal = latestProposalFor(task.id, scheduleList);
+                  const isClosedTask = ['completed', 'cancelled'].includes(task.status);
+                  let timing = null;
+                  if (live && !isClosedTask) {
+                    timing = (
+                      <TimeCapsule
+                        compact
+                        label={
+                          task.status === 'in_progress'
+                            ? `In progress · ${task.progressPercent ?? 0}%`
+                            : 'Booked'
+                        }
+                        startAt={live.startAt}
+                        endAt={live.endAt}
+                        meta={technicianNames(live).join(', ')}
+                      />
+                    );
+                  } else if (proposal && !live && task.status === 'pending') {
+                    timing = (
+                      <TimeCapsule
+                        compact
+                        label="Proposed"
+                        startAt={proposal.startAt}
+                        endAt={proposal.endAt}
+                        meta={technicianNames(proposal).join(', ')}
+                      />
+                    );
+                  }
                   return (
                     <Link
                       key={task.id}
@@ -1188,9 +1277,13 @@ function WorkOrderView({ id, onBack, parts }) {
                       <span className="task-main">
                         <span className="task-title">{task.title}</span>
                         <span className="task-note">
-                          {chip ? <AssignmentChip {...chip} /> : null}
-                          {chip ? ' · ' : ''}
-                          {task.durationMinutes} min
+                          {timing ?? (
+                            <>
+                              {chip ? <AssignmentChip {...chip} /> : null}
+                              {chip ? ' · ' : ''}
+                              {task.durationMinutes} min
+                            </>
+                          )}
                         </span>
                       </span>
                       <Status value={task.status} />

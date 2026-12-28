@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 
 import { api } from '../../shared/api.js';
 import { ROLE_LABELS, useViewer, useViewerRole } from '../../shared/auth.jsx';
+import PasswordInput from '../../shared/PasswordInput.jsx';
 import { isReadOnly } from '../../shared/permissions.js';
 import { useResource } from '../../shared/useResource.js';
 import {
@@ -90,10 +91,8 @@ function AddStaffModal({ open, onClose, onDone, technicians }) {
         <label className="field-label" htmlFor="staff-password">
           Temporary password
         </label>
-        <input
+        <PasswordInput
           id="staff-password"
-          className="field"
-          type="password"
           minLength={10}
           value={form.password}
           onChange={(event) => setForm({ ...form, password: event.target.value })}
@@ -945,10 +944,8 @@ export default function AdministrationPage() {
             <label className="field-label" htmlFor="reset-password">
               New temporary password
             </label>
-            <input
+            <PasswordInput
               id="reset-password"
-              className="field"
-              type="password"
               minLength={10}
               value={newPassword}
               onChange={(event) => setNewPassword(event.target.value)}

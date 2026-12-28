@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { useAuth } from '../../shared/auth.jsx';
 import BrandMark from '../../shared/BrandMark.jsx';
+import PasswordInput from '../../shared/PasswordInput.jsx';
 import ThemeSelect from '../../shared/ThemeSelect.jsx';
 import { Modal } from '../../shared/ui.jsx';
 import { HOME_BY_ROLE } from '../../app/navigation.js';
@@ -151,10 +152,8 @@ export default function LoginPage() {
           <label className="field-label" htmlFor="password">
             Password
           </label>
-          <input
+          <PasswordInput
             id="password"
-            className="field"
-            type="password"
             autoComplete="current-password"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
@@ -203,10 +202,8 @@ export default function LoginPage() {
             <label className="field-label" htmlFor="debug-key">
               Secret key
             </label>
-            <input
+            <PasswordInput
               id="debug-key"
-              className="field"
-              type="password"
               autoComplete="off"
               autoFocus
               value={debugKey}

@@ -61,6 +61,12 @@ workOrdersRouter.post(
   validate({ params: idParamsSchema, body: workOrderStatusSchema }),
   controller.transitionWorkOrder,
 );
+workOrdersRouter.post(
+  '/:id/reschedule',
+  manager,
+  validate({ params: idParamsSchema }),
+  controller.rescheduleWorkOrder,
+);
 workOrdersRouter.get('/:id/tasks', validate({ params: idParamsSchema }), controller.listTasks);
 workOrdersRouter.post(
   '/:id/tasks',

@@ -1,4 +1,5 @@
 import { AppError } from '../../shared/errors/app-error.js';
+import * as schedulingService from '../scheduling/service.js';
 import { listWorkOrderActivity } from './activity.js';
 import * as service from './service.js';
 
@@ -40,6 +41,15 @@ export async function transitionWorkOrder(request, response) {
     request,
   );
   response.json({ data: order.toJSON() });
+}
+
+export async function rescheduleWorkOrder(request, response) {
+  const result = await schedulingService.rescheduleWorkOrderBookings(
+    request.validatedParams.id,
+    request.user,
+    request,
+  );
+  response.json({ data: result });
 }
 
 export async function listTasks(request, response) {

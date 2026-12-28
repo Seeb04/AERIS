@@ -220,6 +220,14 @@ beforeEach(() => {
         mock.order = { ...mock.order, status: body.status };
         return reply(mock.order);
       }
+      if (path === '/api/v1/work-orders/wo1/reschedule' && method === 'POST') {
+        return reply({
+          workOrderId: 'wo1',
+          code: 'WO-0001',
+          count: 1,
+          moved: [{ taskId: 't1', code: 'T-01' }],
+        });
+      }
       if (path === '/api/v1/work-orders/wo1' && method === 'GET') {
         return reply(mock.order);
       }
@@ -321,7 +329,13 @@ describe('work orders page', () => {
 
     const taskCode = await screen.findByText('T-01');
     expect(screen.getByText('0/2 done')).toBeInTheDocument();
-    expect(screen.getByText('Booked 29 Dec, 9:00 AM · Ayesha Khan')).toBeInTheDocument();
+    expect(screen.getByText('Requested window')).toBeInTheDocument();
+    const taskRow = taskCode.closest('a');
+    expect(within(taskRow).getByText('Booked')).toBeInTheDocument();
+    expect(within(taskRow).getByText(/29 Dec 2026/)).toBeInTheDocument();
+    expect(within(taskRow).getByText('9:00 AM')).toBeInTheDocument();
+    expect(within(taskRow).getByText('10:00 AM')).toBeInTheDocument();
+    expect(within(taskRow).getByText('Ayesha Khan')).toBeInTheDocument();
     expect(screen.getByText('Unassigned')).toBeInTheDocument();
 
     fireEvent.click(taskCode.closest('a'));
@@ -333,6 +347,22 @@ describe('work orders page', () => {
       'href',
       '/scheduling?task=t1&reschedule=1',
     );
+  });
+
+  it('reschedules every booked task from the work order with one action', async () => {
+    renderPage('/work-orders/wo1');
+    await screen.findByText('Maintenance tasks');
+    fireEvent.click(screen.getByRole('button', { name: 'Reschedule all tasks' }));
+
+    await waitFor(() => {
+      const call = calls.find(
+        (item) => item.method === 'POST' && item.url.endsWith('/work-orders/wo1/reschedule'),
+      );
+      expect(call).toBeDefined();
+    });
+    expect(
+      await screen.findByText('1 task rescheduled to the next future slots.'),
+    ).toBeInTheDocument();
   });
 
   it('adds a task with an assignment check and offers Schedule task in the notice', async () => {
@@ -427,9 +457,11 @@ describe('work orders page', () => {
     expect(await screen.findByText('Maintenance tasks')).toBeInTheDocument();
     expect(screen.getByText('Routine inspection package')).toBeInTheDocument();
     expect(screen.getByText(/Priority:/)).toBeInTheDocument();
-    expect(
-      screen.getByText('29 Dec 2026, 9:00 AM → 29 Dec 2026, 5:00 PM'),
-    ).toBeInTheDocument();
+    const requested = document.querySelector('.work-order-meta .time-capsule');
+    expect(requested.textContent).toContain('Requested window');
+    expect(requested.textContent).toContain('29 Dec 2026');
+    expect(requested.textContent).toContain('9:00 AM');
+    expect(requested.textContent).toContain('5:00 PM');
     expect(screen.getByRole('link', { name: /T-01/ })).toHaveAttribute(
       'href',
       '/work-orders/wo1/tasks/t1',
