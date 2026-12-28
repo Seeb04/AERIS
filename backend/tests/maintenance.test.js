@@ -1262,4 +1262,84 @@ describe('work order availability indicators', () => {
     // No-window tasks are now evaluated over the default horizon; with no staff it is a conflict.
     expect(secondRow).toMatchObject({ conflictCount: 1, uncheckedCount: 0 });
   });
+
+  it('bulk-loads tasks and parts for a batch of work orders', async () => {
+    const part = await Part.create({ sku: 'P-900', name: 'Batch part', onHandQty: 10 });
+    const first = await createWorkOrder({ title: 'Batch load one', registration: 'PK-N1' });
+    const second = await createWorkOrder({ title: 'Batch load two', registration: 'PK-N2' });
+    const window = {
+      windowStart: pkt(1, 9).toISOString(),
+      windowEnd: pkt(1, 11).toISOString(),
+    };
+    const firstTask = await post(`/api/v1/work-orders/${first.workOrder.id}/tasks`, {
+      title: 'First part task',
+      durationMinutes: 60,
+      qualificationRequirements: [{ qualification: 'General', count: 1 }],
+      parts: [{ partId: part.id, requiredQty: 1 }],
+      ...window,
+    });
+    expect(firstTask.status).toBe(201);
+    const secondTask = await post(`/api/v1/work-orders/${second.workOrder.id}/tasks`, {
+      title: 'Second part task',
+      durationMinutes: 60,
+      qualificationRequirements: [{ qualification: 'General', count: 1 }],
+      parts: [{ partId: part.id, requiredQty: 1 }],
+      ...window,
+    });
+    expect(secondTask.status).toBe(201);
+
+    const taskSpy = vi.spyOn(Task, 'find');
+    const partSpy = vi.spyOn(Part, 'find');
+    try {
+      const response = await agent.get(
+        `/api/v1/work-orders/availability?workOrderIds=${first.workOrder.id},${second.workOrder.id}`,
+      );
+      expect(response.status).toBe(200);
+      expect(response.body.data).toHaveLength(2);
+      expect(taskSpy.mock.calls.length).toBe(1);
+      expect(partSpy.mock.calls.length).toBe(1);
+    } finally {
+      taskSpy.mockRestore();
+      partSpy.mockRestore();
+    }
+  });
+
+  it('marks unknown work order ids as missing alongside valid rows', async () => {
+    const { workOrder } = await createWorkOrder({ title: 'Known batch job' });
+    const unknownId = '000000000000000000000099';
+    const response = await agent.get(
+      `/api/v1/work-orders/availability?workOrderIds=${workOrder.id},${unknownId}`,
+    );
+
+    expect(response.status).toBe(200);
+    const knownRow = response.body.data.find(
+      (row) => String(row.workOrderId) === String(workOrder.id),
+    );
+    const missingRow = response.body.data.find(
+      (row) => String(row.workOrderId) === unknownId,
+    );
+    expect(knownRow).toBeDefined();
+    expect(knownRow.missing).toBeUndefined();
+    expect(missingRow).toMatchObject({
+      workOrderId: unknownId,
+      tasks: [],
+      conflictCount: 0,
+      uncheckedCount: 0,
+      missing: true,
+    });
+  });
+
+  it('propagates task lookup failures during batch availability', async () => {
+    const { workOrder } = await createWorkOrder({ title: 'Failing batch job' });
+    const taskSpy = vi.spyOn(Task, 'find').mockRejectedValueOnce(new Error('task lookup failed'));
+    try {
+      const response = await agent.get(
+        `/api/v1/work-orders/availability?workOrderIds=${workOrder.id}`,
+      );
+      expect(response.status).toBe(500);
+      expect(response.body.error?.code).toBe('INTERNAL_ERROR');
+    } finally {
+      taskSpy.mockRestore();
+    }
+  });
 });

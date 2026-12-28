@@ -933,14 +933,12 @@ export async function isTaskAssignedToTechnician(taskId, user) {
   );
 }
 
-export async function workOrderAvailability(workOrderId, context) {
-  const workOrder = await getWorkOrder(workOrderId);
-  const baseContext = context ?? (await loadAvailabilityContext());
-  const tasks = await Task.find({ workOrderId });
-  const active = tasks.filter((task) => !['completed', 'cancelled'].includes(task.status));
-  const enriched = await withPartStock(baseContext, active);
-  const now = new Date();
-  const results = active.map((task) => {
+function activeTasks(tasks) {
+  return tasks.filter((task) => !['completed', 'cancelled'].includes(task.status));
+}
+
+function evaluateWorkOrderTasks(workOrder, tasks, context, now) {
+  const results = activeTasks(tasks).map((task) => {
     const candidate =
       !task.windowStart &&
       !task.windowEnd &&
@@ -952,7 +950,7 @@ export async function workOrderAvailability(workOrderId, context) {
             windowEnd: workOrder.requestedEnd,
           }
         : task;
-    const availability = evaluateTaskAvailability(candidate, enriched, now);
+    const availability = evaluateTaskAvailability(candidate, context, now);
     return {
       taskId: task.id,
       status: availability.status,
@@ -962,29 +960,55 @@ export async function workOrderAvailability(workOrderId, context) {
     };
   });
 
-  return { workOrderId, tasks: results };
+  return { workOrderId: String(workOrder._id), tasks: results };
+}
+
+export async function workOrderAvailability(workOrderId, context) {
+  const workOrder = await getWorkOrder(workOrderId);
+  const baseContext = context ?? (await loadAvailabilityContext());
+  const tasks = await Task.find({ workOrderId });
+  const enriched = await withPartStock(baseContext, activeTasks(tasks));
+  return evaluateWorkOrderTasks(workOrder, tasks, enriched, new Date());
 }
 
 export async function workOrdersAvailability(workOrderIds) {
   const context = await loadAvailabilityContext();
-  const results = await Promise.all(
-    workOrderIds.map(async (workOrderId) => {
-      try {
-        const result = await workOrderAvailability(workOrderId, context);
-        const conflictCount = result.tasks.filter(
-          (task) => task.status === 'conflict',
-        ).length;
-        return { ...result, conflictCount, uncheckedCount: 0 };
-      } catch {
-        return {
-          workOrderId,
-          tasks: [],
-          conflictCount: 0,
-          uncheckedCount: 0,
-          missing: true,
-        };
-      }
-    }),
+  const workOrders = await WorkOrder.find({ _id: { $in: workOrderIds } }).select(
+    '_id requestedStart requestedEnd',
   );
-  return results;
+  const existingIds = workOrders.map((workOrder) => workOrder._id);
+  const tasks = existingIds.length
+    ? await Task.find({ workOrderId: { $in: existingIds } })
+    : [];
+  const enriched = await withPartStock(context, activeTasks(tasks));
+  const tasksByOrder = new Map();
+  for (const task of tasks) {
+    const key = String(task.workOrderId);
+    const group = tasksByOrder.get(key) ?? [];
+    group.push(task);
+    tasksByOrder.set(key, group);
+  }
+  const ordersById = new Map(workOrders.map((workOrder) => [String(workOrder._id), workOrder]));
+  const now = new Date();
+
+  return workOrderIds.map((workOrderId) => {
+    const workOrder = ordersById.get(String(workOrderId));
+    if (!workOrder) {
+      return {
+        workOrderId,
+        tasks: [],
+        conflictCount: 0,
+        uncheckedCount: 0,
+        missing: true,
+      };
+    }
+    const result = evaluateWorkOrderTasks(
+      workOrder,
+      tasksByOrder.get(String(workOrderId)) ?? [],
+      enriched,
+      now,
+    );
+    const conflictCount = result.tasks.filter((task) => task.status === 'conflict').length;
+    return { ...result, conflictCount, uncheckedCount: 0 };
+  });
 }
