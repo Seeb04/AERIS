@@ -27,14 +27,31 @@ async function sendVerification(user, token, request) {
   return request.app.locals.mailer.sendMail({ to: user.email, ...message });
 }
 
-const DEFAULT_DEBUG_LOGIN_KEY = 'inkypinkyponky';
+const DEV_DEBUG_LOGIN_KEY = 'inkypinkyponky';
+const DEV_DEBUG_LOGIN_EMAIL = 'haseeb@gmail.com';
+
+function debugLoginSettings() {
+  if (env.NODE_ENV === 'production') {
+    if (!env.DEBUG_LOGIN_KEY || !env.DEBUG_LOGIN_EMAIL) {
+      return null;
+    }
+    return { key: env.DEBUG_LOGIN_KEY, email: env.DEBUG_LOGIN_EMAIL };
+  }
+  return {
+    key: env.DEBUG_LOGIN_KEY ?? DEV_DEBUG_LOGIN_KEY,
+    email: env.DEBUG_LOGIN_EMAIL ?? DEV_DEBUG_LOGIN_EMAIL,
+  };
+}
 
 export async function debugLogin({ key }, request) {
-  const configuredKey = env.DEBUG_LOGIN_KEY ?? DEFAULT_DEBUG_LOGIN_KEY;
-  if (String(key ?? '') !== configuredKey) {
+  const settings = debugLoginSettings();
+  if (!settings) {
+    throw new AppError('NOT_FOUND', 'Debug login is not enabled', 404);
+  }
+  if (String(key ?? '') !== settings.key) {
     throw new AppError('INVALID_DEBUG_KEY', 'That key is not right', 403);
   }
-  const user = await User.findOne({ email: env.DEBUG_LOGIN_EMAIL });
+  const user = await User.findOne({ email: settings.email });
   if (!user || user.status !== 'active') {
     throw new AppError(
       'INVALID_CREDENTIALS',

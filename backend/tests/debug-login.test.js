@@ -65,20 +65,54 @@ describe('hidden debug login', () => {
     expect(response.body.error.code).toBe('INVALID_CREDENTIALS');
   });
 
-  it('keeps the default key working in production', async () => {
+  it('stays disabled in production until key and email are configured', async () => {
     const agent = request.agent(context.app);
     const token = await csrf(agent);
-    const previous = env.NODE_ENV;
+    const previous = {
+      NODE_ENV: env.NODE_ENV,
+      DEBUG_LOGIN_KEY: env.DEBUG_LOGIN_KEY,
+      DEBUG_LOGIN_EMAIL: env.DEBUG_LOGIN_EMAIL,
+    };
     env.NODE_ENV = 'production';
+    env.DEBUG_LOGIN_KEY = undefined;
+    env.DEBUG_LOGIN_EMAIL = undefined;
     try {
       const response = await agent
         .post('/api/v1/auth/debug-login')
         .set('x-csrf-token', token)
         .send({ key: 'inkypinkyponky' });
+      expect(response.status).toBe(404);
+      expect(response.body.error.code).toBe('NOT_FOUND');
+    } finally {
+      Object.assign(env, previous);
+    }
+  });
+
+  it('uses the production key and email from the environment', async () => {
+    const agent = request.agent(context.app);
+    const token = await csrf(agent);
+    const previous = {
+      NODE_ENV: env.NODE_ENV,
+      DEBUG_LOGIN_KEY: env.DEBUG_LOGIN_KEY,
+      DEBUG_LOGIN_EMAIL: env.DEBUG_LOGIN_EMAIL,
+    };
+    env.NODE_ENV = 'production';
+    env.DEBUG_LOGIN_KEY = 'prod-only-key';
+    env.DEBUG_LOGIN_EMAIL = 'haseeb@gmail.com';
+    try {
+      let response = await agent
+        .post('/api/v1/auth/debug-login')
+        .set('x-csrf-token', token)
+        .send({ key: 'inkypinkyponky' });
+      expect(response.status).toBe(403);
+      response = await agent
+        .post('/api/v1/auth/debug-login')
+        .set('x-csrf-token', token)
+        .send({ key: 'prod-only-key' });
       expect(response.status).toBe(200);
       expect(response.body.data.email).toBe('haseeb@gmail.com');
     } finally {
-      env.NODE_ENV = previous;
+      Object.assign(env, previous);
     }
   });
 

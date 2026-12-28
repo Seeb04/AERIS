@@ -17,10 +17,10 @@ const schema = z.object({
   MAIL_USER: z.string().min(1).optional(),
   MAIL_PASS: z.string().min(1).optional(),
   MAIL_FROM: z.string().min(1).default('AERIS MRO <no-reply@aeris.test>'),
-  // Optional hidden sign-in from the login-screen logo. When unset it uses the
-  // built-in default key in every environment.
+  // Optional hidden sign-in from the login-screen logo. Production requires
+  // both values; development/test fall back to the built-in defaults.
   DEBUG_LOGIN_KEY: z.string().min(1).optional(),
-  DEBUG_LOGIN_EMAIL: z.string().min(1).default('haseeb@gmail.com'),
+  DEBUG_LOGIN_EMAIL: z.string().min(1).optional(),
 });
 
 export function parseEnv(raw = process.env) {
