@@ -7,11 +7,13 @@ import {
   releaseWithinSession,
   reserveWithinSession,
 } from '../inventory/transactions.js';
+import { recordWorkOrderActivity } from '../maintenance/activity.js';
 import {
   ACTIVE_WORK_ORDER_STATUSES,
   syncWorkOrderStatusesForTasks,
 } from '../maintenance/lifecycle.js';
-import { Task } from '../maintenance/model.js';
+import { Task, WorkOrder } from '../maintenance/model.js';
+import { notifyBookingChange } from '../notifications/service.js';
 import { Resource } from '../resources/model.js';
 import { loadAvailabilityContext } from '../resources/service.js';
 
@@ -237,6 +239,25 @@ export async function approveSchedule(id, { version } = {}, actor, request) {
     });
     const assignableSet = new Set(assignableIds);
 
+    const workOrderIds = [...new Set(taskDocs.map((task) => String(task.workOrderId)))];
+    const workOrders = await WorkOrder.find({ _id: { $in: workOrderIds } })
+      .select('code')
+      .session(session);
+    const workOrderCodeById = new Map(
+      workOrders.map((order) => [String(order._id), order.code]),
+    );
+
+    const liveBefore = await loadLiveAssignments({ session });
+    const liveTechsByTask = new Map();
+    for (const booking of liveBefore) {
+      if (!liveTechsByTask.has(booking.taskId)) {
+        liveTechsByTask.set(booking.taskId, new Set());
+      }
+      for (const technicianId of booking.technicianIds) {
+        liveTechsByTask.get(booking.taskId).add(technicianId);
+      }
+    }
+
     // Per-assignment supersession: only the replaced tasks' live bookings are superseded.
     const previous = await Schedule.find({
       status: 'approved',
@@ -339,14 +360,56 @@ export async function approveSchedule(id, { version } = {}, actor, request) {
       );
     }
 
-    const workOrderIds = [
-      ...new Set(taskDocs.map((task) => String(task.workOrderId))),
-    ];
     const orphans = await reconcileUnbookedScheduledTasks(workOrderIds, session, {
       actor,
       request,
     });
     await syncWorkOrderStatusesForTasks([...taskIds, ...orphans], session);
+
+    for (const assignment of schedule.assignments) {
+      if (assignment.status !== 'approved') {
+        continue;
+      }
+      const taskId = String(assignment.taskId);
+      const task = taskMap.get(taskId);
+      if (!task) {
+        continue;
+      }
+      const previousTechs = liveTechsByTask.get(taskId) ?? new Set();
+      const newTechs = (assignment.technicianIds ?? [])
+        .map(String)
+        .filter((technicianId) => !previousTechs.has(technicianId));
+      if (newTechs.length) {
+        await notifyBookingChange({
+          technicianIds: newTechs,
+          kind: 'assigned',
+          taskId: task._id,
+          taskCode: task.code,
+          taskTitle: task.title,
+          workOrderId: task.workOrderId,
+          workOrderCode: workOrderCodeById.get(String(task.workOrderId)) ?? null,
+          startAt: assignment.startAt,
+          endAt: assignment.endAt,
+          session,
+        });
+      }
+    }
+
+    for (const workOrderId of workOrderIds) {
+      await recordWorkOrderActivity({
+        workOrderId,
+        action: 'schedule.approved',
+        metadata: {
+          scheduleId: schedule.id,
+          kind: schedule.kind,
+          assigned: assignableIds.length,
+          manual: Boolean(schedule.metrics?.manual),
+        },
+        actor,
+        request,
+        session,
+      });
+    }
 
     await recordAudit({
       actor,
@@ -420,7 +483,9 @@ export async function createRepair(baseScheduleId, input, actor, request) {
   const resultTaskIds = [
     ...new Set((result.assignments ?? []).map((assignment) => String(assignment.taskId))),
   ];
-  const resultTasks = await Task.find({ _id: { $in: resultTaskIds } }).select('_id status');
+  const resultTasks = await Task.find({ _id: { $in: resultTaskIds } }).select(
+    '_id status workOrderId',
+  );
   const assignable = new Set(
     resultTasks
       .filter((task) => ['pending', 'scheduled'].includes(task.status))
@@ -450,6 +515,23 @@ export async function createRepair(baseScheduleId, input, actor, request) {
     },
     request,
   });
+
+  const repairWorkOrderIds = [
+    ...new Set(resultTasks.map((task) => String(task.workOrderId))),
+  ];
+  for (const workOrderId of repairWorkOrderIds) {
+    await recordWorkOrderActivity({
+      workOrderId,
+      action: 'schedule.repair_proposed',
+      metadata: {
+        scheduleId: schedule.id,
+        baseScheduleId: String(baseScheduleId),
+        changedTaskCount: result.metrics?.changedTaskCount ?? 0,
+      },
+      actor,
+      request,
+    });
+  }
 
   return getSchedule(schedule.id);
 }
@@ -689,6 +771,44 @@ export async function rescheduleAssignment(scheduleId, taskId, input, actor, req
       request,
       session,
     });
+    await recordWorkOrderActivity({
+      workOrderId: task.workOrderId,
+      action: 'schedule.rescheduled',
+      taskCode: task.code,
+      metadata: {
+        taskId: String(taskId),
+        code: task.code,
+        scheduleId: schedule.id,
+        previousStartAt,
+        previousEndAt,
+        startAt,
+        endAt,
+      },
+      actor,
+      request,
+      session,
+    });
+    if (
+      schedule.status === 'approved' &&
+      assignment.status === 'approved' &&
+      assignment.technicianIds?.length
+    ) {
+      const workOrder = await WorkOrder.findById(task.workOrderId)
+        .select('code')
+        .session(session);
+      await notifyBookingChange({
+        technicianIds: assignment.technicianIds.map(String),
+        kind: 'moved',
+        taskId: task._id,
+        taskCode: task.code,
+        taskTitle: task.title,
+        workOrderId: task.workOrderId,
+        workOrderCode: workOrder?.code ?? null,
+        startAt: assignment.startAt,
+        endAt: assignment.endAt,
+        session,
+      });
+    }
     changed = true;
   });
 

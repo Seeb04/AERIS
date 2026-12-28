@@ -119,6 +119,7 @@ describe('viewer role writes', () => {
     ['post', '/api/v1/work-orders', { clientId: 'aaaaaaaaaaaaaaaaaaaaaaaa', aircraftId: 'aaaaaaaaaaaaaaaaaaaaaaaa', title: 'Blocked' }],
     ['patch', '/api/v1/work-orders/aaaaaaaaaaaaaaaaaaaaaaaa', { title: 'Changed' }],
     ['post', '/api/v1/tasks/aaaaaaaaaaaaaaaaaaaaaaaa/status', { status: 'completed' }],
+    ['patch', '/api/v1/tasks/aaaaaaaaaaaaaaaaaaaaaaaa/progress', { progressPercent: 40 }],
     ['post', '/api/v1/schedules/proposals', { workOrderIds: ['aaaaaaaaaaaaaaaaaaaaaaaa'] }],
     ['post', '/api/v1/schedules/aaaaaaaaaaaaaaaaaaaaaaaa/approve', { version: 1 }],
     ['post', '/api/v1/invoices', { clientId: 'aaaaaaaaaaaaaaaaaaaaaaaa', workOrderId: 'aaaaaaaaaaaaaaaaaaaaaaaa', lines: [] }],

@@ -1,6 +1,7 @@
 import { AppError } from '../../shared/errors/app-error.js';
 import { withTransaction } from '../../shared/db/transaction.js';
 import { recordAudit } from '../administration/audit.js';
+import { recordWorkOrderActivity } from '../maintenance/activity.js';
 import { Task, WorkOrder } from '../maintenance/model.js';
 
 import { InventoryMovement } from './movement-model.js';
@@ -173,6 +174,21 @@ export async function issueParts(input, actor, request, options = {}) {
         totalPriceMinor,
         balanceAfter: part.onHandQty,
       },
+      request,
+      session,
+    });
+
+    await recordWorkOrderActivity({
+      workOrderId: input.workOrderId,
+      action: 'parts.issued',
+      taskCode: task.code,
+      metadata: {
+        taskId: String(task._id),
+        partId: String(part._id),
+        sku: part.sku,
+        quantity: input.quantity,
+      },
+      actor,
       request,
       session,
     });

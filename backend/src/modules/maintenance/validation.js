@@ -108,6 +108,10 @@ export const taskStatusSchema = z.object({
   progressPercent: z.number().int().min(0).max(100).optional(),
 });
 
+export const progressSchema = z.object({
+  progressPercent: z.number().int().min(1).max(99),
+});
+
 export const prerequisitesSchema = z.object({
   prerequisites: z.array(objectIdSchema).max(50),
 });

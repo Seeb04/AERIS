@@ -10,6 +10,9 @@ import { Schedule } from '../scheduling/model.js';
 import { releaseTaskClaims } from '../scheduling/service.js';
 import { loadAvailabilityContext } from '../resources/service.js';
 
+import { notifyBookingChange } from '../notifications/service.js';
+
+import { recordWorkOrderActivity } from './activity.js';
 import { syncWorkOrderStatus } from './lifecycle.js';
 import {
   TASK_TRANSITIONS,
@@ -242,6 +245,14 @@ export async function createWorkOrder(input, actor, request) {
         { session },
       );
     }
+    await recordWorkOrderActivity({
+      workOrderId: workOrder._id,
+      action: 'work_order.created',
+      metadata: { code: workOrder.code, title: workOrder.title, taskCount: tasks.length },
+      actor,
+      request,
+      session,
+    });
     return workOrder._id;
   });
   return getWorkOrder(workOrderId);
@@ -383,16 +394,69 @@ export async function transitionWorkOrder(id, status, actor, request) {
         workOrderId: workOrder._id,
         status: { $nin: ['completed', 'cancelled'] },
       }).session(session);
+      const live = await loadLiveAssignments({ session });
       for (const task of tasks) {
-        await settleTaskBookings(task, { cancelled: true, actor, request }, session);
+        const bookings = live.filter((item) => item.taskId === String(task._id));
+        for (const booking of bookings) {
+          await notifyBookingChange({
+            technicianIds: booking.technicianIds,
+            kind: 'work_order_cancelled',
+            taskId: task._id,
+            taskCode: task.code,
+            taskTitle: task.title,
+            workOrderId: workOrder._id,
+            workOrderCode: workOrder.code,
+            startAt: booking.startAt,
+            endAt: booking.endAt,
+            session,
+          });
+        }
+        const settled = await settleTaskBookings(
+          task,
+          { cancelled: true, actor, request },
+          session,
+        );
         task.status = 'cancelled';
         await task.save({ session });
+        await recordWorkOrderActivity({
+          workOrderId: workOrder._id,
+          action: 'task.cancelled',
+          taskCode: task.code,
+          metadata: { taskId: String(task._id), code: task.code },
+          actor,
+          request,
+          session,
+        });
+        if (settled.released?.length) {
+          await recordWorkOrderActivity({
+            workOrderId: workOrder._id,
+            action: 'parts.released',
+            taskCode: task.code,
+            metadata: { taskId: String(task._id), released: settled.released },
+            actor,
+            request,
+            session,
+          });
+        }
       }
       workOrder.cancelledAt = new Date();
     }
 
     workOrder.status = status;
     await workOrder.save({ session });
+    const actionByStatus = {
+      open: 'work_order.opened',
+      completed: 'work_order.completed',
+      cancelled: 'work_order.cancelled',
+    };
+    await recordWorkOrderActivity({
+      workOrderId: workOrder._id,
+      action: actionByStatus[status] ?? `work_order.${status}`,
+      metadata: { code: workOrder.code },
+      actor,
+      request,
+      session,
+    });
   });
   return getWorkOrder(id);
 }
@@ -408,7 +472,7 @@ export async function listTasks(workOrderId) {
     .sort({ code: 1 });
 }
 
-export async function createTask(workOrderId, input) {
+export async function createTask(workOrderId, input, actor, request) {
   const workOrder = await getWorkOrder(workOrderId);
   if (['completed', 'cancelled'].includes(workOrder.status)) {
     throw new AppError(
@@ -428,6 +492,19 @@ export async function createTask(workOrderId, input) {
     status: 'pending',
   });
   await syncWorkOrderStatus(workOrderId);
+  await recordWorkOrderActivity({
+    workOrderId,
+    action: 'task.created',
+    taskCode: task.code,
+    metadata: {
+      taskId: String(task._id),
+      code: task.code,
+      title: task.title,
+      durationMinutes: task.durationMinutes,
+    },
+    actor,
+    request,
+  });
   return getTask(task.id);
 }
 
@@ -442,7 +519,7 @@ export async function getTask(id) {
   return task;
 }
 
-export async function updateTask(id, input) {
+export async function updateTask(id, input, actor, request) {
   const task = await getTask(id);
   if (['completed', 'cancelled'].includes(task.status)) {
     throw new AppError('TASK_CLOSED', 'A completed or cancelled task cannot be edited', 400);
@@ -476,6 +553,42 @@ export async function updateTask(id, input) {
   Object.assign(task, input);
   await task.save();
   await syncWorkOrderStatus(task.workOrderId?._id ?? task.workOrderId);
+  await recordWorkOrderActivity({
+    workOrderId: task.workOrderId?._id ?? task.workOrderId,
+    action: 'task.updated',
+    taskCode: task.code,
+    metadata: { taskId: String(task._id), code: task.code, fields: Object.keys(input) },
+    actor,
+    request,
+  });
+  return getTask(id);
+}
+
+export async function updateTaskProgress(id, progressPercent, actor, request) {
+  await withTransaction(async (session) => {
+    const task = await Task.findById(id).session(session);
+    if (!task) {
+      throw new AppError('TASK_NOT_FOUND', 'The requested task does not exist', 404);
+    }
+    if (task.status !== 'in_progress') {
+      throw new AppError(
+        'TASK_NOT_IN_PROGRESS',
+        'Progress can only be updated while the task is in progress',
+        409,
+      );
+    }
+    task.progressPercent = progressPercent;
+    await task.save({ session });
+    await recordWorkOrderActivity({
+      workOrderId: task.workOrderId,
+      action: 'task.progress_updated',
+      taskCode: task.code,
+      metadata: { taskId: String(task._id), code: task.code, progressPercent },
+      actor,
+      request,
+      session,
+    });
+  });
   return getTask(id);
 }
 
@@ -494,9 +607,11 @@ export async function transitionTask(id, status, progressPercent, actor, request
       );
     }
 
+    const live = await loadLiveAssignments({ session });
+    const taskBookings = live.filter((item) => item.taskId === String(task._id));
+
     if (status === 'in_progress') {
-      const live = await loadLiveAssignments({ session });
-      const booking = live.find((item) => item.taskId === String(task._id));
+      const booking = taskBookings[0];
       if (!booking) {
         throw new AppError(
           'TASK_NOT_SCHEDULED',
@@ -513,8 +628,28 @@ export async function transitionTask(id, status, progressPercent, actor, request
       }
     }
 
+    let settled = { released: [] };
     if (status === 'completed' || status === 'cancelled') {
-      await settleTaskBookings(
+      if (status === 'cancelled' && taskBookings.length) {
+        const workOrder = await WorkOrder.findById(task.workOrderId)
+          .select('code')
+          .session(session);
+        for (const booking of taskBookings) {
+          await notifyBookingChange({
+            technicianIds: booking.technicianIds,
+            kind: 'removed',
+            taskId: task._id,
+            taskCode: task.code,
+            taskTitle: task.title,
+            workOrderId: task.workOrderId,
+            workOrderCode: workOrder?.code ?? null,
+            startAt: booking.startAt,
+            endAt: booking.endAt,
+            session,
+          });
+        }
+      }
+      settled = await settleTaskBookings(
         task,
         { cancelled: status === 'cancelled', actor, request },
         session,
@@ -548,11 +683,39 @@ export async function transitionTask(id, status, progressPercent, actor, request
     task.status = status;
     await task.save({ session });
     await syncWorkOrderStatus(task.workOrderId, session);
+
+    const actionByStatus = {
+      in_progress: 'task.started',
+      completed: 'task.completed',
+      cancelled: 'task.cancelled',
+    };
+    if (actionByStatus[status]) {
+      await recordWorkOrderActivity({
+        workOrderId: task.workOrderId,
+        action: actionByStatus[status],
+        taskCode: task.code,
+        metadata: { taskId: String(task._id), code: task.code },
+        actor,
+        request,
+        session,
+      });
+    }
+    if (settled.released?.length) {
+      await recordWorkOrderActivity({
+        workOrderId: task.workOrderId,
+        action: 'parts.released',
+        taskCode: task.code,
+        metadata: { taskId: String(task._id), released: settled.released },
+        actor,
+        request,
+        session,
+      });
+    }
   });
   return getTask(id);
 }
 
-export async function setPrerequisites(id, prerequisiteIds) {
+export async function setPrerequisites(id, prerequisiteIds, actor, request) {
   const task = await getTask(id);
   if (['completed', 'cancelled'].includes(task.status)) {
     throw new AppError('TASK_CLOSED', 'A completed or cancelled task cannot be edited', 400);
@@ -613,6 +776,14 @@ export async function setPrerequisites(id, prerequisiteIds) {
   task.prerequisites = unique;
   await task.save();
   await syncWorkOrderStatus(task.workOrderId?._id ?? task.workOrderId);
+  await recordWorkOrderActivity({
+    workOrderId: task.workOrderId?._id ?? task.workOrderId,
+    action: 'task.prerequisites_updated',
+    taskCode: task.code,
+    metadata: { taskId: String(task._id), code: task.code, prerequisites: unique },
+    actor,
+    request,
+  });
   return getTask(id);
 }
 

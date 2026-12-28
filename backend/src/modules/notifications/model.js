@@ -2,7 +2,14 @@ import mongoose from 'mongoose';
 
 const { Schema } = mongoose;
 
-export const NOTIFICATION_TYPES = ['role_request_approved', 'role_request_denied'];
+export const NOTIFICATION_TYPES = [
+  'role_request_approved',
+  'role_request_denied',
+  'booking_assigned',
+  'booking_moved',
+  'booking_removed',
+  'work_order_cancelled',
+];
 
 const notificationSchema = new Schema(
   {

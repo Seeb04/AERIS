@@ -12,6 +12,7 @@ import {
   listTasksQuerySchema,
   listWorkOrdersQuerySchema,
   prerequisitesSchema,
+  progressSchema,
   taskStatusSchema,
   updateTaskSchema,
   updateWorkOrderSchema,
@@ -38,6 +39,11 @@ workOrdersRouter.get(
   controller.availabilityBatch,
 );
 workOrdersRouter.get('/:id', validate({ params: idParamsSchema }), controller.getWorkOrder);
+workOrdersRouter.get(
+  '/:id/activity',
+  validate({ params: idParamsSchema }),
+  controller.activity,
+);
 workOrdersRouter.get(
   '/:id/availability',
   validate({ params: idParamsSchema }),
@@ -72,6 +78,12 @@ tasksRouter.patch(
   manager,
   validate({ params: idParamsSchema, body: updateTaskSchema }),
   controller.updateTask,
+);
+tasksRouter.patch(
+  '/:id/progress',
+  requireRole('manager', 'admin', 'technician'),
+  validate({ params: idParamsSchema, body: progressSchema }),
+  controller.updateTaskProgress,
 );
 tasksRouter.post(
   '/:id/status',

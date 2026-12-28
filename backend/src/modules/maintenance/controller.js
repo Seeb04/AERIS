@@ -1,4 +1,5 @@
 import { AppError } from '../../shared/errors/app-error.js';
+import { listWorkOrderActivity } from './activity.js';
 import * as service from './service.js';
 
 export async function listWorkOrders(request, response) {
@@ -18,6 +19,12 @@ export async function createWorkOrder(request, response) {
 export async function getWorkOrder(request, response) {
   const order = await service.getWorkOrder(request.validatedParams.id);
   response.json({ data: order.toJSON() });
+}
+
+export async function activity(request, response) {
+  await service.getWorkOrder(request.validatedParams.id);
+  const items = await listWorkOrderActivity(request.validatedParams.id);
+  response.json({ data: items, meta: { count: items.length } });
 }
 
 export async function updateWorkOrder(request, response) {
@@ -44,7 +51,12 @@ export async function listTasks(request, response) {
 }
 
 export async function createTask(request, response) {
-  const task = await service.createTask(request.validatedParams.id, request.body);
+  const task = await service.createTask(
+    request.validatedParams.id,
+    request.body,
+    request.user,
+    request,
+  );
   response.status(201).json({ data: task.toJSON() });
 }
 
@@ -63,7 +75,33 @@ export async function getTask(request, response) {
 }
 
 export async function updateTask(request, response) {
-  const task = await service.updateTask(request.validatedParams.id, request.body);
+  const task = await service.updateTask(
+    request.validatedParams.id,
+    request.body,
+    request.user,
+    request,
+  );
+  response.json({ data: task.toJSON() });
+}
+
+export async function updateTaskProgress(request, response) {
+  if (request.user.role === 'technician') {
+    const assigned = await service.isTaskAssignedToTechnician(
+      request.validatedParams.id,
+      request.user,
+    );
+    if (!assigned) {
+      throw new AppError('FORBIDDEN', 'This task is not assigned to you', 403);
+    }
+  } else if (!['manager', 'admin'].includes(request.user.role)) {
+    throw new AppError('FORBIDDEN', 'You do not have permission to update this task', 403);
+  }
+  const task = await service.updateTaskProgress(
+    request.validatedParams.id,
+    request.body.progressPercent,
+    request.user,
+    request,
+  );
   response.json({ data: task.toJSON() });
 }
 
@@ -107,6 +145,8 @@ export async function setPrerequisites(request, response) {
   const task = await service.setPrerequisites(
     request.validatedParams.id,
     request.body.prerequisites,
+    request.user,
+    request,
   );
   response.json({ data: task.toJSON() });
 }
