@@ -4,6 +4,7 @@ import { escapeRegex } from '../../shared/utils/regex.js';
 import { Aircraft, Client } from '../clients-aircraft/model.js';
 import { releaseWithinSession } from '../inventory/transactions.js';
 import { Part } from '../inventory/model.js';
+import { loadLiveAssignments } from '../scheduling/live.js';
 import { Schedule } from '../scheduling/model.js';
 import { releaseTaskClaims } from '../scheduling/service.js';
 import { availabilityFromContext, loadAvailabilityContext } from '../resources/service.js';
@@ -470,20 +471,14 @@ export async function listMyTasks(user) {
   if (!user?.technicianId) {
     return [];
   }
-  const schedules = await Schedule.find({ status: 'approved' });
+  const live = await loadLiveAssignments();
   const assignments = new Map();
-  for (const schedule of schedules) {
-    for (const assignment of schedule.assignments) {
-      if (
-        (assignment.technicianIds ?? []).some(
-          (id) => String(id) === String(user.technicianId),
-        )
-      ) {
-        assignments.set(String(assignment.taskId), {
-          startAt: assignment.startAt,
-          endAt: assignment.endAt,
-        });
-      }
+  for (const assignment of live) {
+    if (assignment.technicianIds.includes(String(user.technicianId))) {
+      assignments.set(assignment.taskId, {
+        startAt: assignment.startAt,
+        endAt: assignment.endAt,
+      });
     }
   }
   if (assignments.size === 0) {
@@ -502,13 +497,12 @@ export async function isTaskAssignedToTechnician(taskId, user) {
   if (!user?.technicianId) {
     return false;
   }
-  const schedule = await Schedule.findOne({
-    status: 'approved',
-    assignments: {
-      $elemMatch: { taskId, technicianIds: user.technicianId },
-    },
-  });
-  return Boolean(schedule);
+  const live = await loadLiveAssignments();
+  return live.some(
+    (assignment) =>
+      assignment.taskId === String(taskId) &&
+      assignment.technicianIds.includes(String(user.technicianId)),
+  );
 }
 
 export async function workOrderAvailability(workOrderId, context) {

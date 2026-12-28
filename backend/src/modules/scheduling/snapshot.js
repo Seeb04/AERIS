@@ -3,6 +3,7 @@ import { Part } from '../inventory/model.js';
 import { Task, WorkOrder } from '../maintenance/model.js';
 import { Resource } from '../resources/model.js';
 
+import { loadLiveAssignments } from './live.js';
 import { Schedule } from './model.js';
 
 const MAX_HORIZON_DAYS = 60;
@@ -99,16 +100,6 @@ async function loadPartAvailability(partIds, scopeTasks = []) {
   });
 }
 
-function assignmentSnapshot(assignment) {
-  return {
-    taskId: String(assignment.taskId?._id ?? assignment.taskId),
-    startAt: assignment.startAt,
-    endAt: assignment.endAt,
-    technicianIds: (assignment.technicianIds ?? []).map((id) => String(id?._id ?? id)),
-    bayId: assignment.bayId ? String(assignment.bayId?._id ?? assignment.bayId) : null,
-  };
-}
-
 export async function buildInitialSnapshot({ workOrderIds, horizon, slotMinutes = 30 }) {
   const filter = { status: 'pending' };
   if (workOrderIds?.length) {
@@ -155,10 +146,13 @@ export async function buildInitialSnapshot({ workOrderIds, horizon, slotMinutes 
   const parts = await loadPartAvailability(partIds);
   const knownTaskIds = new Set(tasks.map((task) => String(task._id)));
 
-  const approved = await Schedule.find({ status: 'approved' });
-  const existingApprovedAssignments = approved.flatMap((schedule) =>
-    schedule.assignments.map(assignmentSnapshot),
-  );
+  const existingApprovedAssignments = (await loadLiveAssignments()).map((assignment) => ({
+    taskId: assignment.taskId,
+    startAt: assignment.startAt,
+    endAt: assignment.endAt,
+    technicianIds: assignment.technicianIds,
+    bayId: assignment.bayId,
+  }));
 
   return {
     mode: 'csp',
@@ -222,14 +216,25 @@ export async function buildRepairSnapshot({
   const parts = await loadPartAvailability(partIds, tasks);
   const knownTaskIds = new Set(tasks.map((task) => String(task._id)));
 
-  const baselineAssignments = base.assignments.map(assignmentSnapshot);
-  const otherApproved = await Schedule.find({
-    status: 'approved',
-    _id: { $ne: base._id },
-  });
-  const existingApprovedAssignments = otherApproved.flatMap((schedule) =>
-    schedule.assignments.map(assignmentSnapshot),
-  );
+  const live = await loadLiveAssignments();
+  const baselineAssignments = live
+    .filter((assignment) => assignment.scheduleId === base.id)
+    .map((assignment) => ({
+      taskId: assignment.taskId,
+      startAt: assignment.startAt,
+      endAt: assignment.endAt,
+      technicianIds: assignment.technicianIds,
+      bayId: assignment.bayId,
+    }));
+  const existingApprovedAssignments = live
+    .filter((assignment) => assignment.scheduleId !== base.id)
+    .map((assignment) => ({
+      taskId: assignment.taskId,
+      startAt: assignment.startAt,
+      endAt: assignment.endAt,
+      technicianIds: assignment.technicianIds,
+      bayId: assignment.bayId,
+    }));
 
   return {
     mode: 'repair',

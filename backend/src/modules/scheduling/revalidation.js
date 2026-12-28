@@ -1,9 +1,13 @@
-import { Resource } from '../resources/model.js';
-import { Task } from '../maintenance/model.js';
-import { Part } from '../inventory/model.js';
 import { resourceAvailable } from '../../shared/time/availability.js';
+import { Part } from '../inventory/model.js';
+import { Task } from '../maintenance/model.js';
+import { Resource } from '../resources/model.js';
 
-import { Schedule } from './model.js';
+import { loadLiveAssignments } from './live.js';
+
+// In-progress and closed tasks are owned by their live booking or by the job itself;
+// approving another schedule must neither re-check nor re-book them.
+const IMMUTABLE_TASK_STATUSES = new Set(['in_progress', 'completed', 'cancelled']);
 
 function overlaps(a, b) {
   return a.startAt < b.endAt && b.startAt < a.endAt;
@@ -18,18 +22,37 @@ function sharesBay(a, b) {
   return a.bayId && b.bayId && String(a.bayId) === String(b.bayId);
 }
 
-export async function revalidateSchedule(schedule, session) {
+export async function revalidateSchedule(schedule, session, options = {}) {
   const conflicts = [];
-  const assignments = schedule.assignments;
+  const assignments = (schedule.assignments ?? []).filter(
+    (assignment) => assignment.status !== 'superseded',
+  );
   const taskIds = assignments.map((assignment) => assignment.taskId);
   const tasks = await Task.find({ _id: { $in: taskIds } }).session(session);
   const taskMap = new Map(tasks.map((task) => [String(task._id), task]));
 
+  const managed = [];
+  for (const assignment of assignments) {
+    const task = taskMap.get(String(assignment.taskId));
+    if (!task) {
+      conflicts.push(`Task ${assignment.taskId} no longer exists`);
+      continue;
+    }
+    if (IMMUTABLE_TASK_STATUSES.has(task.status)) {
+      continue;
+    }
+    if (assignment.endAt <= assignment.startAt) {
+      conflicts.push(`Task ${task.code} has an invalid time range`);
+      continue;
+    }
+    managed.push(assignment);
+  }
+
   const technicianIds = [
-    ...new Set(assignments.flatMap((assignment) => assignment.technicianIds.map(String))),
+    ...new Set(managed.flatMap((assignment) => (assignment.technicianIds ?? []).map(String))),
   ];
   const bayIds = [
-    ...new Set(assignments.filter((a) => a.bayId).map((a) => String(a.bayId))),
+    ...new Set(managed.filter((a) => a.bayId).map((a) => String(a.bayId))),
   ];
   const [technicians, bays] = await Promise.all([
     Resource.find({ _id: { $in: technicianIds } }).session(session),
@@ -38,20 +61,8 @@ export async function revalidateSchedule(schedule, session) {
   const technicianMap = new Map(technicians.map((item) => [String(item._id), item]));
   const bayMap = new Map(bays.map((item) => [String(item._id), item]));
 
-  for (const assignment of assignments) {
+  for (const assignment of managed) {
     const task = taskMap.get(String(assignment.taskId));
-    if (!task) {
-      conflicts.push(`Task ${assignment.taskId} no longer exists`);
-      continue;
-    }
-    if (['completed', 'cancelled'].includes(task.status)) {
-      conflicts.push(`Task ${task.code} is ${task.status} and cannot be scheduled`);
-      continue;
-    }
-    if (assignment.endAt <= assignment.startAt) {
-      conflicts.push(`Task ${task.code} has an invalid time range`);
-      continue;
-    }
 
     const slots = [];
     for (const requirement of task.qualificationRequirements ?? []) {
@@ -60,11 +71,11 @@ export async function revalidateSchedule(schedule, session) {
       }
     }
 
-    const team = assignment.technicianIds.map((id) => technicianMap.get(String(id)));
+    const team = (assignment.technicianIds ?? []).map((id) => technicianMap.get(String(id)));
     if (team.some((member) => !member)) {
       conflicts.push(`Task ${task.code} references a technician that no longer exists`);
     }
-    if (new Set(assignment.technicianIds.map(String)).size !== assignment.technicianIds.length) {
+    if (new Set((assignment.technicianIds ?? []).map(String)).size !== (assignment.technicianIds ?? []).length) {
       conflicts.push(`Task ${task.code} assigns the same technician twice`);
     }
 
@@ -84,10 +95,7 @@ export async function revalidateSchedule(schedule, session) {
     }
 
     for (const member of team) {
-      if (
-        member &&
-        !resourceAvailable(assignment.startAt, assignment.endAt, member)
-      ) {
+      if (member && !resourceAvailable(assignment.startAt, assignment.endAt, member)) {
         conflicts.push(
           `Technician ${member.name} is unavailable for ${task.code} at that time`,
         );
@@ -107,11 +115,11 @@ export async function revalidateSchedule(schedule, session) {
     }
   }
 
-  for (let left = 0; left < assignments.length; left += 1) {
-    for (let right = left + 1; right < assignments.length; right += 1) {
-      const a = assignments[left];
-      const b = assignments[right];
-      if (!overlaps(a, b)) {
+  for (let left = 0; left < managed.length; left += 1) {
+    for (let right = left + 1; right < managed.length; right += 1) {
+      const a = managed[left];
+      const b = managed[right];
+      if (String(a.taskId) === String(b.taskId) || !overlaps(a, b)) {
         continue;
       }
       if (sharesTechnician(a, b)) {
@@ -123,29 +131,27 @@ export async function revalidateSchedule(schedule, session) {
     }
   }
 
-  const excluded = [schedule._id];
+  const excluded = new Set([String(schedule._id)]);
   if (schedule.baseScheduleId) {
-    excluded.push(schedule.baseScheduleId);
+    excluded.add(String(schedule.baseScheduleId?._id ?? schedule.baseScheduleId));
   }
-  const otherApproved = await Schedule.find({
-    status: 'approved',
-    _id: { $nin: excluded },
-  }).session(session);
+  const live = (await loadLiveAssignments({ session })).filter(
+    (item) => !excluded.has(item.scheduleId),
+  );
 
-  const approvedAssignments = [];
-  for (const other of otherApproved) {
-    for (const assignment of other.assignments) {
-      approvedAssignments.push(assignment);
-      for (const proposed of assignments) {
-        if (!overlaps(proposed, assignment)) {
-          continue;
-        }
-        if (sharesTechnician(proposed, assignment)) {
-          conflicts.push('A technician is already booked by another approved schedule');
-        }
-        if (sharesBay(proposed, assignment)) {
-          conflicts.push('A bay is already booked by another approved schedule');
-        }
+  for (const proposed of managed) {
+    for (const booking of live) {
+      if (booking.taskId === String(proposed.taskId)) {
+        continue;
+      }
+      if (!overlaps(proposed, booking)) {
+        continue;
+      }
+      if (sharesTechnician(proposed, booking)) {
+        conflicts.push('A technician is already booked by another approved schedule');
+      }
+      if (sharesBay(proposed, booking)) {
+        conflicts.push('A bay is already booked by another approved schedule');
       }
     }
   }
@@ -160,19 +166,16 @@ export async function revalidateSchedule(schedule, session) {
     prerequisiteTasks.map((task) => [String(task._id), task]),
   );
 
-  for (const assignment of assignments) {
+  for (const assignment of managed) {
     const task = taskMap.get(String(assignment.taskId));
-    if (!task) {
-      continue;
-    }
     for (const prerequisiteId of task.prerequisites ?? []) {
       const prerequisiteTask = prerequisiteMap.get(String(prerequisiteId));
       if (prerequisiteTask && ['completed', 'cancelled'].includes(prerequisiteTask.status)) {
         continue;
       }
       const prerequisiteAssignment =
-        assignments.find((item) => String(item.taskId) === String(prerequisiteId)) ??
-        approvedAssignments.find((item) => String(item.taskId) === String(prerequisiteId));
+        managed.find((item) => String(item.taskId) === String(prerequisiteId)) ??
+        live.find((item) => item.taskId === String(prerequisiteId));
       if (!prerequisiteAssignment) {
         conflicts.push(`Prerequisite ${prerequisiteId} is not scheduled`);
         continue;
@@ -185,11 +188,8 @@ export async function revalidateSchedule(schedule, session) {
 
   const required = new Map();
   const reservedInSchedule = new Map();
-  for (const assignment of assignments) {
+  for (const assignment of managed) {
     const task = taskMap.get(String(assignment.taskId));
-    if (!task) {
-      continue;
-    }
     for (const requirement of task.parts ?? []) {
       const partId = String(requirement.partId);
       const remaining = Math.max(

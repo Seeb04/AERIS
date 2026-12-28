@@ -2,6 +2,8 @@ import { Invoice, Payment } from '../finance/model.js';
 import { InventoryMovement } from '../inventory/movement-model.js';
 import { Part } from '../inventory/model.js';
 import { Task, WorkOrder } from '../maintenance/model.js';
+import { Resource } from '../resources/model.js';
+import { loadLiveAssignments } from '../scheduling/live.js';
 import { Schedule } from '../scheduling/model.js';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -315,50 +317,35 @@ export async function workloadReport({ from, to } = {}) {
   const start = from ? new Date(from) : new Date(Date.now() - 30 * DAY);
   const end = to ? new Date(to) : new Date(Date.now() + DAY);
 
-  const rows = await Schedule.aggregate([
-    { $match: { status: 'approved' } },
-    { $unwind: '$assignments' },
-    {
-      $match: {
-        'assignments.startAt': { $lt: end },
-        'assignments.endAt': { $gt: start },
-      },
-    },
-    { $unwind: '$assignments.technicianIds' },
-    {
-      $group: {
-        _id: '$assignments.technicianIds',
-        minutes: {
-          $sum: {
-            $divide: [
-              { $subtract: ['$assignments.endAt', '$assignments.startAt'] },
-              60000,
-            ],
-          },
-        },
-      },
-    },
-    {
-      $lookup: {
-        from: 'resources',
-        localField: '_id',
-        foreignField: '_id',
-        as: 'resource',
-      },
-    },
-    { $unwind: { path: '$resource', preserveNullAndEmptyArrays: true } },
-    {
-      $project: {
-        _id: 0,
-        technicianId: '$_id',
-        name: '$resource.name',
-        code: '$resource.code',
-        minutes: 1,
-        hours: { $round: [{ $divide: ['$minutes', 60] }, 2] },
-      },
-    },
-    { $sort: { minutes: -1 } },
-  ]);
+  // Only live assignments count: approved assignment on an approved schedule of a task
+  // that is not completed or cancelled.
+  const live = await loadLiveAssignments();
+  const minutesByTechnician = new Map();
+  for (const assignment of live) {
+    if (!(assignment.startAt < end && assignment.endAt > start)) {
+      continue;
+    }
+    const minutes = (assignment.endAt - assignment.startAt) / 60000;
+    for (const technicianId of assignment.technicianIds) {
+      minutesByTechnician.set(technicianId, (minutesByTechnician.get(technicianId) ?? 0) + minutes);
+    }
+  }
+  if (minutesByTechnician.size === 0) {
+    return { from: start, to: end, rows: [] };
+  }
+  const resources = await Resource.find({ _id: { $in: [...minutesByTechnician.keys()] } });
+  const rows = resources
+    .map((resource) => {
+      const minutes = minutesByTechnician.get(String(resource._id)) ?? 0;
+      return {
+        technicianId: resource._id,
+        name: resource.name,
+        code: resource.code,
+        minutes,
+        hours: Math.round((minutes / 60) * 100) / 100,
+      };
+    })
+    .sort((left, right) => right.minutes - left.minutes);
 
   return { from: start, to: end, rows };
 }

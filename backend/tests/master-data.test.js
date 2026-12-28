@@ -235,12 +235,33 @@ describe('resources', () => {
       .set('x-csrf-token', header)
       .send({ type: 'technician', code: 'TEC-77', name: 'Booked Tech' });
 
+    const client = await Client.create({ type: 'organization', displayName: 'Booking Client' });
+    const aircraft = await Aircraft.create({
+      registration: 'PK-BOK',
+      manufacturer: 'ATR',
+      model: 'ATR 42',
+      clientId: client.id,
+    });
+    const workOrder = await WorkOrder.create({
+      code: 'WO-BOOK-1',
+      clientId: client.id,
+      aircraftId: aircraft.id,
+      title: 'Upcoming booking job',
+      status: 'scheduled',
+    });
+    const task = await Task.create({
+      code: 'T-01',
+      workOrderId: workOrder.id,
+      title: 'Upcoming task',
+      durationMinutes: 60,
+      status: 'scheduled',
+    });
     await Schedule.create({
       kind: 'manual',
       status: 'approved',
       assignments: [
         {
-          taskId: '000000000000000000000001',
+          taskId: task.id,
           startAt: new Date(Date.now() + 60 * 60 * 1000),
           endAt: new Date(Date.now() + 2 * 60 * 60 * 1000),
           technicianIds: [created.body.data.id],

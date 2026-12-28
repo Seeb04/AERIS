@@ -10,6 +10,7 @@ import {
 import { Task, WorkOrder } from '../maintenance/model.js';
 import { Resource } from '../resources/model.js';
 
+import { LIVE_TASK_EXCLUDED, loadLiveAssignments, loadProposedAssignments } from './live.js';
 import { Schedule } from './model.js';
 import { TaskBooking } from './claim-model.js';
 import { revalidateSchedule } from './revalidation.js';
@@ -143,6 +144,51 @@ export async function createProposal(input, actor, request) {
   return getSchedule(schedule.id);
 }
 
+async function reconcileUnbookedScheduledTasks(workOrderIds, session, { actor, request }) {
+  if (!workOrderIds.length) {
+    return [];
+  }
+  const candidates = await Task.find({
+    workOrderId: { $in: workOrderIds },
+    status: 'scheduled',
+  }).session(session);
+  if (!candidates.length) {
+    return [];
+  }
+  const live = await loadLiveAssignments({ session });
+  const liveTaskIds = new Set(live.map((item) => item.taskId));
+  const orphanIds = candidates
+    .filter((task) => !liveTaskIds.has(String(task._id)))
+    .map((task) => task._id);
+  if (!orphanIds.length) {
+    return [];
+  }
+  await releaseTaskClaims(orphanIds, session);
+  for (const taskId of orphanIds) {
+    const task = await Task.findById(taskId).session(session);
+    for (const requirement of task?.parts ?? []) {
+      if (requirement.reservedQty > 0) {
+        await releaseWithinSession(
+          {
+            taskId: task._id,
+            workOrderId: task.workOrderId,
+            partId: requirement.partId,
+            actor,
+            request,
+          },
+          session,
+        );
+      }
+    }
+  }
+  await Task.updateMany(
+    { _id: { $in: orphanIds }, status: 'scheduled' },
+    { $set: { status: 'pending', progressPercent: 0 } },
+    { session },
+  );
+  return orphanIds.map(String);
+}
+
 export async function approveSchedule(id, { version } = {}, actor, request) {
   // The unique booking index must exist before the first approval claims a task.
   await TaskBooking.init();
@@ -158,7 +204,7 @@ export async function approveSchedule(id, { version } = {}, actor, request) {
         409,
       );
     }
-    if (version !== undefined && Number(version) !== schedule.version) {
+    if (Number(version) !== schedule.version) {
       throw new AppError(
         'STALE_SCHEDULE',
         'The proposal changed since it was loaded; reload and review it again',
@@ -179,57 +225,85 @@ export async function approveSchedule(id, { version } = {}, actor, request) {
     const taskIds = [...new Set(schedule.assignments.map((assignment) => String(assignment.taskId)))];
     const taskDocs = await Task.find({ _id: { $in: taskIds } }).session(session);
     const taskMap = new Map(taskDocs.map((task) => [String(task._id), task]));
+    const assignableIds = taskIds.filter((taskId) => {
+      const task = taskMap.get(taskId);
+      return task && !LIVE_TASK_EXCLUDED.has(task.status);
+    });
+    const assignableSet = new Set(assignableIds);
 
+    // Per-assignment supersession: only the replaced tasks' live bookings are superseded.
     const previous = await Schedule.find({
       status: 'approved',
       _id: { $ne: schedule._id },
       'assignments.taskId': { $in: taskIds },
-    }).session(session);
+    })
+      .populate('assignments.taskId', 'status')
+      .session(session);
 
+    const replacedTaskIds = new Set();
     for (const old of previous) {
+      let touched = false;
       for (const assignment of old.assignments) {
-        if (!taskIds.includes(String(assignment.taskId))) {
+        if (assignment.status !== 'approved') {
           continue;
         }
-        const task = taskMap.get(String(assignment.taskId));
-        for (const requirement of task?.parts ?? []) {
-          if (requirement.reservedQty > 0) {
-            await releaseWithinSession(
-              {
-                taskId: task.id,
-                workOrderId: task.workOrderId,
-                partId: requirement.partId,
-                actor,
-                request,
-              },
-              session,
-            );
-          }
+        const taskId = String(assignment.taskId?._id ?? assignment.taskId);
+        if (!assignableSet.has(taskId)) {
+          continue;
         }
-      }
-      old.status = 'superseded';
-      old.assignments.forEach((assignment) => {
         assignment.status = 'superseded';
-      });
+        replacedTaskIds.add(taskId);
+        touched = true;
+      }
+      if (!touched) {
+        continue;
+      }
+      const stillLive = old.assignments.some(
+        (assignment) =>
+          assignment.status === 'approved' &&
+          assignment.taskId &&
+          !LIVE_TASK_EXCLUDED.has(assignment.taskId.status),
+      );
+      if (!stillLive) {
+        old.status = 'superseded';
+      }
       await old.save({ session });
     }
 
-    await releaseTaskClaims(taskIds, session);
-    await claimTasks(taskIds, schedule.id, session);
+    // Release the claims and reservations of the replaced tasks (they are retaken below).
+    await releaseTaskClaims(assignableIds, session);
+    for (const taskId of replacedTaskIds) {
+      const task = taskMap.get(taskId);
+      for (const requirement of task?.parts ?? []) {
+        if (requirement.reservedQty > 0) {
+          await releaseWithinSession(
+            {
+              taskId: task._id,
+              workOrderId: task.workOrderId,
+              partId: requirement.partId,
+              actor,
+              request,
+            },
+            session,
+          );
+        }
+      }
+    }
 
-    // Reload tasks: the supersede loop above may have released their reservations.
-    const freshTasks = await Task.find({ _id: { $in: taskIds } }).session(session);
+    await claimTasks(assignableIds, schedule.id, session);
+
+    const freshTasks = await Task.find({ _id: { $in: assignableIds } }).session(session);
     const freshTaskMap = new Map(freshTasks.map((task) => [String(task._id), task]));
 
-    for (const assignment of schedule.assignments) {
-      const task = freshTaskMap.get(String(assignment.taskId));
+    for (const taskId of assignableIds) {
+      const task = freshTaskMap.get(taskId);
       for (const requirement of task?.parts ?? []) {
         const remaining =
           requirement.requiredQty - requirement.reservedQty - requirement.issuedQty;
         if (remaining > 0) {
           await reserveWithinSession(
             {
-              taskId: task.id,
+              taskId: task._id,
               workOrderId: task.workOrderId,
               partId: requirement.partId,
               quantity: remaining,
@@ -247,24 +321,30 @@ export async function approveSchedule(id, { version } = {}, actor, request) {
     schedule.approvedBy = actor?.id ?? null;
     schedule.approvedAt = new Date();
     schedule.assignments.forEach((assignment) => {
-      assignment.status = 'approved';
+      assignment.status = assignableSet.has(String(assignment.taskId)) ? 'approved' : 'superseded';
     });
     await schedule.save({ session });
 
-    await Task.updateMany(
-      { _id: { $in: taskIds }, status: 'pending' },
-      { $set: { status: 'scheduled' } },
-      { session },
-    );
+    if (assignableIds.length) {
+      await Task.updateMany(
+        { _id: { $in: assignableIds }, status: 'pending' },
+        { $set: { status: 'scheduled' } },
+        { session },
+      );
+    }
 
     const workOrderIds = [
-      ...new Set(taskDocs.map((task) => String(task.workOrderId))),
+      ...new Set(assignableIds.map((taskId) => String(taskMap.get(taskId).workOrderId))),
     ];
-    await WorkOrder.updateMany(
-      { _id: { $in: workOrderIds }, status: { $nin: ['completed', 'cancelled'] } },
-      { $set: { status: 'scheduled' } },
-      { session },
-    );
+    if (workOrderIds.length) {
+      await WorkOrder.updateMany(
+        { _id: { $in: workOrderIds }, status: { $nin: ['completed', 'cancelled'] } },
+        { $set: { status: 'scheduled' } },
+        { session },
+      );
+    }
+
+    await reconcileUnbookedScheduledTasks(workOrderIds, session, { actor, request });
 
     await recordAudit({
       actor,
@@ -334,12 +414,25 @@ export async function createRepair(baseScheduleId, input, actor, request) {
     );
   }
 
+  // R5: repair output is assignable-only; immutable tasks stay on their base schedule.
+  const resultTaskIds = [
+    ...new Set((result.assignments ?? []).map((assignment) => String(assignment.taskId))),
+  ];
+  const resultTasks = await Task.find({ _id: { $in: resultTaskIds } }).select('_id status');
+  const assignable = new Set(
+    resultTasks
+      .filter((task) => ['pending', 'scheduled'].includes(task.status))
+      .map((task) => String(task._id)),
+  );
+
   const schedule = await Schedule.create({
     kind: 'repair',
     status: 'proposed',
     baseScheduleId,
-    assignments: solverAssignments(result.assignments),
-    changes: result.changes ?? [],
+    assignments: solverAssignments(
+      (result.assignments ?? []).filter((assignment) => assignable.has(String(assignment.taskId))),
+    ),
+    changes: (result.changes ?? []).filter((change) => assignable.has(String(change.taskId))),
     metrics: result.metrics ?? {},
     proposedBy: actor?.id ?? null,
   });
@@ -434,32 +527,28 @@ export async function createManualProposal(input, actor, request) {
     }
   }
 
-  const existingSchedules = await Schedule.find({
-    status: { $in: ['approved', 'proposed'] },
-  });
-  for (const schedule of existingSchedules) {
-    for (const assignment of schedule.assignments) {
-      if (String(assignment.taskId) === String(task.id)) {
-        throw new AppError(
-          'TASK_ALREADY_ASSIGNED',
-          'This task already has an assignment in a proposal or approved schedule',
-          409,
-        );
-      }
-      const overlap = assignment.startAt < endAt && startAt < assignment.endAt;
-      if (!overlap) {
-        continue;
-      }
-      if ((assignment.technicianIds ?? []).some((id) => String(id) === String(technician.id))) {
-        throw new AppError(
-          'TECHNICIAN_CONFLICT',
-          'The technician is already assigned at that time',
-          409,
-        );
-      }
-      if (bay && assignment.bayId && String(assignment.bayId) === String(bay.id)) {
-        throw new AppError('BAY_CONFLICT', 'The bay is already assigned at that time', 409);
-      }
+  const [live, proposed] = await Promise.all([loadLiveAssignments(), loadProposedAssignments()]);
+  for (const assignment of [...live, ...proposed]) {
+    if (assignment.taskId === String(task.id)) {
+      throw new AppError(
+        'TASK_ALREADY_ASSIGNED',
+        'This task already has an assignment in a proposal or approved schedule',
+        409,
+      );
+    }
+    const overlap = assignment.startAt < endAt && startAt < assignment.endAt;
+    if (!overlap) {
+      continue;
+    }
+    if (assignment.technicianIds.includes(String(technician.id))) {
+      throw new AppError(
+        'TECHNICIAN_CONFLICT',
+        'The technician is already assigned at that time',
+        409,
+      );
+    }
+    if (bay && assignment.bayId === String(bay.id)) {
+      throw new AppError('BAY_CONFLICT', 'The bay is already assigned at that time', 409);
     }
   }
 
@@ -549,6 +638,7 @@ export async function rescheduleAssignment(scheduleId, taskId, input, actor, req
       );
     }
 
+    schedule.version += 1;
     await schedule.save({ session });
     await recordAudit({
       actor,
@@ -610,18 +700,14 @@ export async function createManualAssignment(input, actor, request) {
     }
   }
 
-  const existingSchedules = await Schedule.find({
-    status: { $in: ['approved', 'proposed'] },
-  });
-  for (const schedule of existingSchedules) {
-    for (const assignment of schedule.assignments) {
-      if (String(assignment.taskId) === String(task.id)) {
-        throw new AppError(
-          'TASK_ALREADY_ASSIGNED',
-          'This task already has an assignment in a proposal or approved schedule',
-          409,
-        );
-      }
+  const [live, proposed] = await Promise.all([loadLiveAssignments(), loadProposedAssignments()]);
+  for (const assignment of [...live, ...proposed]) {
+    if (assignment.taskId === String(task.id)) {
+      throw new AppError(
+        'TASK_ALREADY_ASSIGNED',
+        'This task already has an assignment in a proposal or approved schedule',
+        409,
+      );
     }
   }
 

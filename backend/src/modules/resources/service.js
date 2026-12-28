@@ -1,8 +1,7 @@
 import { AppError } from '../../shared/errors/app-error.js';
 import { resourceAvailable } from '../../shared/time/availability.js';
 import { escapeRegex } from '../../shared/utils/regex.js';
-import { WorkOrder } from '../maintenance/model.js';
-import { Schedule } from '../scheduling/model.js';
+import { loadLiveAssignments } from '../scheduling/live.js';
 
 import { Resource } from './model.js';
 
@@ -49,15 +48,14 @@ export async function updateResource(id, input) {
 
 export async function deactivateResource(id) {
   const resource = await getResource(id);
-  const upcoming = await Schedule.exists({
-    status: { $in: ['approved', 'proposed'] },
-    assignments: {
-      $elemMatch: {
-        endAt: { $gt: new Date() },
-        $or: [{ technicianIds: resource._id }, { bayId: resource._id }],
-      },
-    },
-  });
+  const now = new Date();
+  const live = await loadLiveAssignments();
+  const upcoming = live.some(
+    (assignment) =>
+      assignment.endAt > now &&
+      (assignment.technicianIds.includes(String(resource._id)) ||
+        assignment.bayId === String(resource._id)),
+  );
   if (upcoming) {
     throw new AppError(
       'RESOURCE_BOOKED',
@@ -76,38 +74,18 @@ export async function listQualifications() {
 }
 
 export async function loadAvailabilityContext() {
-  const [resources, schedules] = await Promise.all([
+  const [resources, live] = await Promise.all([
     Resource.find({ isActive: true }),
-    Schedule.find({ status: 'approved' }).populate(
-      'assignments.taskId',
-      'code title workOrderId',
-    ),
+    loadLiveAssignments(),
   ]);
-  const workOrderIds = [
-    ...new Set(
-      schedules.flatMap((schedule) =>
-        schedule.assignments
-          .map((assignment) => assignment.taskId?.workOrderId)
-          .filter(Boolean)
-          .map(String),
-      ),
-    ),
-  ];
-  const workOrders = await WorkOrder.find({ _id: { $in: workOrderIds } }).select('code');
-  const workOrderMap = new Map(workOrders.map((order) => [String(order._id), order.code]));
-
-  const bookings = schedules.flatMap((schedule) =>
-    schedule.assignments.map((assignment) => ({
-      taskCode: assignment.taskId?.code ?? 'Task',
-      workOrderCode: assignment.taskId?.workOrderId
-        ? workOrderMap.get(String(assignment.taskId.workOrderId)) ?? null
-        : null,
-      startAt: assignment.startAt,
-      endAt: assignment.endAt,
-      technicianIds: (assignment.technicianIds ?? []).map(String),
-      bayId: assignment.bayId ? String(assignment.bayId) : null,
-    })),
-  );
+  const bookings = live.map((assignment) => ({
+    taskCode: assignment.taskCode ?? 'Task',
+    workOrderCode: assignment.workOrderCode ?? null,
+    startAt: assignment.startAt,
+    endAt: assignment.endAt,
+    technicianIds: assignment.technicianIds,
+    bayId: assignment.bayId,
+  }));
 
   return { resources, bookings };
 }
@@ -169,49 +147,27 @@ export async function resourceBookings(id, { from, to } = {}) {
   const start = from ? new Date(from) : new Date();
   const end = to ? new Date(to) : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
-  const schedules = await Schedule.find({ status: 'approved' }).populate(
-    'assignments.taskId',
-    'code title workOrderId',
-  );
-  const workOrderIds = [
-    ...new Set(
-      schedules.flatMap((schedule) =>
-        schedule.assignments
-          .map((assignment) => assignment.taskId?.workOrderId)
-          .filter(Boolean)
-          .map(String),
-      ),
-    ),
-  ];
-  const workOrders = await WorkOrder.find({ _id: { $in: workOrderIds } }).select('code');
-  const workOrderMap = new Map(workOrders.map((order) => [String(order._id), order.code]));
-
+  const live = await loadLiveAssignments();
   const bookings = [];
-  for (const schedule of schedules) {
-    for (const assignment of schedule.assignments) {
-      const belongs =
-        resource.type === 'technician'
-          ? (assignment.technicianIds ?? []).some(
-              (technicianId) => String(technicianId) === String(resource._id),
-            )
-          : String(assignment.bayId ?? '') === String(resource._id);
-      if (!belongs) {
-        continue;
-      }
-      if (!(assignment.startAt < end && start < assignment.endAt)) {
-        continue;
-      }
-      bookings.push({
-        taskCode: assignment.taskId?.code ?? 'Task',
-        taskTitle: assignment.taskId?.title ?? '',
-        workOrderCode: assignment.taskId?.workOrderId
-          ? workOrderMap.get(String(assignment.taskId.workOrderId)) ?? null
-          : null,
-        startAt: assignment.startAt,
-        endAt: assignment.endAt,
-        scheduleId: schedule.id,
-      });
+  for (const assignment of live) {
+    const belongs =
+      resource.type === 'technician'
+        ? assignment.technicianIds.includes(String(resource._id))
+        : assignment.bayId === String(resource._id);
+    if (!belongs) {
+      continue;
     }
+    if (!(assignment.startAt < end && start < assignment.endAt)) {
+      continue;
+    }
+    bookings.push({
+      taskCode: assignment.taskCode ?? 'Task',
+      taskTitle: assignment.taskTitle ?? '',
+      workOrderCode: assignment.workOrderCode ?? null,
+      startAt: assignment.startAt,
+      endAt: assignment.endAt,
+      scheduleId: assignment.scheduleId,
+    });
   }
   bookings.sort((left, right) => left.startAt - right.startAt);
 

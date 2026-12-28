@@ -231,8 +231,9 @@ describe('end-to-end maintenance workflow', () => {
       .get('/api/v1/reports/workload')
       .query({ from: HORIZON.startAt, to: HORIZON.endAt });
     expect(workload.status).toBe(200);
+    // Workload counts only live assignments; every task on this job is completed.
     const totalHours = workload.body.data.rows.reduce((sum, row) => sum + row.hours, 0);
-    expect(totalHours).toBe(3);
+    expect(totalHours).toBe(0);
     expect(general).toBeDefined();
     expect(electrical).toBeDefined();
   });

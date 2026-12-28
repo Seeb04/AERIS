@@ -30,7 +30,7 @@ export const createProposalSchema = z.object({
 });
 
 export const approveSchema = z.object({
-  version: z.number().int().min(1).optional(),
+  version: z.number().int().min(1),
 });
 
 export const repairSchema = z.object({
