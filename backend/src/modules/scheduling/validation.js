@@ -100,4 +100,61 @@ export const manualAssignmentSchema = z
     message: 'endAt must be after startAt',
   });
 
+export const feasibilitySchema = z
+  .object({
+    durationMinutes: z.number().int().min(1).max(10080),
+    windowStart: z.coerce.date().nullable().optional(),
+    windowEnd: z.coerce.date().nullable().optional(),
+    bayRequired: z.boolean().optional().default(false),
+    qualificationRequirements: z
+      .array(
+        z.object({
+          qualification: z.string().trim().min(1).max(80),
+          count: z.number().int().min(1).max(20),
+        }),
+      )
+      .min(1)
+      .max(20),
+    parts: z
+      .array(
+        z.object({
+          partId: objectIdSchema,
+          requiredQty: z.number().int().min(1),
+        }),
+      )
+      .max(50)
+      .optional(),
+    excludeTaskId: objectIdSchema.optional(),
+  })
+  .superRefine((value, ctx) => {
+    const hasStart = value.windowStart !== undefined && value.windowStart !== null;
+    const hasEnd = value.windowEnd !== undefined && value.windowEnd !== null;
+    if (hasStart !== hasEnd) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['windowEnd'],
+        message: 'windowStart and windowEnd must be provided together',
+      });
+      return;
+    }
+    if (!hasStart) {
+      return;
+    }
+    if (value.windowEnd <= value.windowStart) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['windowEnd'],
+        message: 'windowEnd must be after windowStart',
+      });
+      return;
+    }
+    if (value.windowEnd - value.windowStart < value.durationMinutes * 60000) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['windowEnd'],
+        message: 'The window must be at least as long as the task duration',
+      });
+    }
+  });
+
 export { idParamsSchema };

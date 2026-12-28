@@ -33,12 +33,36 @@ beforeEach(async () => {
     Client.deleteMany({}),
     Aircraft.deleteMany({}),
     Part.deleteMany({}),
+    Resource.deleteMany({}),
+    Schedule.deleteMany({}),
+    TaskBooking.deleteMany({}),
   ]);
 });
 
+// Wall-clock PKT (UTC+05:00) time `dayOffset` days from today.
+function pkt(dayOffset, hour, minute = 0) {
+  const nowPkt = new Date(Date.now() + 5 * 60 * 60 * 1000);
+  return new Date(
+    Date.UTC(
+      nowPkt.getUTCFullYear(),
+      nowPkt.getUTCMonth(),
+      nowPkt.getUTCDate() + dayOffset,
+      hour - 5,
+      minute,
+    ),
+  );
+}
+
 async function post(path, body) {
   const header = await csrf(agent);
-  return agent.post(path).set('x-csrf-token', header).send(body);
+  const payload =
+    path.endsWith('/tasks') &&
+    body &&
+    typeof body === 'object' &&
+    !('qualificationRequirements' in body)
+      ? { ...body, qualificationRequirements: [{ qualification: 'General', count: 1 }] }
+      : body;
+  return agent.post(path).set('x-csrf-token', header).send(payload);
 }
 
 async function patch(path, body) {
@@ -141,6 +165,7 @@ describe('work orders', () => {
         {
           title: 'Electrical inspection',
           durationMinutes: 120,
+          qualificationRequirements: [{ qualification: 'General', count: 1 }],
         },
       ],
     });
@@ -182,6 +207,7 @@ describe('work orders', () => {
         {
           title: 'Initial assessment',
           durationMinutes: 60,
+          qualificationRequirements: [{ qualification: 'General', count: 1 }],
           parts: [{ partId: '000000000000000000000000', requiredQty: 1 }],
         },
       ],
@@ -667,8 +693,8 @@ describe('work order availability indicators', () => {
     const first = await createWorkOrder({ title: 'Batch one', registration: 'PK-B1' });
     const second = await createWorkOrder({ title: 'Batch two', registration: 'PK-B2' });
     const window = {
-      windowStart: '2026-12-14T03:00:00Z',
-      windowEnd: '2026-12-14T05:00:00Z',
+      windowStart: pkt(1, 9).toISOString(),
+      windowEnd: pkt(1, 11).toISOString(),
     };
     await post(`/api/v1/work-orders/${first.workOrder.id}/tasks`, {
       title: 'Batch task one',
@@ -704,8 +730,8 @@ describe('work order availability indicators', () => {
     const task = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
       title: 'Avionics task',
       durationMinutes: 60,
-      windowStart: '2026-12-14T03:00:00Z',
-      windowEnd: '2026-12-14T05:00:00Z',
+      windowStart: pkt(1, 9).toISOString(),
+      windowEnd: pkt(1, 11).toISOString(),
       qualificationRequirements: [{ qualification: 'Avionics', count: 1 }],
     });
     expect(task.status).toBe(201);
@@ -728,8 +754,8 @@ describe('work order availability indicators', () => {
     const conflicting = await post(`/api/v1/work-orders/${first.workOrder.id}/tasks`, {
       title: 'Avionics task',
       durationMinutes: 60,
-      windowStart: '2026-12-14T03:00:00Z',
-      windowEnd: '2026-12-14T05:00:00Z',
+      windowStart: pkt(1, 9).toISOString(),
+      windowEnd: pkt(1, 11).toISOString(),
       qualificationRequirements: [{ qualification: 'Avionics', count: 1 }],
     });
     expect(conflicting.status).toBe(201);
@@ -752,6 +778,7 @@ describe('work order availability indicators', () => {
     const secondRow = response.body.data.find(
       (row) => String(row.workOrderId) === String(second.workOrder.id),
     );
-    expect(secondRow).toMatchObject({ conflictCount: 0, uncheckedCount: 1 });
+    // No-window tasks are now evaluated over the default horizon; with no staff it is a conflict.
+    expect(secondRow).toMatchObject({ conflictCount: 1, uncheckedCount: 0 });
   });
 });

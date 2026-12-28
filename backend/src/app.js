@@ -15,7 +15,7 @@ import { notificationsRouter } from './modules/notifications/routes.js';
 import { tasksRouter, workOrdersRouter } from './modules/maintenance/routes.js';
 import { referenceRouter, resourcesRouter } from './modules/resources/routes.js';
 import { reportsRouter } from './modules/reporting/routes.js';
-import { schedulesRouter } from './modules/scheduling/routes.js';
+import { availabilityRouter, schedulesRouter } from './modules/scheduling/routes.js';
 import { errorHandler } from './shared/middleware/error-handler.js';
 import { notFound } from './shared/middleware/not-found.js';
 import { requestLogger } from './shared/middleware/request-logger.js';
@@ -57,6 +57,7 @@ export function createApp({ sessionStore, mailer = defaultMailer } = {}) {
   app.use('/api/v1/work-orders', workOrdersRouter);
   app.use('/api/v1/tasks', tasksRouter);
   app.use('/api/v1/schedules', schedulesRouter);
+  app.use('/api/v1/availability', availabilityRouter);
   app.use('/api/v1/invoices', invoicesRouter);
   app.use('/api/v1/payments', paymentsRouter);
   app.use('/api/v1/notifications', notificationsRouter);

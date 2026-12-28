@@ -119,6 +119,8 @@ export async function buildInitialSnapshot({ workOrderIds, horizon, slotMinutes 
   }
 
   const now = new Date();
+  const slotMs = slotMinutes * 60 * 1000;
+  const earliestSlot = new Date(Math.ceil(now.getTime() / slotMs) * slotMs);
   const defaultStart = new Date(
     Math.min(
       now.getTime(),
@@ -127,14 +129,18 @@ export async function buildInitialSnapshot({ workOrderIds, horizon, slotMinutes 
   );
   const defaultEnd = new Date(
     Math.max(
-      defaultStart.getTime() + DEFAULT_HORIZON_DAYS * 24 * 60 * 60 * 1000,
+      earliestSlot.getTime() + DEFAULT_HORIZON_DAYS * 24 * 60 * 60 * 1000,
       ...tasks.map((task) => (task.windowEnd ?? now).getTime()),
     ),
   );
+  const requestedStart = horizon?.startAt ? new Date(horizon.startAt) : defaultStart;
   const resolvedHorizon = {
-    startAt: horizon?.startAt ? new Date(horizon.startAt) : defaultStart,
+    startAt: new Date(Math.max(requestedStart.getTime(), earliestSlot.getTime())),
     endAt: horizon?.endAt ? new Date(horizon.endAt) : defaultEnd,
   };
+  if (resolvedHorizon.endAt <= resolvedHorizon.startAt) {
+    throw new AppError('INVALID_HORIZON', 'The horizon has already ended', 400);
+  }
   validHorizon(resolvedHorizon.startAt, resolvedHorizon.endAt);
 
   const { technicians, bays } = await loadResources();
@@ -211,10 +217,21 @@ export async function buildRepairSnapshot({
   const ends = base.assignments
     .filter((assignment) => taskMap.has(String(assignment.taskId)))
     .map((assignment) => assignment.endAt.getTime());
+  const now = new Date();
+  const slotMs = slotMinutes * 60 * 1000;
+  const earliestSlot = new Date(Math.ceil(now.getTime() / slotMs) * slotMs);
+  const requestedStart = horizon?.startAt ? new Date(horizon.startAt) : new Date(Math.min(...starts));
   const resolvedHorizon = {
-    startAt: horizon?.startAt ? new Date(horizon.startAt) : new Date(Math.min(...starts)),
+    startAt: new Date(Math.max(requestedStart.getTime(), earliestSlot.getTime())),
     endAt: horizon?.endAt ? new Date(horizon.endAt) : new Date(Math.max(...ends)),
   };
+  if (resolvedHorizon.endAt <= resolvedHorizon.startAt) {
+    throw new AppError(
+      'NO_FUTURE_SLOTS',
+      'The base schedule has no future time left to repair',
+      409,
+    );
+  }
   validHorizon(resolvedHorizon.startAt, resolvedHorizon.endAt);
 
   const { technicians, bays } = await loadResources();

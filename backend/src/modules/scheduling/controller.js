@@ -67,3 +67,8 @@ export async function rescheduleAssignment(request, response) {
   );
   response.json({ data: schedule.toJSON() });
 }
+
+export async function feasibility(request, response) {
+  const result = await service.draftFeasibility(request.body);
+  response.json({ data: result });
+}

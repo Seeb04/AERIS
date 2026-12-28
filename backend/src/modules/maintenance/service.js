@@ -4,10 +4,11 @@ import { escapeRegex } from '../../shared/utils/regex.js';
 import { Aircraft, Client } from '../clients-aircraft/model.js';
 import { releaseWithinSession } from '../inventory/transactions.js';
 import { Part } from '../inventory/model.js';
+import { evaluateTaskAvailability, withPartStock } from '../scheduling/feasibility.js';
 import { loadLiveAssignments } from '../scheduling/live.js';
 import { Schedule } from '../scheduling/model.js';
 import { releaseTaskClaims } from '../scheduling/service.js';
-import { availabilityFromContext, loadAvailabilityContext } from '../resources/service.js';
+import { loadAvailabilityContext } from '../resources/service.js';
 
 import { syncWorkOrderStatus } from './lifecycle.js';
 import {
@@ -20,6 +21,80 @@ import {
 
 function pad(value, width) {
   return String(value).padStart(width, '0');
+}
+
+const BOOKING_LOCKED_FIELDS = [
+  'durationMinutes',
+  'windowStart',
+  'windowEnd',
+  'bayRequired',
+  'qualificationRequirements',
+  'parts',
+];
+
+function sameDate(left, right) {
+  const a = left ? new Date(left).getTime() : null;
+  const b = right ? new Date(right).getTime() : null;
+  return a === b;
+}
+
+function sameParts(left = [], right = []) {
+  const normalize = (list) =>
+    list
+      .map((item) => `${String(item.partId?._id ?? item.partId)}:${item.requiredQty}`)
+      .sort()
+      .join('|');
+  return normalize(left) === normalize(right);
+}
+
+function sameQualifications(left = [], right = []) {
+  const normalize = (list) =>
+    list
+      .map((item) => `${item.qualification}:${item.count}`)
+      .sort()
+      .join('|');
+  return normalize(left) === normalize(right);
+}
+
+function lockedFieldChanges(task, input) {
+  const changed = [];
+  if (input.durationMinutes !== undefined && input.durationMinutes !== task.durationMinutes) {
+    changed.push('durationMinutes');
+  }
+  if ('windowStart' in input && !sameDate(input.windowStart, task.windowStart)) {
+    changed.push('windowStart');
+  }
+  if ('windowEnd' in input && !sameDate(input.windowEnd, task.windowEnd)) {
+    changed.push('windowEnd');
+  }
+  if (input.bayRequired !== undefined && Boolean(input.bayRequired) !== Boolean(task.bayRequired)) {
+    changed.push('bayRequired');
+  }
+  if (
+    input.qualificationRequirements !== undefined &&
+    !sameQualifications(input.qualificationRequirements, task.qualificationRequirements)
+  ) {
+    changed.push('qualificationRequirements');
+  }
+  if (input.parts !== undefined && !sameParts(input.parts, task.parts)) {
+    changed.push('parts');
+  }
+  return changed.filter((field) => BOOKING_LOCKED_FIELDS.includes(field));
+}
+
+async function hasLiveBooking(taskId) {
+  const live = await loadLiveAssignments();
+  return live.some((assignment) => assignment.taskId === String(taskId));
+}
+
+function assertWindowLongEnough(windowStart, windowEnd, durationMinutes) {
+  if (windowStart && windowEnd && new Date(windowEnd) - new Date(windowStart) < durationMinutes * 60000) {
+    throw new AppError(
+      'INVALID_WINDOW',
+      `The requested window must be at least ${durationMinutes} minutes long`,
+      400,
+    );
+  }
 }
 
 function hasCycle(graph) {
@@ -334,6 +409,7 @@ export async function createTask(workOrderId, input) {
     );
   }
   await assertPartsExist(input.parts);
+  assertWindowLongEnough(input.windowStart, input.windowEnd, input.durationMinutes);
 
   const sequence = await nextSequence(`task:${workOrderId}`);
   const task = await Task.create({
@@ -362,6 +438,17 @@ export async function updateTask(id, input) {
   if (['completed', 'cancelled'].includes(task.status)) {
     throw new AppError('TASK_CLOSED', 'A completed or cancelled task cannot be edited', 400);
   }
+  if (await hasLiveBooking(task.id)) {
+    const changes = lockedFieldChanges(task, input);
+    if (changes.length > 0) {
+      throw new AppError(
+        'TASK_BOOKED',
+        'Cancel or reschedule the booking before changing timing, requirements or parts',
+        409,
+        changes,
+      );
+    }
+  }
   const partsInUse = (task.parts ?? []).some(
     (item) => item.reservedQty > 0 || item.issuedQty > 0,
   );
@@ -373,6 +460,10 @@ export async function updateTask(id, input) {
     );
   }
   await assertPartsExist(input.parts);
+  const nextDuration = input.durationMinutes ?? task.durationMinutes;
+  const nextWindowStart = 'windowStart' in input ? input.windowStart : task.windowStart;
+  const nextWindowEnd = 'windowEnd' in input ? input.windowEnd : task.windowEnd;
+  assertWindowLongEnough(nextWindowStart, nextWindowEnd, nextDuration);
   Object.assign(task, input);
   await task.save();
   await syncWorkOrderStatus(task.workOrderId?._id ?? task.workOrderId);
@@ -492,6 +583,24 @@ export async function setPrerequisites(id, prerequisiteIds) {
     );
   }
 
+  if (await hasLiveBooking(task.id)) {
+    const existing = new Set((task.prerequisites ?? []).map((item) => String(item._id ?? item)));
+    const added = unique.filter((prerequisite) => !existing.has(prerequisite));
+    if (added.length) {
+      const addedTasks = await Task.find({ _id: { $in: added } }).select('_id status');
+      const notCompleted =
+        addedTasks.length !== added.length ||
+        addedTasks.some((prerequisite) => prerequisite.status !== 'completed');
+      if (notCompleted) {
+        throw new AppError(
+          'TASK_BOOKED',
+          'Reschedule the booking before adding prerequisites to this task',
+          409,
+        );
+      }
+    }
+  }
+
   task.prerequisites = unique;
   await task.save();
   await syncWorkOrderStatus(task.workOrderId?._id ?? task.workOrderId);
@@ -553,79 +662,21 @@ export async function isTaskAssignedToTechnician(taskId, user) {
 
 export async function workOrderAvailability(workOrderId, context) {
   await getWorkOrder(workOrderId);
-  const availabilityContext = context ?? (await loadAvailabilityContext());
+  const baseContext = context ?? (await loadAvailabilityContext());
   const tasks = await Task.find({ workOrderId });
-  const results = [];
-
-  for (const task of tasks) {
-    if (['completed', 'cancelled'].includes(task.status)) {
-      continue;
-    }
-    if (!task.windowStart || !task.windowEnd) {
-      results.push({
-        taskId: task.id,
-        status: 'unchecked',
-        reasons: ['No requested time window recorded'],
-      });
-      continue;
-    }
-
-    const reasons = [];
-    for (const requirement of task.qualificationRequirements ?? []) {
-      const candidates = availabilityFromContext(availabilityContext, {
-        startAt: task.windowStart,
-        endAt: task.windowEnd,
-        qualification: requirement.qualification,
-        type: 'technician',
-      });
-      const free = candidates.filter((candidate) => candidate.available).length;
-      if (free < requirement.count) {
-        const competing = [
-          ...new Set(
-            candidates
-              .flatMap((candidate) => candidate.bookedBy ?? [])
-              .map((booking) => booking.workOrderCode)
-              .filter(Boolean),
-          ),
-        ];
-        reasons.push(
-          `${requirement.qualification}: ${free} of ${requirement.count} available${
-            competing.length ? ` · booked by ${competing.join(', ')}` : ''
-          }`,
-        );
-      }
-    }
-
-    if (task.bayRequired) {
-      const bays = availabilityFromContext(availabilityContext, {
-        startAt: task.windowStart,
-        endAt: task.windowEnd,
-        type: 'bay',
-      });
-      if (!bays.some((bay) => bay.available)) {
-        const competing = [
-          ...new Set(
-            bays
-              .flatMap((bay) => bay.bookedBy ?? [])
-              .map((booking) => booking.workOrderCode)
-              .filter(Boolean),
-          ),
-        ];
-        reasons.push(
-          `No maintenance bay available${
-            competing.length ? ` · booked by ${competing.join(', ')}` : ''
-          }`,
-        );
-      }
-    }
-
-    results.push({
+  const active = tasks.filter((task) => !['completed', 'cancelled'].includes(task.status));
+  const enriched = await withPartStock(baseContext, active);
+  const now = new Date();
+  const results = active.map((task) => {
+    const availability = evaluateTaskAvailability(task, enriched, now);
+    return {
       taskId: task.id,
-      status: reasons.length ? 'conflict' : 'available',
-      reasons,
-      window: { startAt: task.windowStart, endAt: task.windowEnd },
-    });
-  }
+      status: availability.status,
+      reasons: availability.reasons,
+      window: availability.window,
+      suggestedStartAt: availability.suggestedStartAt,
+    };
+  });
 
   return { workOrderId, tasks: results };
 }
@@ -639,10 +690,7 @@ export async function workOrdersAvailability(workOrderIds) {
         const conflictCount = result.tasks.filter(
           (task) => task.status === 'conflict',
         ).length;
-        const uncheckedCount = result.tasks.filter(
-          (task) => task.status === 'unchecked',
-        ).length;
-        return { ...result, conflictCount, uncheckedCount };
+        return { ...result, conflictCount, uncheckedCount: 0 };
       } catch {
         return {
           workOrderId,

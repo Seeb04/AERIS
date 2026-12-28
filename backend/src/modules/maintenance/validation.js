@@ -7,6 +7,7 @@ import {
 } from './model.js';
 
 const optionalDate = z.coerce.date().optional();
+const nullableDate = z.union([z.coerce.date(), z.null()]).optional();
 
 const qualificationRequirementSchema = z.object({
   qualification: z.string().trim().min(1).max(80),
@@ -18,21 +19,38 @@ const partRequirementSchema = z.object({
   requiredQty: z.number().int().min(1),
 });
 
+function checkWindowPair(value, ctx) {
+  const hasStart = value.windowStart !== undefined && value.windowStart !== null;
+  const hasEnd = value.windowEnd !== undefined && value.windowEnd !== null;
+  if (hasStart !== hasEnd) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['windowEnd'],
+      message: 'windowStart and windowEnd must be provided together',
+    });
+    return;
+  }
+  if (hasStart && hasEnd && value.windowEnd <= value.windowStart) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['windowEnd'],
+      message: 'windowEnd must be after windowStart',
+    });
+  }
+}
+
 export const createTaskSchema = z
   .object({
     title: z.string().trim().min(2).max(160),
     description: z.string().trim().max(2000).optional(),
     durationMinutes: z.number().int().min(1).max(10080),
-    windowStart: optionalDate,
-    windowEnd: optionalDate,
+    windowStart: nullableDate,
+    windowEnd: nullableDate,
     bayRequired: z.boolean().optional(),
-    qualificationRequirements: z.array(qualificationRequirementSchema).optional(),
+    qualificationRequirements: z.array(qualificationRequirementSchema).min(1),
     parts: z.array(partRequirementSchema).optional(),
   })
-  .refine(
-    (value) => !value.windowStart || !value.windowEnd || value.windowEnd > value.windowStart,
-    { message: 'windowEnd must be after windowStart' },
-  );
+  .superRefine(checkWindowPair);
 
 export const createWorkOrderSchema = z
   .object({
@@ -58,8 +76,8 @@ export const updateWorkOrderSchema = z
     title: z.string().trim().min(2).max(160).optional(),
     description: z.string().trim().max(2000).optional(),
     priority: z.enum(['low', 'normal', 'high', 'urgent']).optional(),
-    requestedStart: optionalDate,
-    requestedEnd: optionalDate,
+    requestedStart: nullableDate,
+    requestedEnd: nullableDate,
   })
   .refine((value) => Object.keys(value).length > 0, {
     message: 'At least one field is required',
@@ -74,12 +92,13 @@ export const updateTaskSchema = z
     title: z.string().trim().min(2).max(160).optional(),
     description: z.string().trim().max(2000).optional(),
     durationMinutes: z.number().int().min(1).max(10080).optional(),
-    windowStart: optionalDate,
-    windowEnd: optionalDate,
+    windowStart: nullableDate,
+    windowEnd: nullableDate,
     bayRequired: z.boolean().optional(),
-    qualificationRequirements: z.array(qualificationRequirementSchema).optional(),
+    qualificationRequirements: z.array(qualificationRequirementSchema).min(1).optional(),
     parts: z.array(partRequirementSchema).optional(),
   })
+  .superRefine(checkWindowPair)
   .refine((value) => Object.keys(value).length > 0, {
     message: 'At least one field is required',
   });

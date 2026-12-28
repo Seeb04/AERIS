@@ -1,6 +1,7 @@
 import { AppError } from '../../shared/errors/app-error.js';
 import { resourceAvailable } from '../../shared/time/availability.js';
 import { escapeRegex } from '../../shared/utils/regex.js';
+import { Task } from '../maintenance/model.js';
 import { loadLiveAssignments } from '../scheduling/live.js';
 
 import { Resource } from './model.js';
@@ -41,6 +42,94 @@ export async function getResource(id) {
 
 export async function updateResource(id, input) {
   const resource = await getResource(id);
+  const candidate = { ...resource.toObject(), ...input };
+  const now = new Date();
+  const live = (await loadLiveAssignments()).filter((assignment) => assignment.endAt > now);
+  const affected = live.filter((assignment) =>
+    resource.type === 'technician'
+      ? assignment.technicianIds.includes(String(resource._id))
+      : assignment.bayId === String(resource._id),
+  );
+
+  const details = [];
+  if (affected.length) {
+    if (input.type && input.type !== resource.type) {
+      details.push(
+        `Cannot change the resource type while it has ${affected.length} upcoming booking(s)`,
+      );
+    }
+    const taskIds = [...new Set(affected.map((assignment) => assignment.taskId))];
+    const tasks = await Task.find({ _id: { $in: taskIds } });
+    const taskMap = new Map(tasks.map((task) => [String(task._id), task]));
+
+    if (resource.type === 'technician') {
+      const otherTechIds = [
+        ...new Set(affected.flatMap((assignment) => assignment.technicianIds)),
+      ].filter((technicianId) => technicianId !== String(resource._id));
+      const otherTechs = await Resource.find({ _id: { $in: otherTechIds } });
+      const otherMap = new Map(otherTechs.map((tech) => [String(tech._id), tech]));
+      const candidateMember = { ...candidate, _id: resource._id, id: resource.id };
+
+      for (const assignment of affected) {
+        const task = taskMap.get(assignment.taskId);
+        if (!task) {
+          continue;
+        }
+        if (!resourceAvailable(assignment.startAt, assignment.endAt, candidate)) {
+          details.push(
+            `Technician ${candidate.name ?? resource.name} would be unavailable for ${task.code}`,
+          );
+        }
+        const team = assignment.technicianIds
+          .map((technicianId) =>
+            technicianId === String(resource._id)
+              ? candidateMember
+              : otherMap.get(technicianId),
+          )
+          .filter(Boolean);
+        const slots = [];
+        for (const requirement of task.qualificationRequirements ?? []) {
+          for (let index = 0; index < requirement.count; index += 1) {
+            slots.push(requirement.qualification);
+          }
+        }
+        const used = new Set();
+        for (const qualification of slots) {
+          const match = team.find(
+            (member) =>
+              !used.has(String(member._id ?? member.id)) &&
+              (member.qualifications ?? []).includes(qualification),
+          );
+          if (match) {
+            used.add(String(match._id ?? match.id));
+          } else {
+            details.push(
+              `The team no longer covers the ${qualification} requirement for ${task.code}`,
+            );
+          }
+        }
+      }
+    } else {
+      for (const assignment of affected) {
+        if (!resourceAvailable(assignment.startAt, assignment.endAt, candidate)) {
+          const task = taskMap.get(assignment.taskId);
+          details.push(
+            `Bay ${candidate.name ?? resource.name} would be unavailable for ${task?.code ?? assignment.taskId}`,
+          );
+        }
+      }
+    }
+  }
+
+  if (details.length) {
+    throw new AppError(
+      'RESOURCE_BOOKING_CONFLICT',
+      'This change conflicts with upcoming bookings',
+      409,
+      [...new Set(details)],
+    );
+  }
+
   Object.assign(resource, input);
   await resource.save();
   return resource;

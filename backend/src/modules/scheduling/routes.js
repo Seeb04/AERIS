@@ -9,6 +9,7 @@ import {
   approveSchema,
   assignmentParamsSchema,
   createProposalSchema,
+  feasibilitySchema,
   idParamsSchema,
   listSchedulesQuerySchema,
   manualAssignmentSchema,
@@ -18,6 +19,15 @@ import {
 } from './validation.js';
 
 const manager = requireRole('manager', 'admin');
+
+// Read-only feasibility preview. Authenticated only, so the viewer role can use it too.
+export const availabilityRouter = Router();
+availabilityRouter.use(requireAuth);
+availabilityRouter.post(
+  '/feasibility',
+  validate({ body: feasibilitySchema }),
+  controller.feasibility,
+);
 
 export const schedulesRouter = Router();
 

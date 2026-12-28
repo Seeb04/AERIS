@@ -13,11 +13,13 @@ import {
 } from '../maintenance/lifecycle.js';
 import { Task } from '../maintenance/model.js';
 import { Resource } from '../resources/model.js';
+import { loadAvailabilityContext } from '../resources/service.js';
 
+import { evaluateDraftFeasibility } from './feasibility.js';
 import { LIVE_TASK_EXCLUDED, loadLiveAssignments, loadProposedAssignments } from './live.js';
 import { Schedule } from './model.js';
 import { TaskBooking } from './claim-model.js';
-import { revalidateSchedule } from './revalidation.js';
+import { assertAssignmentFitsTask, revalidateSchedule } from './revalidation.js';
 import { buildInitialSnapshot, buildRepairSnapshot } from './snapshot.js';
 import { runSolver } from './solverClient.js';
 
@@ -502,10 +504,10 @@ export async function createManualProposal(input, actor, request) {
   }
 
   const required = (task.qualificationRequirements ?? []).map((item) => item.qualification);
-  if (required.length && !required.some((name) => (technician.qualifications ?? []).includes(name))) {
+  if (slots === 1 && !(technician.qualifications ?? []).includes(required[0])) {
     throw new AppError(
       'TECHNICIAN_NOT_QUALIFIED',
-      'The selected technician holds none of the qualifications this task requires',
+      `The selected technician does not hold the ${required[0]} qualification this task requires`,
       400,
     );
   }
@@ -514,6 +516,13 @@ export async function createManualProposal(input, actor, request) {
   const endAt = new Date(input.endAt);
   if (endAt <= startAt) {
     throw new AppError('INVALID_WINDOW', 'The assignment end must be after its start', 400);
+  }
+  if (startAt < new Date(Date.now() - 60000)) {
+    throw new AppError('PAST_SLOT', 'The assignment cannot start in the past', 400);
+  }
+  const timingConflicts = assertAssignmentFitsTask(task, startAt, endAt);
+  if (timingConflicts.length) {
+    throw new AppError('INVALID_ASSIGNMENT', timingConflicts.join(' '), 400);
   }
   if (!resourceAvailable(startAt, endAt, technician)) {
     throw new AppError(
@@ -605,6 +614,9 @@ export async function rescheduleAssignment(scheduleId, taskId, input, actor, req
   if (endAt <= startAt) {
     throw new AppError('INVALID_WINDOW', 'The assignment end must be after its start', 400);
   }
+  if (startAt < new Date(Date.now() - 60000)) {
+    throw new AppError('PAST_SLOT', 'The assignment cannot start in the past', 400);
+  }
 
   let changed = false;
   await withTransaction(async (session) => {
@@ -628,6 +640,20 @@ export async function rescheduleAssignment(scheduleId, taskId, input, actor, req
         'This task is not assigned in the selected schedule',
         404,
       );
+    }
+    const task = await Task.findById(taskId).session(session);
+    if (!task) {
+      throw new AppError('TASK_NOT_FOUND', 'The requested task does not exist', 404);
+    }
+    if (task.status === 'in_progress') {
+      throw new AppError(
+        'TASK_IN_PROGRESS',
+        'Work has already started on this task; it can no longer be rescheduled',
+        409,
+      );
+    }
+    if (['completed', 'cancelled'].includes(task.status)) {
+      throw new AppError('TASK_CLOSED', 'A completed or cancelled task cannot be rescheduled', 400);
     }
 
     const previousStartAt = assignment.startAt;
@@ -695,6 +721,9 @@ export async function createManualAssignment(input, actor, request) {
   const endAt = new Date(input.endAt);
   if (endAt <= startAt) {
     throw new AppError('INVALID_WINDOW', 'The assignment end must be after its start', 400);
+  }
+  if (startAt < new Date(Date.now() - 60000)) {
+    throw new AppError('PAST_SLOT', 'The assignment cannot start in the past', 400);
   }
 
   const technicianIds = [...new Set((input.technicianIds ?? []).map(String))];
@@ -772,4 +801,9 @@ export async function createManualAssignment(input, actor, request) {
     await Schedule.deleteOne({ _id: schedule._id, status: 'proposed' });
     throw error;
   }
+}
+
+export async function draftFeasibility(input) {
+  const context = await loadAvailabilityContext();
+  return evaluateDraftFeasibility(input, context, new Date());
 }

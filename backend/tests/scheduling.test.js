@@ -13,11 +13,27 @@ import { buildInitialSnapshot } from '../src/modules/scheduling/snapshot.js';
 
 import { csrf, login, seedUser, startTestApp } from './support/test-app.js';
 
+function pkt(dayOffset, hour, minute = 0) {
+  const nowPkt = new Date(Date.now() + 5 * 60 * 60 * 1000);
+  return new Date(
+    Date.UTC(
+      nowPkt.getUTCFullYear(),
+      nowPkt.getUTCMonth(),
+      nowPkt.getUTCDate() + dayOffset,
+      hour - 5,
+      minute,
+    ),
+  );
+}
 const HORIZON = {
-  startAt: '2026-12-14T03:00:00Z',
-  endAt: '2026-12-14T13:00:00Z',
+  startAt: pkt(1, 8).toISOString(),
+  endAt: pkt(1, 18).toISOString(),
 };
-const WORKING_HOURS = [{ dayOfWeek: 0, startMinute: 8 * 60, endMinute: 18 * 60 }];
+const WORKING_HOURS = Array.from({ length: 7 }, (_, day) => ({
+  dayOfWeek: day,
+  startMinute: 8 * 60,
+  endMinute: 18 * 60,
+}));
 
 let context;
 let agent;
@@ -253,7 +269,7 @@ describe('A* conflict repair', () => {
       {
         $set: {
           unavailability: [
-            { startAt: new Date('2026-12-14T04:00:00Z'), endAt: new Date('2026-12-14T05:00:00Z') },
+            { startAt: pkt(1, 9), endAt: pkt(1, 10) },
           ],
         },
       },
@@ -273,7 +289,7 @@ describe('A* conflict repair', () => {
       (item) => String(item.taskId.id ?? item.taskId) === String(scenario.second.id),
     );
     expect(new Date(movedTask.startAt).getTime()).toBeGreaterThanOrEqual(
-      new Date('2026-12-14T05:00:00Z').getTime(),
+      pkt(1, 10).getTime(),
     );
 
     const repairId = repair.body.data.id;
@@ -345,8 +361,8 @@ describe('concurrent approvals', () => {  it('books a task in only one approved 
         assignments: [
           {
             taskId: scenario.first.id,
-            startAt: new Date('2026-12-14T06:00:00Z'),
-            endAt: new Date('2026-12-14T07:00:00Z'),
+            startAt: pkt(1, 11),
+            endAt: pkt(1, 12),
             technicianIds: [scenario.general.id],
             status: 'proposed',
           },
@@ -358,8 +374,8 @@ describe('concurrent approvals', () => {  it('books a task in only one approved 
         assignments: [
           {
             taskId: scenario.first.id,
-            startAt: new Date('2026-12-14T07:00:00Z'),
-            endAt: new Date('2026-12-14T08:00:00Z'),
+            startAt: pkt(1, 12),
+            endAt: pkt(1, 13),
             technicianIds: [scenario.general.id],
             status: 'proposed',
           },
@@ -429,8 +445,8 @@ describe('manual technician assignment', () => {
       taskId: scenario.first.id,
       technicianId: scenario.general.id,
       activityCategoryId: category.id,
-      startAt: '2026-12-14T06:00:00Z',
-      endAt: '2026-12-14T07:00:00Z',
+      startAt: pkt(1, 11).toISOString(),
+      endAt: pkt(1, 12).toISOString(),
     });
     expect(response.status).toBe(201);
     expect(response.body.data.kind).toBe('manual');
@@ -447,8 +463,8 @@ describe('manual technician assignment', () => {
       taskId: scenario.second.id,
       technicianId: scenario.general.id,
       activityCategoryId: electricalCategory.id,
-      startAt: '2026-12-14T07:00:00Z',
-      endAt: '2026-12-14T08:00:00Z',
+      startAt: pkt(1, 12).toISOString(),
+      endAt: pkt(1, 13).toISOString(),
     });
     expect(response.status).toBe(400);
     expect(response.body.error.code).toBe('QUALIFICATION_MISMATCH');
@@ -457,8 +473,8 @@ describe('manual technician assignment', () => {
       taskId: scenario.second.id,
       technicianId: structures.id,
       activityCategoryId: neutralCategory.id,
-      startAt: '2026-12-14T07:00:00Z',
-      endAt: '2026-12-14T08:00:00Z',
+      startAt: pkt(1, 12).toISOString(),
+      endAt: pkt(1, 13).toISOString(),
     });
     expect(response.status).toBe(400);
     expect(response.body.error.code).toBe('TECHNICIAN_NOT_QUALIFIED');
@@ -467,15 +483,15 @@ describe('manual technician assignment', () => {
       taskId: scenario.second.id,
       technicianId: scenario.general.id,
       activityCategoryId: category.id,
-      startAt: '2026-12-14T06:00:00Z',
-      endAt: '2026-12-14T07:00:00Z',
+      startAt: pkt(1, 11).toISOString(),
+      endAt: pkt(1, 12).toISOString(),
     });
     response = await deliver('/api/v1/schedules/manual-proposals', {
       taskId: third.id,
       technicianId: scenario.general.id,
       activityCategoryId: category.id,
-      startAt: '2026-12-14T06:00:00Z',
-      endAt: '2026-12-14T07:00:00Z',
+      startAt: pkt(1, 11).toISOString(),
+      endAt: pkt(1, 12).toISOString(),
     });
     expect(response.status).toBe(409);
     expect(response.body.error.code).toBe('TECHNICIAN_CONFLICT');
@@ -500,8 +516,8 @@ describe('manual technician assignment', () => {
       taskId: multi.id,
       technicianId: scenario.general.id,
       activityCategoryId: category.id,
-      startAt: '2026-12-14T06:00:00Z',
-      endAt: '2026-12-14T07:00:00Z',
+      startAt: pkt(1, 11).toISOString(),
+      endAt: pkt(1, 12).toISOString(),
     });
 
     expect(response.status).toBe(400);
@@ -516,8 +532,8 @@ describe('manual scheduling and drag rescheduling', () => {
     let response = await deliver('/api/v1/schedules/manual-assignments', {
       taskId: scenario.first.id,
       technicianIds: [scenario.general.id],
-      startAt: '2026-12-14T06:00:00Z',
-      endAt: '2026-12-14T07:00:00Z',
+      startAt: pkt(1, 11).toISOString(),
+      endAt: pkt(1, 12).toISOString(),
     });
     expect(response.status).toBe(201);
     expect(response.body.data.kind).toBe('manual');
@@ -530,19 +546,19 @@ describe('manual scheduling and drag rescheduling', () => {
 
     response = await deliver(
       `/api/v1/schedules/${scheduleId}/assignments/${scenario.first.id}`,
-      { startAt: '2026-12-14T07:00:00Z', endAt: '2026-12-14T08:00:00Z' },
+      { startAt: pkt(1, 12).toISOString(), endAt: pkt(1, 13).toISOString() },
       'patch',
     );
     expect(response.status).toBe(200);
     const moved = response.body.data.assignments.find(
       (item) => String(item.taskId.id ?? item.taskId) === String(scenario.first.id),
     );
-    expect(new Date(moved.startAt).toISOString()).toBe('2026-12-14T07:00:00.000Z');
-    expect(new Date(moved.endAt).toISOString()).toBe('2026-12-14T08:00:00.000Z');
+    expect(new Date(moved.startAt).toISOString()).toBe(pkt(1, 12).toISOString());
+    expect(new Date(moved.endAt).toISOString()).toBe(pkt(1, 13).toISOString());
 
     response = await deliver(
       `/api/v1/schedules/${scheduleId}/assignments/${scenario.first.id}`,
-      { startAt: '2026-12-14T16:00:00Z', endAt: '2026-12-14T17:00:00Z' },
+      { startAt: pkt(1, 21).toISOString(), endAt: pkt(1, 22).toISOString() },
       'patch',
     );
     expect(response.status).toBe(409);
@@ -551,8 +567,8 @@ describe('manual scheduling and drag rescheduling', () => {
     response = await deliver('/api/v1/schedules/manual-assignments', {
       taskId: scenario.second.id,
       technicianIds: [scenario.general.id],
-      startAt: '2026-12-14T08:00:00Z',
-      endAt: '2026-12-14T09:00:00Z',
+      startAt: pkt(1, 13).toISOString(),
+      endAt: pkt(1, 14).toISOString(),
     });
     expect(response.status).toBe(409);
     expect(response.body.error.code).toBe('REVALIDATION_FAILED');
@@ -562,8 +578,8 @@ describe('manual scheduling and drag rescheduling', () => {
       taskId: scenario.second.id,
       technicianIds: [scenario.electrical.id],
       bayId: scenario.bay.id,
-      startAt: '2026-12-14T08:00:00Z',
-      endAt: '2026-12-14T09:00:00Z',
+      startAt: pkt(1, 13).toISOString(),
+      endAt: pkt(1, 14).toISOString(),
     });
     expect(response.status).toBe(201);
     expect(response.body.data.status).toBe('approved');
@@ -583,8 +599,8 @@ describe('manual scheduling and drag rescheduling', () => {
     let response = await deliver('/api/v1/schedules/manual-assignments', {
       taskId: scenario.first.id,
       technicianIds: [scenario.general.id],
-      startAt: '2026-12-14T06:00:00Z',
-      endAt: '2026-12-14T07:00:00Z',
+      startAt: pkt(1, 11).toISOString(),
+      endAt: pkt(1, 12).toISOString(),
     });
     expect(response.status).toBe(409);
     expect(response.body.error.code).toBe('WORK_ORDER_NOT_OPEN');
@@ -593,8 +609,8 @@ describe('manual scheduling and drag rescheduling', () => {
     response = await deliver('/api/v1/schedules/manual-assignments', {
       taskId: scenario.first.id,
       technicianIds: [scenario.general.id],
-      startAt: '2026-12-14T06:00:00Z',
-      endAt: '2026-12-14T07:00:00Z',
+      startAt: pkt(1, 11).toISOString(),
+      endAt: pkt(1, 12).toISOString(),
     });
     expect(response.status).toBe(201);
     expect((await WorkOrder.findById(scenario.workOrder.id)).status).toBe('open');
@@ -603,8 +619,8 @@ describe('manual scheduling and drag rescheduling', () => {
       taskId: scenario.second.id,
       technicianIds: [scenario.electrical.id],
       bayId: scenario.bay.id,
-      startAt: '2026-12-14T08:00:00Z',
-      endAt: '2026-12-14T09:00:00Z',
+      startAt: pkt(1, 13).toISOString(),
+      endAt: pkt(1, 14).toISOString(),
     });
     expect(response.status).toBe(201);
     expect((await WorkOrder.findById(scenario.workOrder.id)).status).toBe('scheduled');

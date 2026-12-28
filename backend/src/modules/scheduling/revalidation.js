@@ -4,6 +4,7 @@ import { Task } from '../maintenance/model.js';
 import { Resource } from '../resources/model.js';
 
 import { loadLiveAssignments } from './live.js';
+import { Schedule } from './model.js';
 
 // In-progress and closed tasks are owned by their live booking or by the job itself;
 // approving another schedule must neither re-check nor re-book them.
@@ -22,11 +23,70 @@ function sharesBay(a, b) {
   return a.bayId && b.bayId && String(a.bayId) === String(b.bayId);
 }
 
+// R6: an assignment must last exactly the task duration, sit inside the requested
+// window and start in the future.
+export function assertAssignmentFitsTask(task, startAt, endAt, now = new Date()) {
+  const conflicts = [];
+  const start = startAt instanceof Date ? startAt : new Date(startAt);
+  const end = endAt instanceof Date ? endAt : new Date(endAt);
+  const minutes = Math.round((end - start) / 60000);
+  if (end - start !== task.durationMinutes * 60000) {
+    conflicts.push(
+      `Task ${task.code} is booked for ${minutes} minutes but its duration is ${task.durationMinutes} minutes`,
+    );
+  }
+  if (
+    task.windowStart &&
+    task.windowEnd &&
+    (start < new Date(task.windowStart) || end > new Date(task.windowEnd))
+  ) {
+    conflicts.push(`Task ${task.code} is booked outside its requested window`);
+  }
+  if (start < new Date(now.getTime() - 60000) || end <= now) {
+    conflicts.push(`Task ${task.code} is booked in the past`);
+  }
+  return conflicts;
+}
+
+function sameAssignment(a, b) {
+  if (!b) {
+    return false;
+  }
+  const technicians = (value) => (value ?? []).map(String).sort().join(',');
+  return (
+    new Date(a.startAt).getTime() === new Date(b.startAt).getTime() &&
+    new Date(a.endAt).getTime() === new Date(b.endAt).getTime() &&
+    technicians(a.technicianIds) === technicians(b.technicianIds) &&
+    String(a.bayId ?? '') === String(b.bayId ?? '')
+  );
+}
+
 export async function revalidateSchedule(schedule, session, options = {}) {
   const conflicts = [];
+  const now = options.now ? new Date(options.now) : new Date();
   const assignments = (schedule.assignments ?? []).filter(
     (assignment) => assignment.status !== 'superseded',
   );
+
+  let unchangedTaskIds = options.unchangedTaskIds
+    ? new Set([...options.unchangedTaskIds].map(String))
+    : null;
+  if (!unchangedTaskIds && schedule.kind === 'repair' && schedule.baseScheduleId) {
+    const base = await Schedule.findById(
+      schedule.baseScheduleId?._id ?? schedule.baseScheduleId,
+    ).session(session);
+    unchangedTaskIds = new Set();
+    if (base) {
+      const baseMap = new Map(
+        base.assignments.map((assignment) => [String(assignment.taskId), assignment]),
+      );
+      for (const assignment of assignments) {
+        if (sameAssignment(assignment, baseMap.get(String(assignment.taskId)))) {
+          unchangedTaskIds.add(String(assignment.taskId));
+        }
+      }
+    }
+  }
   const taskIds = assignments.map((assignment) => assignment.taskId);
   const tasks = await Task.find({ _id: { $in: taskIds } }).session(session);
   const taskMap = new Map(tasks.map((task) => [String(task._id), task]));
@@ -44,6 +104,9 @@ export async function revalidateSchedule(schedule, session, options = {}) {
     if (assignment.endAt <= assignment.startAt) {
       conflicts.push(`Task ${task.code} has an invalid time range`);
       continue;
+    }
+    if (!unchangedTaskIds?.has(String(assignment.taskId))) {
+      conflicts.push(...assertAssignmentFitsTask(task, assignment.startAt, assignment.endAt, now));
     }
     managed.push(assignment);
   }
