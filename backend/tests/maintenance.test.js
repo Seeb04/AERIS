@@ -721,6 +721,97 @@ describe('technician task access', () => {
       .send({ status: 'cancelled' });
     expect(response.status).toBe(403);
   });
+
+  it('scopes technician task lists and hides client email', async () => {
+    const { workOrder, client } = await createWorkOrder({ title: 'Scoped job' });
+    await Client.updateOne(
+      { _id: client.id },
+      { $set: { email: 'ops@northstar.test' } },
+    );
+    const technician = await Resource.create({
+      type: 'technician',
+      code: 'TEC-SCOPE',
+      name: 'Scoped Technician',
+      qualifications: ['General'],
+      workingHours: [{ dayOfWeek: 0, startMinute: 480, endMinute: 1080 }],
+    });
+
+    const assigned = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Assigned task',
+      durationMinutes: 60,
+      qualificationRequirements: [{ qualification: 'General', count: 1 }],
+    });
+    const other = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Other task',
+      durationMinutes: 60,
+      qualificationRequirements: [{ qualification: 'General', count: 1 }],
+    });
+    expect(assigned.status).toBe(201);
+    expect(other.status).toBe(201);
+    const startAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const endAt = new Date(startAt.getTime() + 60 * 60 * 1000);
+    await Schedule.create({
+      kind: 'initial',
+      status: 'approved',
+      assignments: [
+        {
+          taskId: assigned.body.data.id,
+          startAt,
+          endAt,
+          technicianIds: [technician.id],
+          bayId: null,
+          status: 'approved',
+        },
+      ],
+    });
+    await seedUser({
+      name: 'Scoped Technician',
+      email: 'tech-scope@aeris.test',
+      role: 'technician',
+      technicianId: technician.id,
+    });
+    const technicianAgent = request.agent(context.app);
+    const loggedIn = await login(technicianAgent, { email: 'tech-scope@aeris.test' });
+    expect(loggedIn.status).toBe(200);
+
+    let response = await technicianAgent.get(`/api/v1/work-orders/${workOrder.id}/tasks`);
+    expect(response.status).toBe(200);
+    expect(response.body.data).toHaveLength(1);
+    expect(response.body.data[0].code).toBe('T-01');
+    expect(response.body.data[0].id).toBe(assigned.body.data.id);
+
+    response = await technicianAgent.get(`/api/v1/work-orders/${workOrder.id}`);
+    expect(response.status).toBe(200);
+    expect(response.body.data.clientId.email).toBeUndefined();
+
+    response = await agent.get(`/api/v1/work-orders/${workOrder.id}`);
+    expect(response.status).toBe(200);
+    expect(response.body.data.clientId.email).toBe('ops@northstar.test');
+
+    const allTasks = await agent.get(`/api/v1/work-orders/${workOrder.id}/tasks`);
+    expect(allTasks.status).toBe(200);
+    expect(allTasks.body.data).toHaveLength(2);
+  });
+
+  it('returns no tasks to a technician with no linked resource', async () => {
+    const { workOrder } = await createWorkOrder({ title: 'Unlinked job' });
+    await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Unassigned task',
+      durationMinutes: 60,
+      qualificationRequirements: [{ qualification: 'General', count: 1 }],
+    });
+    await seedUser({
+      name: 'Unlinked Technician',
+      email: 'tech-unlinked@aeris.test',
+      role: 'technician',
+    });
+    const technicianAgent = request.agent(context.app);
+    await login(technicianAgent, { email: 'tech-unlinked@aeris.test' });
+
+    const response = await technicianAgent.get(`/api/v1/work-orders/${workOrder.id}/tasks`);
+    expect(response.status).toBe(200);
+    expect(response.body.data).toEqual([]);
+  });
 });
 
 describe('task listing filters', () => {

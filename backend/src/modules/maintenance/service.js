@@ -351,9 +351,9 @@ export async function listWorkOrders({ limit = 200, offset = 0, ...query } = {})
   });
 }
 
-export async function getWorkOrder(id) {
+export async function getWorkOrder(id, { includeClientEmail = true } = {}) {
   const workOrder = await WorkOrder.findById(id)
-    .populate('clientId', 'displayName type email')
+    .populate('clientId', includeClientEmail ? 'displayName type email' : 'displayName type')
     .populate('aircraftId', 'registration manufacturer model');
   if (!workOrder) {
     throw new AppError('WORK_ORDER_NOT_FOUND', 'The requested work order does not exist', 404);
@@ -476,12 +476,24 @@ export async function transitionWorkOrder(id, status, actor, request) {
   return getWorkOrder(id);
 }
 
-export async function listTasks(workOrderId) {
+export async function listTasks(workOrderId, assignedTechId = null) {
   const exists = await WorkOrder.exists({ _id: workOrderId });
   if (!exists) {
     throw new AppError('WORK_ORDER_NOT_FOUND', 'The requested work order does not exist', 404);
   }
-  return Task.find({ workOrderId })
+  const filter = { workOrderId };
+  if (assignedTechId !== null) {
+    if (!assignedTechId) {
+      return [];
+    }
+    const live = await loadLiveAssignments();
+    filter._id = {
+      $in: live
+        .filter((assignment) => assignment.technicianIds.includes(String(assignedTechId)))
+        .map((assignment) => assignment.taskId),
+    };
+  }
+  return Task.find(filter)
     .populate('prerequisites', 'code title status')
     .populate('parts.partId', 'sku name unit purchaseCostMinor defaultBillingPriceMinor')
     .sort({ code: 1 });

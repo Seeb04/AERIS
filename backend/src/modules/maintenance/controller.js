@@ -18,7 +18,9 @@ export async function createWorkOrder(request, response) {
 }
 
 export async function getWorkOrder(request, response) {
-  const order = await service.getWorkOrder(request.validatedParams.id);
+  const order = await service.getWorkOrder(request.validatedParams.id, {
+    includeClientEmail: request.user.role !== 'technician',
+  });
   response.json({ data: order.toJSON() });
 }
 
@@ -54,7 +56,13 @@ export async function rescheduleWorkOrder(request, response) {
 }
 
 export async function listTasks(request, response) {
-  const tasks = await service.listTasks(request.validatedParams.id);
+  const technicianId =
+    request.user.role === 'technician'
+      ? request.user.technicianId
+        ? String(request.user.technicianId)
+        : ''
+      : null;
+  const tasks = await service.listTasks(request.validatedParams.id, technicianId);
   response.json({
     data: tasks.map((task) => task.toJSON()),
     meta: { count: tasks.length },
