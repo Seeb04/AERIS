@@ -761,8 +761,6 @@ export async function transitionTask(id, status, progressPercent, actor, request
     } else if (status === 'completed') {
       task.completedAt = new Date();
       task.progressPercent = 100;
-    } else if (status === 'pending') {
-      task.progressPercent = 0;
     }
 
     task.status = status;

@@ -972,7 +972,18 @@ describe('technician task access', () => {
     response = await technicianAgent.get(`/api/v1/tasks/${other.body.data.id}`);
     expect(response.status).toBe(403);
 
-    response = await technicianAgent.get(`/api/v1/tasks/${other.body.data.id}`);
+    const otherHeader = await csrf(technicianAgent);
+    response = await technicianAgent
+      .patch(`/api/v1/tasks/${other.body.data.id}/progress`)
+      .set('x-csrf-token', otherHeader)
+      .send({ progressPercent: 25 });
+    expect(response.status).toBe(403);
+
+    const otherCancelHeader = await csrf(technicianAgent);
+    response = await technicianAgent
+      .post(`/api/v1/tasks/${other.body.data.id}/status`)
+      .set('x-csrf-token', otherCancelHeader)
+      .send({ status: 'cancelled' });
     expect(response.status).toBe(403);
 
     const header = await csrf(technicianAgent);
