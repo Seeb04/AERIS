@@ -9,7 +9,7 @@ import { Counter, Task, WorkOrder } from '../src/modules/maintenance/model.js';
 import { Resource } from '../src/modules/resources/model.js';
 import { Schedule } from '../src/modules/scheduling/model.js';
 import { TaskBooking } from '../src/modules/scheduling/claim-model.js';
-import { buildInitialSnapshot } from '../src/modules/scheduling/snapshot.js';
+import { buildInitialSnapshot, buildRepairSnapshot } from '../src/modules/scheduling/snapshot.js';
 
 import { csrf, login, seedUser, startTestApp } from './support/test-app.js';
 
@@ -217,6 +217,32 @@ describe('schedule proposals and approval', () => {
     }
   });
 
+  it('extends the default horizon to a future work order requested window', async () => {
+    const scenario = await seedScenario();
+    const requestedStart = pkt(20, 9);
+    const requestedEnd = pkt(20, 11);
+    await WorkOrder.updateOne(
+      { _id: scenario.workOrder._id },
+      { requestedStart, requestedEnd },
+    );
+    await Task.updateMany(
+      { workOrderId: scenario.workOrder._id },
+      { $set: { windowStart: null, windowEnd: null } },
+    );
+
+    const response = await deliver('/api/v1/schedules/proposals', {
+      workOrderIds: [scenario.workOrder.id],
+    });
+    expect(response.status).toBe(201);
+    expect(response.body.data.assignments).toHaveLength(2);
+    for (const assignment of response.body.data.assignments) {
+      expect(new Date(assignment.startAt).getTime()).toBeGreaterThanOrEqual(
+        requestedStart.getTime(),
+      );
+      expect(new Date(assignment.endAt).getTime()).toBeLessThanOrEqual(requestedEnd.getTime());
+    }
+  });
+
   it('blocks approval when stock disappears after the proposal', async () => {
     const scenario = await seedScenario();
     const response = await propose(scenario.workOrder.id);
@@ -384,6 +410,39 @@ describe('solver snapshot', () => {
     const snapshot = await buildInitialSnapshot({ workOrderIds: [scenario.workOrder.id] });
 
     expect(snapshot.tasks).toHaveLength(107);
+  });
+
+  it('extends the repair horizon to an affected task work order requested window', async () => {
+    const scenario = await seedScenario();
+    const base = await Schedule.create({
+      kind: 'initial',
+      status: 'approved',
+      assignments: [
+        {
+          taskId: scenario.first.id,
+          startAt: pkt(1, 8),
+          endAt: pkt(1, 9),
+          technicianIds: [scenario.general.id],
+          status: 'approved',
+        },
+      ],
+    });
+    await WorkOrder.updateOne(
+      { _id: scenario.workOrder._id },
+      { requestedStart: pkt(20, 9), requestedEnd: pkt(20, 11) },
+    );
+    await Task.updateOne(
+      { _id: scenario.first._id },
+      { $set: { windowStart: null, windowEnd: null } },
+    );
+
+    const snapshot = await buildRepairSnapshot({
+      baseScheduleId: base.id,
+      affectedTaskIds: [scenario.first.id],
+    });
+
+    expect(snapshot.horizon.endAt.getTime()).toBeGreaterThanOrEqual(pkt(20, 11).getTime());
+    expect(new Date(snapshot.tasks[0].window.endAt).getTime()).toBe(pkt(20, 11).getTime());
   });
 });
 
