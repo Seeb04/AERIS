@@ -541,6 +541,73 @@ describe('work orders page', () => {
     });
   });
 
+  it('caps a part requirement at 50 and warns when the requested quantity exceeds stock', async () => {
+    mock.parts = [
+      {
+        id: 'p1',
+        sku: 'P-205',
+        name: 'Seal Kit B',
+        onHandQty: 5,
+        reservedQty: 0,
+        availableQty: 5,
+        reorderThreshold: 2,
+      },
+    ];
+    renderPage();
+    await screen.findByText('WO-0001');
+    fireEvent.click(screen.getByRole('button', { name: 'New work order' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New work order' });
+    fireEvent.change(within(dialog).getByLabelText('Client'), { target: { value: 'c1' } });
+    fireEvent.change(within(dialog).getByLabelText('Aircraft'), { target: { value: 'a1' } });
+    fireEvent.change(within(dialog).getByLabelText('Title'), { target: { value: 'Part job' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add task' }));
+    const card = dialog.querySelector('.task-draft-card');
+    fireEvent.change(within(card).getByLabelText('Task title'), {
+      target: { value: 'Part check' },
+    });
+    await waitFor(() =>
+      expect(within(card).getByLabelText('Qualification 1').tagName).toBe('SELECT'),
+    );
+    fireEvent.change(within(card).getByLabelText('Qualification 1'), {
+      target: { value: 'General' },
+    });
+    fireEvent.click(within(card).getByRole('button', { name: 'Add part' }));
+    fireEvent.change(within(card).getByLabelText('Part 1'), { target: { value: 'p1' } });
+    fireEvent.change(within(card).getByLabelText('Part quantity 1'), {
+      target: { value: '7' },
+    });
+
+    expect(card.querySelector('.part-stock').textContent).toContain('In stock: 5');
+    expect(card.querySelector('.part-reorder').textContent).toContain(
+      'Needs reorder for 4 units (2 short + 2 reorder threshold)',
+    );
+
+    fireEvent.change(within(card).getByLabelText('Part quantity 1'), {
+      target: { value: '51' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create work order' }));
+    expect(
+      await within(dialog).findByText(
+        /Task 1: Part quantities must be whole numbers from 1 to 50\./,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      calls.some((call) => call.method === 'POST' && call.url.endsWith('/work-orders')),
+    ).toBe(false);
+
+    fireEvent.change(within(card).getByLabelText('Part quantity 1'), {
+      target: { value: '50' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create work order' }));
+    await waitFor(() => {
+      const call = calls.find(
+        (item) => item.method === 'POST' && item.url.endsWith('/work-orders'),
+      );
+      expect(call).toBeDefined();
+      expect(call.body.tasks[0].parts).toEqual([{ partId: 'p1', requiredQty: 50 }]);
+    });
+  });
+
   it('shows the assignment check for a task being created and still saves when infeasible', async () => {
     mock.feasibility = {
       status: 'conflict',

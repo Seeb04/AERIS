@@ -81,7 +81,7 @@ const qualificationRequirement = new Schema(
 const partRequirement = new Schema(
   {
     partId: { type: Schema.Types.ObjectId, ref: 'Part', required: true },
-    requiredQty: { type: Number, required: true, min: 1 },
+    requiredQty: { type: Number, required: true, min: 1, max: 50 },
     reservedQty: { type: Number, min: 0, default: 0 },
     issuedQty: { type: Number, min: 0, default: 0 },
   },

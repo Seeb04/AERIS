@@ -1,16 +1,20 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { useAuth } from '../../shared/auth.jsx';
 import BrandMark from '../../shared/BrandMark.jsx';
 import ThemeToggle from '../../shared/ThemeToggle.jsx';
+import { Modal } from '../../shared/ui.jsx';
 import { HOME_BY_ROLE } from '../../app/navigation.js';
 import { api } from '../../shared/api.js';
+
+const DEBUG_LOGO_TAPS = 7;
+const DEBUG_TAP_RESET_MS = 3000;
 
 export default function LoginPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { signIn } = useAuth();
+  const { signIn, signInWithKey } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState(null);
@@ -18,6 +22,43 @@ export default function LoginPage() {
   const [resendBusy, setResendBusy] = useState(false);
   const [resendNotice, setResendNotice] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [debugOpen, setDebugOpen] = useState(false);
+  const [debugKey, setDebugKey] = useState('');
+  const [debugError, setDebugError] = useState(null);
+  const [debugBusy, setDebugBusy] = useState(false);
+  const logoTaps = useRef(0);
+  const lastLogoTapAt = useRef(0);
+
+  const handleLogoTap = () => {
+    const now = Date.now();
+    if (now - lastLogoTapAt.current > DEBUG_TAP_RESET_MS) {
+      logoTaps.current = 0;
+    }
+    lastLogoTapAt.current = now;
+    logoTaps.current += 1;
+    if (logoTaps.current >= DEBUG_LOGO_TAPS) {
+      logoTaps.current = 0;
+      setDebugKey('');
+      setDebugError(null);
+      setDebugOpen(true);
+    }
+  };
+
+  const submitDebug = async (event) => {
+    event.preventDefault();
+    setDebugBusy(true);
+    setDebugError(null);
+    try {
+      const user = await signInWithKey(debugKey.trim());
+      setDebugOpen(false);
+      const next = searchParams.get('next');
+      navigate(next && next.startsWith('/') ? next : HOME_BY_ROLE[user.role] ?? '/');
+    } catch (failure) {
+      setDebugError(failure.message);
+    } finally {
+      setDebugBusy(false);
+    }
+  };
 
   const submit = async (event) => {
     event.preventDefault();
@@ -55,7 +96,14 @@ export default function LoginPage() {
       <ThemeToggle className="theme-toggle-floating" />
       <div className="login-brand">
         <div className="brand">
-          <BrandMark />
+          <button
+            type="button"
+            className="brand-mark-button"
+            aria-label="AERIS logo"
+            onClick={handleLogoTap}
+          >
+            <BrandMark />
+          </button>
           <div>
             <div className="brand-name">AERIS</div>
             <div className="brand-sub u-micro">MRO Management</div>
@@ -135,6 +183,49 @@ export default function LoginPage() {
           </div>
         </form>
       </div>
+
+      {debugOpen ? (
+        <Modal
+          open
+          title="Debug access"
+          micro="Hidden sign-in"
+          onClose={() => setDebugOpen(false)}
+        >
+          <form className="form-grid" onSubmit={submitDebug}>
+            <p className="modal-context">Enter the secret key to continue.</p>
+            <label className="field-label" htmlFor="debug-key">
+              Secret key
+            </label>
+            <input
+              id="debug-key"
+              className="field"
+              type="password"
+              autoComplete="off"
+              autoFocus
+              value={debugKey}
+              onChange={(event) => setDebugKey(event.target.value)}
+              required
+            />
+            {debugError ? (
+              <p className="form-error" role="alert">
+                {debugError}
+              </p>
+            ) : null}
+            <div className="form-actions">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setDebugOpen(false)}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="btn btn-primary" disabled={debugBusy}>
+                {debugBusy ? 'Unlocking…' : 'Unlock'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      ) : null}
     </div>
   );
 }

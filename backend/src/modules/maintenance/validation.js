@@ -14,9 +14,11 @@ const qualificationRequirementSchema = z.object({
   count: z.number().int().min(1).max(20),
 });
 
+const PART_REQUIREMENT_MAX = 50;
+
 const partRequirementSchema = z.object({
   partId: objectIdSchema,
-  requiredQty: z.number().int().min(1),
+  requiredQty: z.number().int().min(1).max(PART_REQUIREMENT_MAX),
 });
 
 function checkWindowPair(value, ctx) {

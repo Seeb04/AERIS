@@ -3,7 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import AssignmentChip from '../src/shared/AssignmentChip.jsx';
 import FeasibilityPanel from '../src/features/work-orders/FeasibilityPanel.jsx';
-import { emptyTaskForm, parseTaskForm } from '../src/features/work-orders/TaskFormFields.jsx';
+import TaskFormFields, {
+  emptyTaskForm,
+  parseTaskForm,
+} from '../src/features/work-orders/TaskFormFields.jsx';
 
 describe('task form parsing', () => {
   it('parses a valid task form into an API payload and reports window and slot errors', () => {
@@ -43,6 +46,55 @@ describe('task form parsing', () => {
         .length,
     ).toBeGreaterThan(0);
     expect(parseTaskForm({ ...form, parts: [{ partId: 'p1', quantity: 0 }] }).errors.length).toBeGreaterThan(0);
+    expect(
+      parseTaskForm({ ...form, parts: [{ partId: 'p1', quantity: 51 }] }).errors.join(' '),
+    ).toMatch(/1 to 50/);
+    expect(
+      parseTaskForm({ ...form, parts: [{ partId: 'p1', quantity: 50 }] }).errors,
+    ).toEqual([]);
+  });
+
+  it('shows stock and reorder guidance for a selected part and caps the quantity at 50', () => {
+    const part = {
+      id: 'p1',
+      sku: 'P-205',
+      name: 'Seal Kit B',
+      onHandQty: 5,
+      reservedQty: 1,
+      availableQty: 4,
+      reorderThreshold: 2,
+    };
+    const base = {
+      ...emptyTaskForm(),
+      title: 'Hydraulic check',
+      qualifications: [{ qualification: 'General', count: 1 }],
+    };
+    const { container, rerender } = render(
+      <TaskFormFields
+        form={{ ...base, parts: [{ partId: 'p1', quantity: '3' }] }}
+        onChange={() => {}}
+        qualifications={['General']}
+        parts={[part]}
+      />,
+    );
+
+    expect(screen.getByLabelText('Part quantity 1')).toHaveAttribute('max', '50');
+    const stock = container.querySelector('.part-stock');
+    expect(stock.textContent).toContain('In stock: 5');
+    expect(stock.textContent).toContain('4 available (1 reserved)');
+    expect(container.querySelector('.part-reorder')).toBeNull();
+
+    rerender(
+      <TaskFormFields
+        form={{ ...base, parts: [{ partId: 'p1', quantity: '8' }] }}
+        onChange={() => {}}
+        qualifications={['General']}
+        parts={[part]}
+      />,
+    );
+    expect(container.querySelector('.part-reorder').textContent).toContain(
+      'Needs reorder for 6 units (4 short + 2 reorder threshold)',
+    );
   });
 });
 

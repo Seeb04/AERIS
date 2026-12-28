@@ -36,6 +36,15 @@ export async function login(request, response) {
   response.json({ data: user.toSafeJSON() });
 }
 
+export async function debugLogin(request, response) {
+  const user = await service.debugLogin(request.body, request);
+  await regenerateSession(request);
+  request.session.userId = user.id;
+  request.session.role = user.role;
+  await saveSession(request);
+  response.json({ data: user.toSafeJSON() });
+}
+
 export function me(request, response) {
   response.json({ data: request.user.toSafeJSON() });
 }

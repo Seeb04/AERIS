@@ -4437,3 +4437,33 @@ textarea {
 .repair-move-line { font-size: var(--text-sm); color: var(--ink-2); }
 .inline-confirm { display: inline-flex; gap: 8px; align-items: center; }
 .checkbox-row.is-disabled { opacity: 0.6; }
+
+/* Login-screen logo doubles as the hidden debug-access trigger. */
+.brand-mark-button {
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: default;
+  -webkit-tap-highlight-color: transparent;
+}
+.brand-mark-button:focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+/* Part requirement stock and reorder guidance in task forms. */
+.parts-row-group { display: grid; gap: 3px; }
+.part-stock {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  padding: 0 2px 2px;
+  font-size: var(--text-micro);
+  color: var(--muted);
+}
+.part-stock.is-short { color: var(--ink-2); }
+.part-reorder { color: var(--red); font-weight: 600; }

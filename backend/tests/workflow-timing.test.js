@@ -287,6 +287,39 @@ describe('timing truth', () => {
     expect(response.body.data.title).toBe('Renamed while booked');
   });
 
+  it('caps a part requirement at 50 units per part on create and update', async () => {
+    const scenario = await seedBase();
+    const path = `/api/v1/work-orders/${scenario.workOrder.id}/tasks`;
+    const base = {
+      title: 'Part quantity cap',
+      durationMinutes: 60,
+      qualificationRequirements: [{ qualification: 'General', count: 1 }],
+    };
+
+    let response = await deliver(path, {
+      ...base,
+      parts: [{ partId: scenario.part.id, requiredQty: 51 }],
+    });
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+
+    response = await deliver(path, {
+      ...base,
+      parts: [{ partId: scenario.part.id, requiredQty: 50 }],
+    });
+    expect(response.status).toBe(201);
+    expect(response.body.data.parts[0].requiredQty).toBe(50);
+    const taskId = response.body.data.id;
+
+    response = await deliver(
+      `/api/v1/tasks/${taskId}`,
+      { parts: [{ partId: scenario.part.id, requiredQty: 51 }] },
+      'patch',
+    );
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
   it('evaluates availability over duration inside multi-day windows and suggests the first slot', async () => {
     const scenario = await seedBase();
     const longWindow = {

@@ -9,6 +9,7 @@ import * as controller from './controller.js';
 import {
   changeEmailSchema,
   changePasswordSchema,
+  debugLoginSchema,
   forgotPasswordSchema,
   loginSchema,
   resendVerificationSchema,
@@ -26,6 +27,12 @@ authRouter.post(
   loginThrottle,
   validate({ body: loginSchema }),
   controller.login,
+);
+authRouter.post(
+  '/debug-login',
+  ipThrottle('debug-login', 10),
+  validate({ body: debugLoginSchema }),
+  controller.debugLogin,
 );
 authRouter.post(
   '/signup',

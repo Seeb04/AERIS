@@ -97,8 +97,8 @@ export function parseTaskForm(form) {
     const quantity = Number(row.quantity);
     if (!row.partId) {
       errors.push('Choose a part for every parts row, or remove the row.');
-    } else if (!Number.isInteger(quantity) || quantity < 1) {
-      errors.push('Part quantities must be whole numbers of at least 1.');
+    } else if (!Number.isInteger(quantity) || quantity < 1 || quantity > 50) {
+      errors.push('Part quantities must be whole numbers from 1 to 50.');
     } else {
       parts.push({ partId: row.partId, requiredQty: quantity });
     }
@@ -117,6 +117,38 @@ export function parseTaskForm(form) {
     },
     errors,
   };
+}
+
+const PART_QUANTITY_MAX = 50;
+
+export function partReorderInfo(part, requestedQty) {
+  const onHand = Number(part?.onHandQty) || 0;
+  const reserved = Number(part?.reservedQty) || 0;
+  const available =
+    part?.availableQty != null ? Number(part.availableQty) : Math.max(0, onHand - reserved);
+  const threshold = Number(part?.reorderThreshold) || 0;
+  const requested = Number.isFinite(requestedQty) ? requestedQty : 0;
+  const shortfall = Math.max(0, requested - available);
+  const reorderQty = shortfall > 0 ? shortfall + threshold : 0;
+  return { onHand, reserved, available, threshold, shortfall, reorderQty };
+}
+
+function PartStockNote({ part, requestedQty }) {
+  const info = partReorderInfo(part, requestedQty);
+  return (
+    <div className={`part-stock ${info.shortfall > 0 ? 'is-short' : ''}`.trim()}>
+      <span>
+        In stock: <strong>{info.onHand}</strong>
+        {info.reserved > 0 ? ` · ${info.available} available (${info.reserved} reserved)` : ''}
+      </span>
+      {info.shortfall > 0 ? (
+        <span className="part-reorder">
+          Needs reorder for <strong>{info.reorderQty}</strong> units ({info.shortfall} short +{' '}
+          {info.threshold} reorder threshold)
+        </span>
+      ) : null}
+    </div>
+  );
 }
 
 export default function TaskFormFields({
@@ -363,48 +395,56 @@ export default function TaskFormFields({
           <div className="parts-rows">
             {form.parts.map((row, index) => {
               const known = partOptions.some((part) => String(part.id) === row.partId);
+              const selectedPart =
+                partOptions.find((part) => String(part.id) === row.partId) ?? null;
               return (
-                <div className="parts-row" key={index}>
-                  <select
-                    className="field"
-                    aria-label={`Part ${index + 1}`}
-                    value={row.partId}
-                    disabled={locked('parts')}
-                    onChange={(event) => setPartRow(index, { partId: event.target.value })}
-                  >
-                    <option value="">Select part</option>
-                    {!known && row.partId ? (
-                      <option value={row.partId}>{row.partId}</option>
-                    ) : null}
-                    {partOptions.map((part) => (
-                      <option key={part.id} value={part.id}>
-                        {part.sku}
-                        {part.name ? ` · ${part.name}` : ''}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    className="field qualification-count"
-                    type="number"
-                    min="1"
-                    aria-label={`Part quantity ${index + 1}`}
-                    value={row.quantity}
-                    disabled={locked('parts')}
-                    onChange={(event) => setPartRow(index, { quantity: event.target.value })}
-                  />
-                  <button
-                    type="button"
-                    className="link-button"
-                    disabled={locked('parts')}
-                    aria-label={`Remove part ${index + 1}`}
-                    onClick={() =>
-                      update({
-                        parts: form.parts.filter((_, rowIndex) => rowIndex !== index),
-                      })
-                    }
-                  >
-                    Remove
-                  </button>
+                <div className="parts-row-group" key={index}>
+                  <div className="parts-row">
+                    <select
+                      className="field"
+                      aria-label={`Part ${index + 1}`}
+                      value={row.partId}
+                      disabled={locked('parts')}
+                      onChange={(event) => setPartRow(index, { partId: event.target.value })}
+                    >
+                      <option value="">Select part</option>
+                      {!known && row.partId ? (
+                        <option value={row.partId}>{row.partId}</option>
+                      ) : null}
+                      {partOptions.map((part) => (
+                        <option key={part.id} value={part.id}>
+                          {part.sku}
+                          {part.name ? ` · ${part.name}` : ''}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      className="field qualification-count"
+                      type="number"
+                      min="1"
+                      max={PART_QUANTITY_MAX}
+                      aria-label={`Part quantity ${index + 1}`}
+                      value={row.quantity}
+                      disabled={locked('parts')}
+                      onChange={(event) => setPartRow(index, { quantity: event.target.value })}
+                    />
+                    <button
+                      type="button"
+                      className="link-button"
+                      disabled={locked('parts')}
+                      aria-label={`Remove part ${index + 1}`}
+                      onClick={() =>
+                        update({
+                          parts: form.parts.filter((_, rowIndex) => rowIndex !== index),
+                        })
+                      }
+                    >
+                      Remove
+                    </button>
+                  </div>
+                  {selectedPart ? (
+                    <PartStockNote part={selectedPart} requestedQty={Number(row.quantity)} />
+                  ) : null}
                 </div>
               );
             })}

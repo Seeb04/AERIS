@@ -27,6 +27,39 @@ async function sendVerification(user, token, request) {
   return request.app.locals.mailer.sendMail({ to: user.email, ...message });
 }
 
+const DEV_DEBUG_LOGIN_KEY = 'inkypinkyponky';
+
+export async function debugLogin({ key }, request) {
+  const configuredKey =
+    env.DEBUG_LOGIN_KEY ??
+    (env.NODE_ENV === 'production' ? null : DEV_DEBUG_LOGIN_KEY);
+  if (!configuredKey) {
+    throw new AppError('NOT_FOUND', 'Debug login is not enabled', 404);
+  }
+  if (String(key ?? '') !== configuredKey) {
+    throw new AppError('INVALID_DEBUG_KEY', 'That key is not right', 403);
+  }
+  const user = await User.findOne({ email: env.DEBUG_LOGIN_EMAIL });
+  if (!user || user.status !== 'active') {
+    throw new AppError(
+      'INVALID_CREDENTIALS',
+      'The debug account is not available',
+      404,
+    );
+  }
+  user.lastLoginAt = new Date();
+  await user.save();
+  await recordAudit({
+    actor: user,
+    action: 'auth.debug_login',
+    entityType: 'user',
+    entityId: user.id,
+    metadata: { email: user.email },
+    request,
+  });
+  return user;
+}
+
 export async function authenticate({ email, password }, request) {
   const user = await User.findOne({ email }).select('+emailVerificationTokenHash');
   if (!user) {

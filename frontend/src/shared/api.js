@@ -102,6 +102,8 @@ export const api = {
     requestRoleChange: (payload) =>
       request('/auth/role-request', { method: 'POST', body: JSON.stringify(payload) }),
     cancelRoleRequest: () => request('/auth/role-request', { method: 'DELETE' }),
+    debugLogin: (key) =>
+      request('/auth/debug-login', { method: 'POST', body: JSON.stringify({ key }) }),
   },
   notifications: {
     list: () => request('/notifications'),

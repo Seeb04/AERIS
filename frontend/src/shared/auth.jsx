@@ -32,6 +32,12 @@ export function AuthProvider({ children }) {
     return user;
   }, []);
 
+  const signInWithKey = useCallback(async (key) => {
+    const user = await api.auth.debugLogin(key);
+    setState({ status: 'authenticated', user });
+    return user;
+  }, []);
+
   const signOut = useCallback(async () => {
     try {
       await api.logout();
@@ -41,8 +47,8 @@ export function AuthProvider({ children }) {
   }, []);
 
   const value = useMemo(
-    () => ({ ...state, signIn, signOut, refresh }),
-    [state, signIn, signOut, refresh],
+    () => ({ ...state, signIn, signInWithKey, signOut, refresh }),
+    [state, signIn, signInWithKey, signOut, refresh],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
