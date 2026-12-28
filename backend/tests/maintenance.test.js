@@ -808,6 +808,27 @@ describe('status transitions', () => {
     expect(response.body.data.status).toBe('completed');
   });
 
+  it('clamps progress to 99 when starting and stores 100 on completion', async () => {
+    const { workOrder } = await createWorkOrder();
+    const task = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Progress clamp',
+      durationMinutes: 30,
+    });
+    const taskId = task.body.data.id;
+    await bookTask(taskId);
+
+    let response = await post(`/api/v1/tasks/${taskId}/status`, {
+      status: 'in_progress',
+      progressPercent: 100,
+    });
+    expect(response.status).toBe(200);
+    expect(response.body.data.progressPercent).toBe(99);
+
+    response = await post(`/api/v1/tasks/${taskId}/status`, { status: 'completed' });
+    expect(response.status).toBe(200);
+    expect(response.body.data.progressPercent).toBe(100);
+  });
+
   it('refuses to complete a work order while tasks are open', async () => {
     const { workOrder } = await createWorkOrder();
     await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {

@@ -757,7 +757,7 @@ export async function transitionTask(id, status, progressPercent, actor, request
 
     if (status === 'in_progress') {
       task.startedAt = task.startedAt ?? new Date();
-      task.progressPercent = Math.max(task.progressPercent, progressPercent ?? 1, 1);
+      task.progressPercent = Math.min(Math.max(task.progressPercent, progressPercent ?? 1, 1), 99);
     } else if (status === 'completed') {
       task.completedAt = new Date();
       task.progressPercent = 100;
