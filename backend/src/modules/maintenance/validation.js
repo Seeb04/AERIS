@@ -14,11 +14,53 @@ const qualificationRequirementSchema = z.object({
   count: z.number().int().min(1).max(20),
 });
 
+const QUALIFICATION_SLOTS_MAX = 20;
+
+const qualificationRequirementsSchema = z
+  .array(qualificationRequirementSchema)
+  .min(1)
+  .superRefine((requirements, ctx) => {
+    const seen = new Set();
+    let total = 0;
+    requirements.forEach((requirement, index) => {
+      if (seen.has(requirement.qualification)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [index, 'qualification'],
+          message: 'Each qualification can be listed only once',
+        });
+      }
+      seen.add(requirement.qualification);
+      total += requirement.count;
+    });
+    if (total > QUALIFICATION_SLOTS_MAX) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Total qualification slots cannot exceed 20',
+      });
+    }
+  });
+
 const PART_REQUIREMENT_MAX = 50;
 
 const partRequirementSchema = z.object({
   partId: objectIdSchema,
   requiredQty: z.number().int().min(1).max(PART_REQUIREMENT_MAX),
+});
+
+const partsArraySchema = z.array(partRequirementSchema).superRefine((parts, ctx) => {
+  const seen = new Set();
+  parts.forEach((part, index) => {
+    const id = String(part.partId).toLowerCase();
+    if (seen.has(id)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [index, 'partId'],
+        message: 'Each part can be listed only once',
+      });
+    }
+    seen.add(id);
+  });
 });
 
 function checkWindowPair(value, ctx) {
@@ -41,6 +83,26 @@ function checkWindowPair(value, ctx) {
   }
 }
 
+function checkRequestedWindowPair(value, ctx) {
+  const hasStart = value.requestedStart !== undefined && value.requestedStart !== null;
+  const hasEnd = value.requestedEnd !== undefined && value.requestedEnd !== null;
+  if (hasStart !== hasEnd) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['requestedEnd'],
+      message: 'requestedStart and requestedEnd must be provided together',
+    });
+    return;
+  }
+  if (hasStart && hasEnd && value.requestedEnd <= value.requestedStart) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['requestedEnd'],
+      message: 'requestedEnd must be after requestedStart',
+    });
+  }
+}
+
 export const createTaskSchema = z
   .object({
     title: z.string().trim().min(2).max(160),
@@ -49,8 +111,8 @@ export const createTaskSchema = z
     windowStart: nullableDate,
     windowEnd: nullableDate,
     bayRequired: z.boolean().optional(),
-    qualificationRequirements: z.array(qualificationRequirementSchema).min(1),
-    parts: z.array(partRequirementSchema).optional(),
+    qualificationRequirements: qualificationRequirementsSchema,
+    parts: partsArraySchema.optional(),
   })
   .superRefine(checkWindowPair);
 
@@ -65,13 +127,7 @@ export const createWorkOrderSchema = z
     requestedEnd: nullableDate,
     tasks: z.array(createTaskSchema).max(20).optional(),
   })
-  .refine(
-    (value) =>
-      !value.requestedStart ||
-      !value.requestedEnd ||
-      value.requestedEnd > value.requestedStart,
-    { message: 'requestedEnd must be after requestedStart' },
-  );
+  .superRefine(checkRequestedWindowPair);
 
 export const updateWorkOrderSchema = z
   .object({
@@ -81,6 +137,7 @@ export const updateWorkOrderSchema = z
     requestedStart: nullableDate,
     requestedEnd: nullableDate,
   })
+  .superRefine(checkRequestedWindowPair)
   .refine((value) => Object.keys(value).length > 0, {
     message: 'At least one field is required',
   });
@@ -97,8 +154,8 @@ export const updateTaskSchema = z
     windowStart: nullableDate,
     windowEnd: nullableDate,
     bayRequired: z.boolean().optional(),
-    qualificationRequirements: z.array(qualificationRequirementSchema).min(1).optional(),
-    parts: z.array(partRequirementSchema).optional(),
+    qualificationRequirements: qualificationRequirementsSchema.optional(),
+    parts: partsArraySchema.optional(),
   })
   .superRefine(checkWindowPair)
   .refine((value) => Object.keys(value).length > 0, {

@@ -87,6 +87,45 @@ export function fromFacilityInput(value) {
   return `${year}-${month}-${day}T${hour}:${minute}:00+05:00`;
 }
 
+export const FACILITY_WORKING_HOURS_LABEL = 'Mon-Sat, 8:00 AM-6:00 PM';
+
+export function fitsFacilityWorkingHours(startIso, endIso, durationMinutes = 1) {
+  const start = toDate(startIso);
+  const end = toDate(endIso);
+  if (!start || !end || end <= start) {
+    return false;
+  }
+  const startParts = facilityParts(start);
+  const endParts = facilityParts(end);
+  const inShift = (parts) => {
+    const minute = parts.hour * 60 + parts.minute;
+    return parts.weekday >= 1 && parts.weekday <= 6 && minute >= 8 * 60 && minute <= 18 * 60;
+  };
+  if (!inShift(startParts) || !inShift(endParts)) {
+    return false;
+  }
+  const endDayKey = `${endParts.year}-${pad(endParts.month)}-${pad(endParts.day)}`;
+  let dayKey = `${startParts.year}-${pad(startParts.month)}-${pad(startParts.day)}`;
+  const neededMs = Math.max(1, durationMinutes) * 60000;
+  for (let guard = 0; guard < 366; guard += 1) {
+    const weekday = dayKeyWeekdayIndex(dayKey);
+    if (weekday >= 1 && weekday <= 6) {
+      const workStart = dayKeyToPktDate(dayKey, 8, 0).getTime();
+      const workEnd = dayKeyToPktDate(dayKey, 18, 0).getTime();
+      const overlapStart = Math.max(start.getTime(), workStart);
+      const overlapEnd = Math.min(end.getTime(), workEnd);
+      if (overlapEnd - overlapStart >= neededMs) {
+        return true;
+      }
+    }
+    if (dayKey === endDayKey) {
+      break;
+    }
+    dayKey = addDaysToDayKey(dayKey, 1);
+  }
+  return false;
+}
+
 export function facilityToday(now = new Date()) {
   const dayKey = facilityDayKey(now);
   return { dayKey, startIso: `${dayKey}T00:00:00+05:00` };

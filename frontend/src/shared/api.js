@@ -266,7 +266,11 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ status }),
       }),
-    rescheduleAll: (id) => request(`/work-orders/${id}/reschedule`, { method: 'POST' }),
+    rescheduleAll: (id, plan) =>
+      request(`/work-orders/${id}/reschedule`, {
+        method: 'POST',
+        body: JSON.stringify(plan ? { plan } : {}),
+      }),
     reschedulePreview: (id) =>
       request(`/work-orders/${id}/reschedule`, {
         method: 'POST',
@@ -275,7 +279,8 @@ export const api = {
     tasks: (id) => request(`/work-orders/${id}/tasks`),
     addTask: (id, payload) =>
       request(`/work-orders/${id}/tasks`, { method: 'POST', body: JSON.stringify(payload) }),
-    activity: (id) => request(`/work-orders/${id}/activity`),
+    activity: (id, { limit, offset } = {}) =>
+      request(`/work-orders/${id}/activity${query({ limit, offset })}`, { raw: true }),
   },
   tasks: {
     list: (params) => request(`/tasks${query(params)}`),

@@ -9,7 +9,7 @@ import { Counter, Task, WorkOrder } from '../src/modules/maintenance/model.js';
 import { Resource } from '../src/modules/resources/model.js';
 import { Schedule } from '../src/modules/scheduling/model.js';
 import { TaskBooking } from '../src/modules/scheduling/claim-model.js';
-import { buildInitialSnapshot } from '../src/modules/scheduling/snapshot.js';
+import { buildInitialSnapshot, buildRepairSnapshot } from '../src/modules/scheduling/snapshot.js';
 
 import { csrf, login, seedUser, startTestApp } from './support/test-app.js';
 
@@ -193,6 +193,56 @@ describe('schedule proposals and approval', () => {
     expect(audits).toHaveLength(2);
   });
 
+  it('schedules windowless tasks inside the work order requested window', async () => {
+    const scenario = await seedScenario();
+    const requestedStart = pkt(1, 15);
+    const requestedEnd = pkt(1, 17);
+    await WorkOrder.updateOne(
+      { _id: scenario.workOrder._id },
+      { requestedStart, requestedEnd },
+    );
+    await Task.updateMany(
+      { workOrderId: scenario.workOrder._id },
+      { $set: { windowStart: null, windowEnd: null } },
+    );
+
+    const response = await propose(scenario.workOrder.id);
+    expect(response.status).toBe(201);
+    expect(response.body.data.assignments).toHaveLength(2);
+    for (const assignment of response.body.data.assignments) {
+      expect(new Date(assignment.startAt).getTime()).toBeGreaterThanOrEqual(
+        requestedStart.getTime(),
+      );
+      expect(new Date(assignment.endAt).getTime()).toBeLessThanOrEqual(requestedEnd.getTime());
+    }
+  });
+
+  it('extends the default horizon to a future work order requested window', async () => {
+    const scenario = await seedScenario();
+    const requestedStart = pkt(20, 9);
+    const requestedEnd = pkt(20, 11);
+    await WorkOrder.updateOne(
+      { _id: scenario.workOrder._id },
+      { requestedStart, requestedEnd },
+    );
+    await Task.updateMany(
+      { workOrderId: scenario.workOrder._id },
+      { $set: { windowStart: null, windowEnd: null } },
+    );
+
+    const response = await deliver('/api/v1/schedules/proposals', {
+      workOrderIds: [scenario.workOrder.id],
+    });
+    expect(response.status).toBe(201);
+    expect(response.body.data.assignments).toHaveLength(2);
+    for (const assignment of response.body.data.assignments) {
+      expect(new Date(assignment.startAt).getTime()).toBeGreaterThanOrEqual(
+        requestedStart.getTime(),
+      );
+      expect(new Date(assignment.endAt).getTime()).toBeLessThanOrEqual(requestedEnd.getTime());
+    }
+  });
+
   it('blocks approval when stock disappears after the proposal', async () => {
     const scenario = await seedScenario();
     const response = await propose(scenario.workOrder.id);
@@ -360,6 +410,39 @@ describe('solver snapshot', () => {
     const snapshot = await buildInitialSnapshot({ workOrderIds: [scenario.workOrder.id] });
 
     expect(snapshot.tasks).toHaveLength(107);
+  });
+
+  it('extends the repair horizon to an affected task work order requested window', async () => {
+    const scenario = await seedScenario();
+    const base = await Schedule.create({
+      kind: 'initial',
+      status: 'approved',
+      assignments: [
+        {
+          taskId: scenario.first.id,
+          startAt: pkt(1, 8),
+          endAt: pkt(1, 9),
+          technicianIds: [scenario.general.id],
+          status: 'approved',
+        },
+      ],
+    });
+    await WorkOrder.updateOne(
+      { _id: scenario.workOrder._id },
+      { requestedStart: pkt(20, 9), requestedEnd: pkt(20, 11) },
+    );
+    await Task.updateOne(
+      { _id: scenario.first._id },
+      { $set: { windowStart: null, windowEnd: null } },
+    );
+
+    const snapshot = await buildRepairSnapshot({
+      baseScheduleId: base.id,
+      affectedTaskIds: [scenario.first.id],
+    });
+
+    expect(snapshot.horizon.endAt.getTime()).toBeGreaterThanOrEqual(pkt(20, 11).getTime());
+    expect(new Date(snapshot.tasks[0].window.endAt).getTime()).toBe(pkt(20, 11).getTime());
   });
 });
 
@@ -975,5 +1058,90 @@ describe('manual scheduling and drag rescheduling', () => {
     expect(
       updated.assignments.filter((item) => item.status === 'superseded').length,
     ).toBeGreaterThanOrEqual(2);
+  });
+
+  it('rejects a stale reschedule plan and applies a fresh preview plan', async () => {
+    const scenario = await seedScenario();
+    await Task.updateMany(
+      { workOrderId: scenario.workOrder.id },
+      { $set: { windowStart: null, windowEnd: null, status: 'scheduled' } },
+    );
+    const schedule = await Schedule.create({
+      kind: 'initial',
+      status: 'approved',
+      version: 1,
+      approvedAt: pkt(-5, 8).toISOString(),
+      assignments: [
+        {
+          taskId: scenario.first.id,
+          status: 'approved',
+          startAt: pkt(-5, 9),
+          endAt: pkt(-5, 10),
+          technicianIds: [scenario.general.id],
+          bayId: null,
+        },
+        {
+          taskId: scenario.second.id,
+          status: 'approved',
+          startAt: pkt(-5, 10),
+          endAt: pkt(-5, 11),
+          technicianIds: [scenario.electrical.id],
+          bayId: scenario.bay.id,
+        },
+      ],
+      unscheduled: [],
+    });
+
+    let response = await deliver(`/api/v1/work-orders/${scenario.workOrder.id}/reschedule`, {
+      preview: true,
+    });
+    expect(response.status).toBe(200);
+    expect(response.body.data.count).toBe(2);
+    const stalePlan = response.body.data.moved.map(({ taskId, startAt, endAt }) => ({
+      taskId,
+      startAt,
+      endAt,
+    }));
+
+    await Schedule.updateOne(
+      { _id: schedule.id, 'assignments.taskId': scenario.first.id },
+      {
+        $set: {
+          'assignments.$.startAt': pkt(2, 9),
+          'assignments.$.endAt': pkt(2, 10),
+        },
+      },
+    );
+
+    response = await deliver(`/api/v1/work-orders/${scenario.workOrder.id}/reschedule`, {
+      plan: stalePlan,
+    });
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe('STALE_RESCHEDULE_PLAN');
+    expect(response.body.error.message).toBe(
+      'This reschedule plan has changed; review the new timings and approve again',
+    );
+
+    response = await deliver(`/api/v1/work-orders/${scenario.workOrder.id}/reschedule`, {
+      preview: true,
+    });
+    expect(response.status).toBe(200);
+    expect(response.body.data.count).toBe(1);
+    const freshPlan = response.body.data.moved.map(({ taskId, startAt, endAt }) => ({
+      taskId,
+      startAt,
+      endAt,
+    }));
+
+    response = await deliver(`/api/v1/work-orders/${scenario.workOrder.id}/reschedule`, {
+      plan: freshPlan,
+    });
+    expect(response.status).toBe(200);
+    expect(response.body.data.count).toBe(1);
+    const updated = await Schedule.findById(schedule.id);
+    const kept = updated.assignments.find(
+      (item) => String(item.taskId) === String(scenario.first.id),
+    );
+    expect(new Date(kept.startAt).toISOString()).toBe(pkt(2, 9).toISOString());
   });
 });

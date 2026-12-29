@@ -1698,7 +1698,17 @@ export default function SchedulingPage() {
   };
 
   const openManual = (task, targetDayKey) => {
-    const defaults = manualDefaults(task, targetDayKey);
+    const workOrder = workOrderById.get(String(task.workOrderId?.id ?? task.workOrderId ?? ''));
+    const fallbackWindow =
+      !task.windowStart &&
+      !task.windowEnd &&
+      workOrder?.requestedStart &&
+      workOrder?.requestedEnd
+        ? { start: workOrder.requestedStart, end: workOrder.requestedEnd }
+        : null;
+    const windowStart = task.windowStart ?? fallbackWindow?.start ?? null;
+    const windowEnd = task.windowEnd ?? fallbackWindow?.end ?? null;
+    const defaults = manualDefaults({ ...task, windowStart, windowEnd }, targetDayKey);
     setManualRequest({
       kind: 'manual',
       taskId: task.id,
@@ -1707,8 +1717,8 @@ export default function SchedulingPage() {
       workOrderId: task.workOrderId?.id ?? task.workOrderId ?? null,
       workOrderCode: task.workOrderId?.code ?? null,
       durationMinutes: Number(task.durationMinutes) || 60,
-      windowStart: task.windowStart ?? null,
-      windowEnd: task.windowEnd ?? null,
+      windowStart,
+      windowEnd,
       requirements: task.qualificationRequirements ?? [],
       bayRequired: Boolean(task.bayRequired),
       dayKey: targetDayKey ?? null,

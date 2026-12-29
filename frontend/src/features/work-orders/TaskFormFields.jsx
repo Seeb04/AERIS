@@ -1,6 +1,11 @@
 import { useId, useState } from 'react';
 
-import { fromFacilityInput, toFacilityInput } from '../../shared/time.js';
+import {
+  FACILITY_WORKING_HOURS_LABEL,
+  fitsFacilityWorkingHours,
+  fromFacilityInput,
+  toFacilityInput,
+} from '../../shared/time.js';
 
 export function emptyTaskForm(task = null) {
   if (!task) {
@@ -70,10 +75,20 @@ export function parseTaskForm(form) {
       new Date(windowEnd) - new Date(windowStart) < durationMinutes * 60000
     ) {
       errors.push(`The window must be at least ${durationMinutes} minutes long.`);
+    } else if (
+      !fitsFacilityWorkingHours(
+        windowStart,
+        windowEnd,
+        Number.isInteger(durationMinutes) && durationMinutes > 0 ? durationMinutes : 1,
+      )
+    ) {
+      errors.push(`The window must fit within working hours (${FACILITY_WORKING_HOURS_LABEL}).`);
     }
   }
 
   const qualificationRequirements = [];
+  const seenQualifications = new Set();
+  let totalQualificationSlots = 0;
   const qRows = form.qualifications ?? [];
   if (qRows.length === 0) {
     errors.push('Add at least one qualification slot.');
@@ -83,23 +98,36 @@ export function parseTaskForm(form) {
     const count = Number(row.count);
     if (!qualification) {
       errors.push('Every qualification slot needs a qualification.');
+    } else if (seenQualifications.has(qualification)) {
+      errors.push('List each qualification once.');
+    } else {
+      seenQualifications.add(qualification);
     }
     if (!Number.isInteger(count) || count < 1 || count > 20) {
       errors.push('Qualification counts must be whole numbers from 1 to 20.');
+    } else {
+      totalQualificationSlots += count;
     }
     if (qualification && Number.isInteger(count) && count >= 1 && count <= 20) {
       qualificationRequirements.push({ qualification, count });
     }
   }
+  if (totalQualificationSlots > 20) {
+    errors.push('Total qualification slots cannot exceed 20.');
+  }
 
   const parts = [];
+  const seenPartIds = new Set();
   for (const row of form.parts ?? []) {
     const quantity = Number(row.quantity);
     if (!row.partId) {
       errors.push('Choose a part for every parts row, or remove the row.');
     } else if (!Number.isInteger(quantity) || quantity < 1 || quantity > 50) {
       errors.push('Part quantities must be whole numbers from 1 to 50.');
+    } else if (seenPartIds.has(row.partId)) {
+      errors.push('Each part can be listed only once.');
     } else {
+      seenPartIds.add(row.partId);
       parts.push({ partId: row.partId, requiredQty: quantity });
     }
   }

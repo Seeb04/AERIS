@@ -239,6 +239,18 @@ function buildOpenTasks() {
       qualificationRequirements: [{ qualification: 'General', count: 1 }],
       workOrderId: { id: 'wo1', code: 'WO-0001', title: 'Routine inspection package' },
     },
+    {
+      id: 't10',
+      code: 'T-10',
+      title: 'Requested window task',
+      status: 'pending',
+      durationMinutes: 60,
+      windowStart: null,
+      windowEnd: null,
+      bayRequired: false,
+      qualificationRequirements: [{ qualification: 'General', count: 1 }],
+      workOrderId: { id: 'wo10', code: 'WO-0010', title: 'Requested window job' },
+    },
   ];
 }
 
@@ -278,6 +290,17 @@ function buildWorkOrders() {
       status: 'completed',
       taskCount: 2,
       pendingTaskCount: 0,
+      aircraftId: { id: 'a1', registration: 'PK-ABC', model: 'ATR 72-600' },
+    },
+    {
+      id: 'wo10',
+      code: 'WO-0010',
+      title: 'Requested window job',
+      status: 'draft',
+      taskCount: 1,
+      pendingTaskCount: 1,
+      requestedStart: iso(2, 9),
+      requestedEnd: iso(2, 11),
       aircraftId: { id: 'a1', registration: 'PK-ABC', model: 'ATR 72-600' },
     },
   ];
@@ -614,6 +637,24 @@ describe('scheduling page', () => {
     expect(dialog.querySelector('.time-capsule-neutral').textContent).toContain('Any time');
     expect(dialog.querySelector('.time-capsule-neutral').textContent).toContain('60 min task');
     expect(dialog.querySelector('.time-capsule-proposed').textContent).toContain('60 min');
+  });
+
+  it('uses the work order requested window when opening a windowless task for manual scheduling', async () => {
+    mock.feasibility = {
+      ...mock.feasibility,
+      status: 'conflict',
+      suggestedStartAt: null,
+      reasons: ['No feasible slot'],
+    };
+    renderPage('/scheduling?task=t10&assign=1');
+    const dialog = await screen.findByRole('dialog', { name: 'Schedule task' });
+    expect(within(dialog).getByText('WO-0010 · T-10')).toBeInTheDocument();
+    expect(dialog.querySelector('.time-capsule-neutral')).toBeNull();
+    const requested = dialog.querySelector('.time-capsule-requested');
+    expect(requested.textContent).toContain('9:00 AM');
+    expect(requested.textContent).toContain('11:00 AM');
+    expect(within(dialog).getByLabelText('Start')).toHaveValue(toFacilityInput(iso(2, 9)));
+    expect(within(dialog).getByLabelText('End')).toHaveValue(toFacilityInput(iso(2, 10)));
   });
 
   it('opens the manual dialog from ?task=<id>&assign=1 and the reschedule dialog from ?task=<id>&reschedule=1', async () => {

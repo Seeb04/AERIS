@@ -11,6 +11,8 @@ import {
   canManageRecords,
 } from '../../shared/permissions.js';
 import {
+  FACILITY_WORKING_HOURS_LABEL,
+  fitsFacilityWorkingHours,
   formatDateTime as formatWhen,
   formatTime,
   fromFacilityInput,
@@ -75,6 +77,7 @@ function Status({ value }) {
 }
 
 const SUPPLY_MARKUP_PERCENT = 15;
+const ACTIVITY_PAGE_SIZE = 50;
 
 function supplyPriceMinor(part) {
   const purchaseCostMinor = part?.purchaseCostMinor ?? 0;
@@ -949,10 +952,14 @@ function WorkOrderView({ id, onBack, parts }) {
     [id],
   );
   const [tab, setTab] = useState('Tasks');
-  const activity = useResource(
-    () => (tab === 'Activity' ? api.workOrders.activity(id) : Promise.resolve(null)),
-    [id, tab],
-  );
+  const [activity, setActivity] = useState({
+    status: 'loading',
+    items: [],
+    meta: null,
+    error: null,
+  });
+  const [loadingMoreActivity, setLoadingMoreActivity] = useState(false);
+  const [activityMoreError, setActivityMoreError] = useState(null);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [rescheduling, setRescheduling] = useState(false);
@@ -970,6 +977,38 @@ function WorkOrderView({ id, onBack, parts }) {
     const timer = setTimeout(() => setNotice(null), 6000);
     return () => clearTimeout(timer);
   }, [notice]);
+
+  useEffect(() => {
+    if (tab !== 'Activity') {
+      return undefined;
+    }
+    let cancelled = false;
+    setActivity({ status: 'loading', items: [], meta: null, error: null });
+    setLoadingMoreActivity(false);
+    setActivityMoreError(null);
+    api.workOrders
+      .activity(id, { limit: ACTIVITY_PAGE_SIZE, offset: 0 })
+      .then((payload) => {
+        if (cancelled) {
+          return;
+        }
+        setActivity({
+          status: 'ready',
+          items: payload?.data ?? [],
+          meta: payload?.meta ?? null,
+          error: null,
+        });
+      })
+      .catch((error) => {
+        if (cancelled) {
+          return;
+        }
+        setActivity({ status: 'error', items: [], meta: null, error });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [id, tab]);
 
   if (status === 'loading') {
     return <BlockSkeleton />;
@@ -1082,7 +1121,7 @@ function WorkOrderView({ id, onBack, parts }) {
     setRescheduleError(null);
     setNotice(null);
     try {
-      const result = await api.workOrders.rescheduleAll(id);
+      const result = await api.workOrders.rescheduleAll(id, reschedulePlan?.moved);
       const count = result?.count ?? 0;
       setNotice(
         count > 0
@@ -1093,6 +1132,19 @@ function WorkOrderView({ id, onBack, parts }) {
       setReschedulePlan(null);
       await reload();
     } catch (failure) {
+      if (failure.code === 'STALE_RESCHEDULE_PLAN') {
+        try {
+          const plan = await api.workOrders.reschedulePreview(id);
+          setReschedulePlan(plan);
+          setRescheduleStep('preview');
+          setRescheduleError(failure.message);
+        } catch (refreshFailure) {
+          setReschedulePlan(null);
+          setRescheduleStep('confirm');
+          setRescheduleError(failureText(refreshFailure));
+        }
+        return;
+      }
       setRescheduleError(failureText(failure));
     } finally {
       setRescheduling(false);
@@ -1100,6 +1152,31 @@ function WorkOrderView({ id, onBack, parts }) {
   };
 
   const firstPending = pendingTasks[0] ?? null;
+
+  const loadMoreActivity = async () => {
+    setLoadingMoreActivity(true);
+    setActivityMoreError(null);
+    try {
+      const payload = await api.workOrders.activity(id, {
+        limit: ACTIVITY_PAGE_SIZE,
+        offset: activity.items.length,
+      });
+      setActivity((current) => ({
+        ...current,
+        items: [...current.items, ...(payload?.data ?? [])],
+        meta: payload?.meta ?? current.meta,
+      }));
+    } catch (failure) {
+      setActivityMoreError(failure.message);
+    } finally {
+      setLoadingMoreActivity(false);
+    }
+  };
+
+  const activityRemaining = Math.max(
+    0,
+    (activity.meta?.count ?? activity.items.length) - activity.items.length,
+  );
 
   return (
     <div className="page">
@@ -1222,7 +1299,7 @@ function WorkOrderView({ id, onBack, parts }) {
             Open work order
           </button>
         ) : null}
-        {canWrite && !isClosed && allClosed ? (
+        {canWrite && !isClosed && allClosed && ['open', 'scheduled', 'in_progress'].includes(order.status) ? (
           <button
             type="button"
             className="btn btn-primary"
@@ -1398,26 +1475,43 @@ function WorkOrderView({ id, onBack, parts }) {
               </Alert>
             ) : null}
             {activity.status === 'ready' ? (
-              (activity.data ?? []).length === 0 ? (
+              activity.items.length === 0 ? (
                 <EmptyState title="No activity recorded" />
               ) : (
-                <DataTable
-                  columns={[
-                    {
-                      key: 'at',
-                      label: 'When',
-                      render: (row) => <span className="u-mono">{formatWhen(row.at)}</span>,
-                    },
-                    { key: 'event', label: 'Event', render: (row) => activityLabel(row) },
-                    {
-                      key: 'by',
-                      label: 'By',
-                      render: (row) => row.actorName ?? 'System',
-                    },
-                    { key: 'details', label: 'Details', render: (row) => activityDetails(row) },
-                  ]}
-                  rows={activity.data}
-                />
+                <>
+                  <DataTable
+                    columns={[
+                      {
+                        key: 'at',
+                        label: 'When',
+                        render: (row) => <span className="u-mono">{formatWhen(row.at)}</span>,
+                      },
+                      { key: 'event', label: 'Event', render: (row) => activityLabel(row) },
+                      {
+                        key: 'by',
+                        label: 'By',
+                        render: (row) => row.actorName ?? 'System',
+                      },
+                      { key: 'details', label: 'Details', render: (row) => activityDetails(row) },
+                    ]}
+                    rows={activity.items}
+                  />
+                  {activityMoreError ? <p className="form-error">{activityMoreError}</p> : null}
+                  {activity.meta?.hasMore ? (
+                    <div className="load-more">
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={loadingMoreActivity}
+                        onClick={loadMoreActivity}
+                      >
+                        {loadingMoreActivity
+                          ? 'Loading more activity…'
+                          : `Load more activity (${activityRemaining} remaining)`}
+                      </button>
+                    </div>
+                  ) : null}
+                </>
               )
             ) : null}
           </div>
@@ -1493,6 +1587,11 @@ function WorkOrderView({ id, onBack, parts }) {
                   ? 'These tasks will move. Approve to apply the reschedule.'
                   : 'Every booked task is already in the future.'}
               </p>
+              {rescheduleError ? (
+                <p className="form-error" role="alert">
+                  {rescheduleError}
+                </p>
+              ) : null}
               {reschedulePlan?.count ? (
                 <ul className="reschedule-plan">
                   {(reschedulePlan.moved ?? []).map((move) => (
@@ -1519,11 +1618,6 @@ function WorkOrderView({ id, onBack, parts }) {
                     </li>
                   ))}
                 </ul>
-              ) : null}
-              {rescheduleError ? (
-                <p className="form-error" role="alert">
-                  {rescheduleError}
-                </p>
               ) : null}
               <div className="form-actions">
                 {reschedulePlan?.count ? (
@@ -1607,6 +1701,14 @@ function CreateWorkOrderModal({ open, onClose, refs, parts = [], onCreated }) {
     const requestedEnd = fromFacilityInput(form.requestedEnd);
     if (requestedStart && requestedEnd && new Date(requestedEnd) <= new Date(requestedStart)) {
       setError('The requested end must be after the requested start.');
+      return;
+    }
+    if (
+      requestedStart &&
+      requestedEnd &&
+      !fitsFacilityWorkingHours(requestedStart, requestedEnd, 1)
+    ) {
+      setError(`The requested window must fit within working hours (${FACILITY_WORKING_HOURS_LABEL}).`);
       return;
     }
     const parsedTasks = [];
@@ -1753,6 +1855,9 @@ function CreateWorkOrderModal({ open, onClose, refs, parts = [], onCreated }) {
             />
           </div>
         </div>
+        <p className="field-hint">
+          Requested windows must fit within working hours ({FACILITY_WORKING_HOURS_LABEL}).
+        </p>
 
         <div className="task-draft-section">
           <div className="task-draft-section-head">

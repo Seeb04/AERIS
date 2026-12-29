@@ -1,6 +1,6 @@
 import { AppError } from '../../shared/errors/app-error.js';
 import * as schedulingService from '../scheduling/service.js';
-import { listWorkOrderActivity } from './activity.js';
+import { countWorkOrderActivity, listWorkOrderActivity } from './activity.js';
 import * as service from './service.js';
 
 export async function listWorkOrders(request, response) {
@@ -18,14 +18,29 @@ export async function createWorkOrder(request, response) {
 }
 
 export async function getWorkOrder(request, response) {
-  const order = await service.getWorkOrder(request.validatedParams.id);
+  const order = await service.getWorkOrder(request.validatedParams.id, {
+    includeClientEmail: request.user.role !== 'technician',
+  });
   response.json({ data: order.toJSON() });
 }
 
 export async function activity(request, response) {
+  const { limit = 50, offset = 0 } = request.validatedQuery ?? {};
   await service.getWorkOrder(request.validatedParams.id);
-  const items = await listWorkOrderActivity(request.validatedParams.id);
-  response.json({ data: items, meta: { count: items.length } });
+  const [items, total] = await Promise.all([
+    listWorkOrderActivity(request.validatedParams.id, { limit, offset }),
+    countWorkOrderActivity(request.validatedParams.id),
+  ]);
+  response.json({
+    data: items,
+    meta: {
+      count: total,
+      returned: items.length,
+      hasMore: offset + items.length < total,
+      offset,
+      limit,
+    },
+  });
 }
 
 export async function updateWorkOrder(request, response) {
@@ -44,17 +59,24 @@ export async function transitionWorkOrder(request, response) {
 }
 
 export async function rescheduleWorkOrder(request, response) {
+  const expectedPlan = Array.isArray(request.body?.plan) ? request.body.plan : null;
   const result = await schedulingService.rescheduleWorkOrderBookings(
     request.validatedParams.id,
     request.user,
     request,
-    { preview: request.body?.preview === true },
+    { preview: request.body?.preview === true, expectedPlan },
   );
   response.json({ data: result });
 }
 
 export async function listTasks(request, response) {
-  const tasks = await service.listTasks(request.validatedParams.id);
+  const technicianId =
+    request.user.role === 'technician'
+      ? request.user.technicianId
+        ? String(request.user.technicianId)
+        : ''
+      : null;
+  const tasks = await service.listTasks(request.validatedParams.id, technicianId);
   response.json({
     data: tasks.map((task) => task.toJSON()),
     meta: { count: tasks.length },

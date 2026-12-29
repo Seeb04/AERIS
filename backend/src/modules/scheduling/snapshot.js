@@ -19,14 +19,24 @@ function validHorizon(start, end) {
   }
 }
 
-function taskSnapshot(task, horizon, knownTaskIds) {
+function taskWindow(task, workOrder) {
+  if (task.windowStart || task.windowEnd) {
+    return { start: task.windowStart ?? null, end: task.windowEnd ?? null };
+  }
+  if (workOrder?.requestedStart && workOrder?.requestedEnd) {
+    return { start: workOrder.requestedStart, end: workOrder.requestedEnd };
+  }
+  return { start: null, end: null };
+}
+
+function taskSnapshot(task, horizon, knownTaskIds, effectiveWindow) {
   return {
     id: task.id,
     workOrderId: String(task.workOrderId),
     durationMinutes: task.durationMinutes,
     window: {
-      startAt: task.windowStart ?? horizon.startAt,
-      endAt: task.windowEnd ?? horizon.endAt,
+      startAt: effectiveWindow.start ?? horizon.startAt,
+      endAt: effectiveWindow.end ?? horizon.endAt,
     },
     prerequisites: task.prerequisites
       .map(String)
@@ -110,8 +120,9 @@ export async function buildInitialSnapshot({ workOrderIds, horizon, slotMinutes 
   const workOrders = await WorkOrder.find({
     _id: { $in: rawTasks.map((task) => task.workOrderId) },
     status: { $in: ACTIVE_WORK_ORDER_STATUSES },
-  }).select('_id');
-  const allowed = new Set(workOrders.map((order) => String(order._id)));
+  }).select('_id requestedStart requestedEnd');
+  const workOrderById = new Map(workOrders.map((order) => [String(order._id), order]));
+  const allowed = new Set(workOrderById.keys());
   // Tasks already held by a proposed schedule wait for that proposal to be approved or rejected.
   const proposedSchedules = await Schedule.find({ status: 'proposed' }).select('assignments');
   const heldTaskIds = new Set();
@@ -130,19 +141,25 @@ export async function buildInitialSnapshot({ workOrderIds, horizon, slotMinutes 
     throw new AppError('NO_ELIGIBLE_TASKS', 'There are no pending tasks to schedule', 400);
   }
 
+  const taskWindows = new Map(
+    tasks.map((task) => [
+      String(task._id),
+      taskWindow(task, workOrderById.get(String(task.workOrderId))),
+    ]),
+  );
   const now = new Date();
   const slotMs = slotMinutes * 60 * 1000;
   const earliestSlot = new Date(Math.ceil(now.getTime() / slotMs) * slotMs);
   const defaultStart = new Date(
     Math.min(
       now.getTime(),
-      ...tasks.map((task) => (task.windowStart ?? now).getTime()),
+      ...tasks.map((task) => (taskWindows.get(String(task._id)).start ?? now).getTime()),
     ),
   );
   const defaultEnd = new Date(
     Math.max(
       earliestSlot.getTime() + DEFAULT_HORIZON_DAYS * 24 * 60 * 60 * 1000,
-      ...tasks.map((task) => (task.windowEnd ?? now).getTime()),
+      ...tasks.map((task) => (taskWindows.get(String(task._id)).end ?? now).getTime()),
     ),
   );
   const requestedStart = horizon?.startAt ? new Date(horizon.startAt) : defaultStart;
@@ -177,7 +194,14 @@ export async function buildInitialSnapshot({ workOrderIds, horizon, slotMinutes 
     mode: 'csp',
     slotMinutes,
     horizon: resolvedHorizon,
-    tasks: tasks.map((task) => taskSnapshot(task, resolvedHorizon, knownTaskIds)),
+    tasks: tasks.map((task) =>
+      taskSnapshot(
+        task,
+        resolvedHorizon,
+        knownTaskIds,
+        taskWindows.get(String(task._id)),
+      ),
+    ),
     technicians,
     bays,
     parts,
@@ -209,9 +233,11 @@ export async function buildRepairSnapshot({
   const activeWorkOrders = await WorkOrder.find({
     _id: { $in: allTasks.map((task) => task.workOrderId) },
     status: { $in: ACTIVE_WORK_ORDER_STATUSES },
-  }).select('_id');
-  const activeWorkOrderIds = new Set(activeWorkOrders.map((order) => String(order._id)));
-  const tasks = allTasks.filter((task) => activeWorkOrderIds.has(String(task.workOrderId)));
+  }).select('_id requestedStart requestedEnd');
+  const activeWorkOrderById = new Map(
+    activeWorkOrders.map((order) => [String(order._id), order]),
+  );
+  const tasks = allTasks.filter((task) => activeWorkOrderById.has(String(task.workOrderId)));
   const taskMap = new Map(tasks.map((task) => [String(task._id), task]));
   for (const taskId of affectedTaskIds) {
     if (!taskMap.has(String(taskId))) {
@@ -223,19 +249,33 @@ export async function buildRepairSnapshot({
     }
   }
 
+  const taskWindows = new Map(
+    tasks.map((task) => [
+      String(task._id),
+      taskWindow(task, activeWorkOrderById.get(String(task.workOrderId))),
+    ]),
+  );
+  const affectedIds = new Set(affectedTaskIds.map(String));
   const starts = base.assignments
     .filter((assignment) => taskMap.has(String(assignment.taskId)))
     .map((assignment) => assignment.startAt.getTime());
   const ends = base.assignments
     .filter((assignment) => taskMap.has(String(assignment.taskId)))
     .map((assignment) => assignment.endAt.getTime());
+  const affectedWindowEnds = tasks
+    .filter((task) => affectedIds.has(String(task._id)))
+    .map((task) => taskWindows.get(String(task._id)).end)
+    .filter(Boolean)
+    .map((end) => end.getTime());
   const now = new Date();
   const slotMs = slotMinutes * 60 * 1000;
   const earliestSlot = new Date(Math.ceil(now.getTime() / slotMs) * slotMs);
   const requestedStart = horizon?.startAt ? new Date(horizon.startAt) : new Date(Math.min(...starts));
   const resolvedHorizon = {
     startAt: new Date(Math.max(requestedStart.getTime(), earliestSlot.getTime())),
-    endAt: horizon?.endAt ? new Date(horizon.endAt) : new Date(Math.max(...ends)),
+    endAt: horizon?.endAt
+      ? new Date(horizon.endAt)
+      : new Date(Math.max(...ends, ...affectedWindowEnds)),
   };
   if (resolvedHorizon.endAt <= resolvedHorizon.startAt) {
     throw new AppError(
@@ -283,7 +323,14 @@ export async function buildRepairSnapshot({
     mode: 'repair',
     slotMinutes,
     horizon: resolvedHorizon,
-    tasks: tasks.map((task) => taskSnapshot(task, resolvedHorizon, knownTaskIds)),
+    tasks: tasks.map((task) =>
+      taskSnapshot(
+        task,
+        resolvedHorizon,
+        knownTaskIds,
+        taskWindows.get(String(task._id)),
+      ),
+    ),
     technicians,
     bays,
     parts,
