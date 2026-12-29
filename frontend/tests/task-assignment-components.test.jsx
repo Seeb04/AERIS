@@ -38,6 +38,19 @@ describe('task form parsing', () => {
     expect(
       parseTaskForm({ ...form, windowEnd: '2026-12-29T09:30' }).errors.join(' '),
     ).toMatch(/at least 60 minutes/);
+    expect(
+      parseTaskForm({ ...form, windowStart: '2026-12-29T07:00', windowEnd: '2026-12-29T11:00' }).errors.join(
+        ' ',
+      ),
+    ).toMatch(/working hours/);
+    expect(
+      parseTaskForm({
+        ...form,
+        durationMinutes: 120,
+        windowStart: '2026-12-29T17:30',
+        windowEnd: '2026-12-30T08:30',
+      }).errors.join(' '),
+    ).toMatch(/working hours/);
     expect(parseTaskForm({ ...form, qualifications: [] }).errors.join(' ')).toMatch(
       /at least one qualification slot/,
     );

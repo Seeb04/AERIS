@@ -1,5 +1,6 @@
 import { withTransaction } from '../../shared/db/transaction.js';
 import { AppError } from '../../shared/errors/app-error.js';
+import { DEFAULT_WORKING_HOURS, windowFitsWorkingHours } from '../../shared/time/availability.js';
 import { escapeRegex } from '../../shared/utils/regex.js';
 import { Aircraft, Client } from '../clients-aircraft/model.js';
 import { releaseWithinSession } from '../inventory/transactions.js';
@@ -9,6 +10,7 @@ import { loadLiveAssignments } from '../scheduling/live.js';
 import { Schedule } from '../scheduling/model.js';
 import { releaseTaskClaims } from '../scheduling/service.js';
 import { loadAvailabilityContext } from '../resources/service.js';
+import { Resource } from '../resources/model.js';
 
 import { notifyBookingChange } from '../notifications/service.js';
 
@@ -98,6 +100,53 @@ function assertWindowLongEnough(windowStart, windowEnd, durationMinutes) {
     throw new AppError(
       'INVALID_WINDOW',
       `The requested window must be at least ${durationMinutes} minutes long`,
+      400,
+    );
+  }
+}
+
+async function loadWorkingHours(session = null) {
+  const query = Resource.find({ isActive: true }).select('type workingHours');
+  if (session) {
+    query.session(session);
+  }
+  const resources = await query;
+  const collect = (type) => {
+    const matching = resources.filter((resource) => resource.type === type);
+    return matching.flatMap((resource) =>
+      resource.workingHours?.length ? resource.workingHours : DEFAULT_WORKING_HOURS,
+    );
+  };
+  return { technicians: collect('technician'), bays: collect('bay') };
+}
+
+function assertRequestedWindowWorkingHours(start, end, workingHours) {
+  if (!start || !end || !workingHours.technicians.length) {
+    return;
+  }
+  if (!windowFitsWorkingHours(start, end, 1, workingHours.technicians)) {
+    throw new AppError('INVALID_WINDOW', 'The requested window must fit within working hours', 400);
+  }
+}
+
+function assertTaskWindowWorkingHours(start, end, durationMinutes, bayRequired, workingHours) {
+  if (!start || !end) {
+    return;
+  }
+  if (
+    workingHours.technicians.length &&
+    !windowFitsWorkingHours(start, end, durationMinutes, workingHours.technicians)
+  ) {
+    throw new AppError('INVALID_WINDOW', 'The task window must fit within working hours', 400);
+  }
+  if (
+    bayRequired &&
+    workingHours.bays.length &&
+    !windowFitsWorkingHours(start, end, durationMinutes, workingHours.bays)
+  ) {
+    throw new AppError(
+      'INVALID_WINDOW',
+      'The task window must fit within working hours for a maintenance bay',
       400,
     );
   }
@@ -226,6 +275,12 @@ export async function createWorkOrder(input, actor, request) {
   }
 
   const { tasks = [], ...orderInput } = input;
+  const workingHours = await loadWorkingHours();
+  assertRequestedWindowWorkingHours(
+    orderInput.requestedStart,
+    orderInput.requestedEnd,
+    workingHours,
+  );
   const resolvedTasks = tasks.map((taskInput) => {
     if (
       taskInput.windowStart ||
@@ -244,6 +299,13 @@ export async function createWorkOrder(input, actor, request) {
   for (const taskInput of resolvedTasks) {
     await assertPartsExist(taskInput.parts);
     assertWindowLongEnough(taskInput.windowStart, taskInput.windowEnd, taskInput.durationMinutes);
+    assertTaskWindowWorkingHours(
+      taskInput.windowStart,
+      taskInput.windowEnd,
+      taskInput.durationMinutes,
+      taskInput.bayRequired,
+      workingHours,
+    );
   }
 
   const workOrderId = await withTransaction(async (session) => {
@@ -395,6 +457,17 @@ export async function updateWorkOrder(id, input) {
       'A completed or cancelled work order cannot be edited',
       400,
     );
+  }
+  const nextStart = 'requestedStart' in input ? input.requestedStart : workOrder.requestedStart;
+  const nextEnd = 'requestedEnd' in input ? input.requestedEnd : workOrder.requestedEnd;
+  const windowChanged =
+    'requestedStart' in input || 'requestedEnd' in input
+      ? !sameDate(nextStart, workOrder.requestedStart) ||
+        !sameDate(nextEnd, workOrder.requestedEnd)
+      : false;
+  if (windowChanged && nextStart && nextEnd) {
+    const workingHours = await loadWorkingHours();
+    assertRequestedWindowWorkingHours(nextStart, nextEnd, workingHours);
   }
   Object.assign(workOrder, input);
   await workOrder.save();
@@ -551,6 +624,14 @@ export async function createTask(workOrderId, input, actor, request) {
           }
         : input;
     assertWindowLongEnough(taskInput.windowStart, taskInput.windowEnd, taskInput.durationMinutes);
+    const workingHours = await loadWorkingHours(session);
+    assertTaskWindowWorkingHours(
+      taskInput.windowStart,
+      taskInput.windowEnd,
+      taskInput.durationMinutes,
+      taskInput.bayRequired,
+      workingHours,
+    );
 
     const sequence = await nextSequence(`task:${workOrderId}`, session);
     const [task] = await Task.create(
@@ -630,7 +711,24 @@ export async function updateTask(id, input, actor, request) {
     const nextDuration = input.durationMinutes ?? task.durationMinutes;
     const nextWindowStart = 'windowStart' in input ? input.windowStart : task.windowStart;
     const nextWindowEnd = 'windowEnd' in input ? input.windowEnd : task.windowEnd;
+    const nextBayRequired =
+      input.bayRequired !== undefined ? Boolean(input.bayRequired) : Boolean(task.bayRequired);
     assertWindowLongEnough(nextWindowStart, nextWindowEnd, nextDuration);
+    const timingChanged =
+      nextDuration !== task.durationMinutes ||
+      !sameDate(nextWindowStart, task.windowStart) ||
+      !sameDate(nextWindowEnd, task.windowEnd) ||
+      nextBayRequired !== Boolean(task.bayRequired);
+    if (timingChanged) {
+      const workingHours = await loadWorkingHours(session);
+      assertTaskWindowWorkingHours(
+        nextWindowStart,
+        nextWindowEnd,
+        nextDuration,
+        nextBayRequired,
+        workingHours,
+      );
+    }
     // Unchanged parts stay as stored so reserved and issued quantities are not reset.
     const updates = { ...input };
     if (input.parts !== undefined && !partsChanged) {

@@ -345,6 +345,101 @@ describe('work orders', () => {
     expect(response.body.error.code).toBe('INVALID_WINDOW');
   });
 
+  it('rejects work order requested windows outside working hours', async () => {
+    const { client, aircraft } = await seedAircraft();
+    await Resource.create({
+      type: 'technician',
+      code: 'TEC-HOURS',
+      name: 'Shift Tech',
+      qualifications: ['General'],
+      workingHours: Array.from({ length: 7 }, (_, day) => ({
+        dayOfWeek: day,
+        startMinute: 8 * 60,
+        endMinute: 18 * 60,
+      })),
+    });
+
+    let response = await post('/api/v1/work-orders', {
+      clientId: client.id,
+      aircraftId: aircraft.id,
+      title: 'Before shift',
+      requestedStart: pkt(1, 7, 17).toISOString(),
+      requestedEnd: pkt(1, 12, 17).toISOString(),
+    });
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('INVALID_WINDOW');
+    expect(response.body.error.message).toMatch(/working hours/);
+    expect(await WorkOrder.countDocuments({})).toBe(0);
+
+    const valid = await post('/api/v1/work-orders', {
+      clientId: client.id,
+      aircraftId: aircraft.id,
+      title: 'During shift',
+      requestedStart: pkt(1, 9).toISOString(),
+      requestedEnd: pkt(1, 11).toISOString(),
+    });
+    expect(valid.status).toBe(201);
+
+    response = await patch(`/api/v1/work-orders/${valid.body.data.id}`, {
+      requestedStart: pkt(1, 7, 17).toISOString(),
+      requestedEnd: pkt(1, 12, 17).toISOString(),
+    });
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('INVALID_WINDOW');
+    expect(response.body.error.message).toMatch(/working hours/);
+  });
+
+  it('rejects task windows that do not fit working hours for their duration', async () => {
+    const { workOrder } = await createWorkOrder();
+    await Resource.create({
+      type: 'technician',
+      code: 'TEC-HOURS-TASK',
+      name: 'Task Shift Tech',
+      qualifications: ['General'],
+      workingHours: Array.from({ length: 7 }, (_, day) => ({
+        dayOfWeek: day,
+        startMinute: 8 * 60,
+        endMinute: 18 * 60,
+      })),
+    });
+
+    let response = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Before shift task',
+      durationMinutes: 120,
+      windowStart: pkt(1, 7, 18).toISOString(),
+      windowEnd: pkt(1, 9, 18).toISOString(),
+    });
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('INVALID_WINDOW');
+    expect(response.body.error.message).toMatch(/working hours/);
+
+    response = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Overnight task',
+      durationMinutes: 120,
+      windowStart: pkt(1, 17, 30).toISOString(),
+      windowEnd: pkt(2, 8, 30).toISOString(),
+    });
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('INVALID_WINDOW');
+    expect(response.body.error.message).toMatch(/working hours/);
+
+    const valid = await post(`/api/v1/work-orders/${workOrder.id}/tasks`, {
+      title: 'Shift task',
+      durationMinutes: 120,
+      windowStart: pkt(1, 9).toISOString(),
+      windowEnd: pkt(1, 11).toISOString(),
+    });
+    expect(valid.status).toBe(201);
+
+    response = await patch(`/api/v1/tasks/${valid.body.data.id}`, {
+      windowStart: pkt(1, 7, 18).toISOString(),
+      windowEnd: pkt(1, 9, 18).toISOString(),
+    });
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('INVALID_WINDOW');
+    expect(response.body.error.message).toMatch(/working hours/);
+  });
+
   it('rejects an archived aircraft for a new work order', async () => {
     const { client, aircraft } = await seedAircraft();
     await Aircraft.updateOne({ _id: aircraft.id }, { $set: { isArchived: true } });

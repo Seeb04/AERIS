@@ -11,6 +11,8 @@ import {
   canManageRecords,
 } from '../../shared/permissions.js';
 import {
+  FACILITY_WORKING_HOURS_LABEL,
+  fitsFacilityWorkingHours,
   formatDateTime as formatWhen,
   formatTime,
   fromFacilityInput,
@@ -1701,6 +1703,14 @@ function CreateWorkOrderModal({ open, onClose, refs, parts = [], onCreated }) {
       setError('The requested end must be after the requested start.');
       return;
     }
+    if (
+      requestedStart &&
+      requestedEnd &&
+      !fitsFacilityWorkingHours(requestedStart, requestedEnd, 1)
+    ) {
+      setError(`The requested window must fit within working hours (${FACILITY_WORKING_HOURS_LABEL}).`);
+      return;
+    }
     const parsedTasks = [];
     for (let index = 0; index < tasks.length; index += 1) {
       const parsed = parseTaskForm(tasks[index]);
@@ -1845,6 +1855,9 @@ function CreateWorkOrderModal({ open, onClose, refs, parts = [], onCreated }) {
             />
           </div>
         </div>
+        <p className="field-hint">
+          Requested windows must fit within working hours ({FACILITY_WORKING_HOURS_LABEL}).
+        </p>
 
         <div className="task-draft-section">
           <div className="task-draft-section-head">

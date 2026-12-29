@@ -704,6 +704,30 @@ describe('work orders page', () => {
     });
   });
 
+  it('rejects work order requested windows outside working hours', async () => {
+    renderPage();
+    await screen.findByText('WO-0001');
+    fireEvent.click(screen.getByRole('button', { name: 'New work order' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New work order' });
+    fireEvent.change(within(dialog).getByLabelText('Client'), { target: { value: 'c1' } });
+    fireEvent.change(within(dialog).getByLabelText('Aircraft'), { target: { value: 'a1' } });
+    fireEvent.change(within(dialog).getByLabelText('Title'), { target: { value: 'Early job' } });
+    fireEvent.change(within(dialog).getByLabelText('Requested start'), {
+      target: { value: '2026-12-29T07:00' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Requested end'), {
+      target: { value: '2026-12-29T11:00' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create work order' }));
+
+    expect(
+      await within(dialog).findByText(/The requested window must fit within working hours/i),
+    ).toBeInTheDocument();
+    expect(calls.some((call) => call.method === 'POST' && call.url.endsWith('/work-orders'))).toBe(
+      false,
+    );
+  });
+
   it('requires at least one qualification slot and rejects a window shorter than the duration', async () => {
     renderPage();
     await screen.findByText('WO-0001');

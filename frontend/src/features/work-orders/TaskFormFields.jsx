@@ -1,6 +1,11 @@
 import { useId, useState } from 'react';
 
-import { fromFacilityInput, toFacilityInput } from '../../shared/time.js';
+import {
+  FACILITY_WORKING_HOURS_LABEL,
+  fitsFacilityWorkingHours,
+  fromFacilityInput,
+  toFacilityInput,
+} from '../../shared/time.js';
 
 export function emptyTaskForm(task = null) {
   if (!task) {
@@ -70,6 +75,14 @@ export function parseTaskForm(form) {
       new Date(windowEnd) - new Date(windowStart) < durationMinutes * 60000
     ) {
       errors.push(`The window must be at least ${durationMinutes} minutes long.`);
+    } else if (
+      !fitsFacilityWorkingHours(
+        windowStart,
+        windowEnd,
+        Number.isInteger(durationMinutes) && durationMinutes > 0 ? durationMinutes : 1,
+      )
+    ) {
+      errors.push(`The window must fit within working hours (${FACILITY_WORKING_HOURS_LABEL}).`);
     }
   }
 
